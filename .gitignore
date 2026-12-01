@@ -9,4 +9,11 @@ frontend/test-results/
 tests/screenshots/
 frontend/tests/screenshots/
 screenshot_*.png
+.agent/
+MASTER_SPEC.md
+_archive/
+kiosk-handoff-web/
+fix-v1/
+第*輪-回報.md
+
 
