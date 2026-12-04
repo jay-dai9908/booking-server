@@ -390,79 +390,121 @@ async function updateRemittanceLast5Core(req, res, { actor }) {
     return res.status(400).json({ error: '請輸入匯款末五碼' });
   }
 
+  const orderId = parseInt(id, 10);
+  if (!Number.isInteger(orderId) || orderId <= 0) {
+    return res.status(404).json({ error: '找不到該筆預購訂單' });
+  }
+
+  const cleanLast5 = String(remittance_last5).trim();
+
   try {
-    const order = await prisma.productOrder.findUnique({
-      where: { id: parseInt(id, 10) }
-    });
-
-    if (!order) {
-      return res.status(404).json({ error: '找不到該筆預購訂單' });
-    }
-
-    if (!isAdmin && order.user_id !== userId) {
-      return res.status(403).json({ error: '無權限修改此訂單' });
-    }
-
-    const cleanLast5 = String(remittance_last5).trim();
-    if (!isAdmin && !/^\d{5}$/.test(cleanLast5)) {
-      return res.status(400).json({ error: '帳號末五碼必須是 5 位數字' });
-    }
-
-    if (!isAdmin && order.order_status === 'cancelled') {
-      return res.status(409).json({ error: '這筆訂單已取消' });
-    }
-
-    if (!isAdmin && ['deposit_verified', 'fully_paid', 'refunded'].includes(order.payment_status)) {
-      return res.status(409).json({ error: '這筆已對帳完成，不能修改末五碼' });
-    }
-
-    if (!isAdmin && !['pending_payment', 'reported_pending_verify'].includes(order.payment_status)) {
-      return res.status(409).json({ error: '已核對的訂單不能修改末五碼' });
-    }
-
-    if (
-      !isAdmin &&
-      order.payment_status === 'pending_payment' &&
-      order.payment_deadline &&
-      new Date(order.payment_deadline).getTime() < Date.now()
-    ) {
-      return res.status(409).json({
-        code: 'PREPAY_DEADLINE_PASSED',
-        error: '已超過付款期限，無法線上回報。如果已經匯款，請用 LINE 聯絡我們'
+    const result = await prisma.$transaction(async (tx) => {
+      const order = await tx.productOrder.findUnique({
+        where: { id: orderId }
       });
-    }
 
-    const updated = await prisma.productOrder.update({
-      where: { id: order.id },
-      data: {
-        remittance_last5: cleanLast5,
-        remittance_reported_at: new Date(),
-        payment_status: order.payment_status === 'pending_payment' ? 'reported_pending_verify' : order.payment_status
+      if (!order) {
+        return { status: 404, body: { error: '找不到該筆預購訂單' } };
       }
+
+      if (!isAdmin && order.user_id !== userId) {
+        return { status: 403, body: { error: '無權限修改此訂單' } };
+      }
+
+      if (!isAdmin && !/^\d{5}$/.test(cleanLast5)) {
+        return { status: 400, body: { error: '帳號末五碼必須是 5 位數字' } };
+      }
+
+      if (!isAdmin && order.order_status === 'cancelled') {
+        return { status: 409, body: { error: '這筆訂單已取消' } };
+      }
+
+      if (!isAdmin && ['deposit_verified', 'fully_paid', 'refunded'].includes(order.payment_status)) {
+        return { status: 409, body: { error: '這筆已對帳完成，不能修改末五碼' } };
+      }
+
+      if (!isAdmin && !['pending_payment', 'reported_pending_verify'].includes(order.payment_status)) {
+        return { status: 409, body: { error: '已核對的訂單不能修改末五碼' } };
+      }
+
+      if (
+        !isAdmin &&
+        order.payment_status === 'pending_payment' &&
+        order.payment_deadline &&
+        new Date(order.payment_deadline).getTime() < Date.now()
+      ) {
+        return {
+          status: 409,
+          body: {
+            code: 'PREPAY_DEADLINE_PASSED',
+            error: '已超過付款期限，無法線上回報。如果已經匯款，請用 LINE 聯絡我們'
+          }
+        };
+      }
+
+      const nextPaymentStatus = order.payment_status === 'pending_payment'
+        ? 'reported_pending_verify'
+        : order.payment_status;
+
+      let updated;
+      if (!isAdmin) {
+        const upd = await tx.productOrder.updateMany({
+          where: {
+            id: order.id,
+            user_id: userId,
+            order_status: { not: 'cancelled' },
+            payment_status: order.payment_status
+          },
+          data: {
+            remittance_last5: cleanLast5,
+            remittance_reported_at: new Date(),
+            payment_status: nextPaymentStatus
+          }
+        });
+        if (upd.count === 0) {
+          return { status: 409, body: { error: '訂單狀態已變更，請重新整理後再試' } };
+        }
+        updated = await tx.productOrder.findUnique({ where: { id: order.id } });
+      } else {
+        updated = await tx.productOrder.update({
+          where: { id: order.id },
+          data: {
+            remittance_last5: cleanLast5,
+            remittance_reported_at: new Date(),
+            payment_status: nextPaymentStatus
+          }
+        });
+
+        await auditService.log(tx, {
+          booking_ref: order.order_ref,
+          event_type: 'shop_remittance_updated',
+          category: 'shop',
+          summary: `後台更新商城訂單 ${order.order_ref} 匯款末五碼`,
+          before_json: { remittance_last5: order.remittance_last5, payment_status: order.payment_status },
+          after_json: { remittance_last5: updated.remittance_last5, payment_status: updated.payment_status },
+          staff_name: req.user?.name || '店員',
+          staff_id: req.user?.id || null
+        });
+      }
+
+      const sanitizedUpdated = { ...updated };
+      if (!isAdmin) {
+        delete sanitizedUpdated.admin_note;
+      }
+
+      return {
+        status: 200,
+        body: {
+          message: '匯款末五碼已成功回填！門市人員將於確認入帳後更新狀態。',
+          order: sanitizedUpdated
+        }
+      };
     });
 
-    if (isAdmin) {
-      await auditService.log(prisma, {
-        booking_ref: order.order_ref,
-        event_type: 'shop_remittance_updated',
-        category: 'shop',
-        summary: `後台更新商城訂單 ${order.order_ref} 匯款末五碼`,
-        before_json: { remittance_last5: order.remittance_last5, payment_status: order.payment_status },
-        after_json: { remittance_last5: updated.remittance_last5, payment_status: updated.payment_status },
-        staff_name: req.user?.name || '店員',
-        staff_id: req.user?.id || null
-      });
-    }
-
-    const sanitizedUpdated = { ...updated };
-    if (!isAdmin) {
-      delete sanitizedUpdated.admin_note;
-    }
-
-    res.json({ message: '匯款末五碼已成功回填！門市人員將於確認入帳後更新狀態。', order: sanitizedUpdated });
+    return res.status(result.status).json(result.body);
   } catch (error) {
     console.error('updateRemittanceLast5 error:', error);
-    res.status(500).json({ error: '回報末五碼失敗' });
+    return res.status(500).json({ error: '回報末五碼失敗' });
   }
 }
 
