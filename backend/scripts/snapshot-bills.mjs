@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import 'dotenv/config';
+import '../src/loadEnv.js';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import prisma from '../src/prismaClient.js';

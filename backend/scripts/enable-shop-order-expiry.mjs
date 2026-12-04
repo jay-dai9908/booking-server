@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../src/loadEnv.js';
 import { pathToFileURL } from 'url';
 import prisma from '../src/prismaClient.js';
 import auditService from '../src/services/audit/auditService.js';

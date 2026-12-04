@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import 'dotenv/config';
+import '../src/loadEnv.js';
 import { pathToFileURL } from 'node:url';
 import prisma from '../src/prismaClient.js';
 import { dateOnly, toTaipeiDateString } from '../../shared/time.js';
