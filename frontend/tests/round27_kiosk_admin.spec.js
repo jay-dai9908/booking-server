@@ -27,7 +27,27 @@ async function run() {
     }
   });
 
+  let staleDev = null;
+  let onlineDev = null;
   try {
+    // Seed a stale active device and a newer online active device to verify primary card priority
+    staleDev = await prisma.kioskDevice.create({
+      data: {
+        name: 'R54-Stale-Kiosk',
+        key_wrapped: 'dummy-stale',
+        is_active: true,
+        last_seen_at: new Date(Date.now() - 2 * 60 * 60 * 1000)
+      }
+    });
+    onlineDev = await prisma.kioskDevice.create({
+      data: {
+        name: 'R54-Online-Kiosk',
+        key_wrapped: 'dummy-online',
+        is_active: true,
+        last_seen_at: new Date(Date.now() + 60 * 1000)
+      }
+    });
+
     // Seed dummy slide and firmware so the UI displays populated content
     await prisma.kioskSlide.deleteMany();
     await prisma.kioskSlide.create({
@@ -74,6 +94,11 @@ async function run() {
     await page.goto(`${BASE_URL}/admin/kiosk`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(1000);
 
+    // Verify primary device card selects the most recently seen active device (not the stale one)
+    await page.getByText('裝置：R54-Online-Kiosk').waitFor({ state: 'visible', timeout: 8000 });
+    await page.getByText('上線', { exact: true }).first().waitFor({ state: 'visible', timeout: 5000 });
+    console.log('Verified multi-active-device primary status picks R54-Online-Kiosk (上線)');
+
     // Verify Carousel Section
     const carouselSec = page.locator('[data-testid="kiosk-carousel-section"]');
     await carouselSec.waitFor({ state: 'visible', timeout: 8000 });
@@ -119,6 +144,10 @@ async function run() {
     await browser.close();
     console.log('✅ Round 27 Admin Kiosk Playwright Test PASSED successfully!');
   } finally {
+    const cleanupIds = [staleDev?.id, onlineDev?.id].filter(Boolean);
+    if (cleanupIds.length > 0) {
+      await prisma.kioskDevice.deleteMany({ where: { id: { in: cleanupIds } } }).catch(() => {});
+    }
     await prisma.kioskSetting.updateMany({
       where: { id: 1 },
       data: { fw_target_id: null, fw_policy: 'none', slides_rev: 0 }

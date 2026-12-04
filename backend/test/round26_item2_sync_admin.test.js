@@ -239,6 +239,39 @@ test('Round 26 Item 2: Kiosk sync 7-day schedule, event dedup, backup code valid
     assert.equal(ksGetRes.statusCode, 200);
     assert.equal(ksGetRes.body.backup_code, undefined);
     assert.equal(ksGetRes.body.setup_pin, undefined);
+
+    // 6. Overview prioritizes most recently seen active device when multiple active devices exist
+    const staleDevice = await prisma.kioskDevice.create({
+      data: {
+        name: 'R54 舊離線機',
+        key_wrapped: wrapPairKey(crypto.randomBytes(32), process.env.JWT_SECRET),
+        is_active: true,
+        paired_at: new Date('2099-10-01T10:00:00.000Z'),
+        last_seen_at: null
+      }
+    });
+    const recentDevice = await prisma.kioskDevice.create({
+      data: {
+        name: 'R54 新上線機',
+        key_wrapped: wrapPairKey(crypto.randomBytes(32), process.env.JWT_SECRET),
+        is_active: true,
+        paired_at: new Date('2099-10-01T12:00:00.000Z'),
+        last_seen_at: new Date('2099-10-02T12:00:00.000Z')
+      }
+    });
+    try {
+      const multiOvRes = createMockRes();
+      await getKioskAdminOverviewHandler(makeAdminReq(), multiOvRes);
+      assert.equal(multiOvRes.statusCode, 200);
+      assert.equal(multiOvRes.body.devices[0].id, recentDevice.id);
+      assert.equal(multiOvRes.body.devices[0].name, 'R54 新上線機');
+      const staleIdx = multiOvRes.body.devices.findIndex((d) => d.id === staleDevice.id);
+      assert.ok(staleIdx > 0, 'Older stale active device should rank after most recently seen device');
+    } finally {
+      await prisma.kioskDevice.deleteMany({
+        where: { id: { in: [staleDevice.id, recentDevice.id] } }
+      }).catch(() => {});
+    }
   } finally {
     await prisma.kioskSlide.deleteMany();
     await prisma.session.deleteMany({ where: { session_date: { in: cleanupDates } } });

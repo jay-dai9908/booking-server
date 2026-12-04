@@ -147,7 +147,8 @@ export async function checkKioskOfflineAlerts(db = prisma, now = new Date(), { p
   }
 
   const device = await db.kioskDevice.findFirst({
-    where: { is_active: true }
+    where: { is_active: true },
+    orderBy: [{ last_seen_at: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }]
   });
 
   if (!device) {

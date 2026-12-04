@@ -62,7 +62,11 @@ export const getKioskAdminOverviewHandler = async (req, res) => {
     const now = new Date();
     const [devices, kioskSetting, globalSetting, days] = await Promise.all([
       prisma.kioskDevice.findMany({
-        orderBy: [{ is_active: 'desc' }, { id: 'asc' }],
+        orderBy: [
+          { is_active: 'desc' },
+          { last_seen_at: { sort: 'desc', nulls: 'last' } },
+          { id: 'desc' }
+        ],
         select: {
           id: true,
           name: true,

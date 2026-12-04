@@ -18,6 +18,8 @@ test('Round 27 Item 5: Kiosk offline and backup code LINE notifications', async 
   let testUser = null;
   let fullDaySession = null;
   let origDailySetting = null;
+  let prevActiveIds = [];
+  const createdDeviceIds = [];
   const now = new Date();
   const todayStr = toTaipeiDateString(now);
   const todayDateObj = dateOnly(todayStr);
@@ -129,30 +131,58 @@ test('Round 27 Item 5: Kiosk offline and backup code LINE notifications', async 
     data: { is_self_service: true }
   });
 
-  // 4. Test checkKioskOfflineAlerts
-  // Create or update active device to be offline (last seen 15 minutes ago)
-  let device = await prisma.kioskDevice.findFirst({ where: { is_active: true } });
-  const fifteenMinutesAgo = new Date(now.getTime() - 15 * 60 * 1000);
-  if (!device) {
-    device = await prisma.kioskDevice.create({
-      data: {
-        name: '門口報到機',
-        key_wrapped: 'dummy',
-        is_active: true,
-        last_seen_at: fifteenMinutesAgo,
-        offline_alerted_at: null
-      }
-    });
-  } else {
-    device = await prisma.kioskDevice.update({
-      where: { id: device.id },
-      data: {
-        is_active: true,
-        last_seen_at: fifteenMinutesAgo,
-        offline_alerted_at: null
-      }
+  // 4. Test checkKioskOfflineAlerts (including multi-active-device prioritization)
+  const existingActives = await prisma.kioskDevice.findMany({
+    where: { is_active: true },
+    select: { id: true }
+  });
+  prevActiveIds = existingActives.map((d) => d.id);
+  if (prevActiveIds.length > 0) {
+    await prisma.kioskDevice.updateMany({
+      where: { id: { in: prevActiveIds } },
+      data: { is_active: false }
     });
   }
+
+  const twoHoursAgo = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+  const fifteenMinutesAgo = new Date(now.getTime() - 15 * 60 * 1000);
+
+  const staleDevice = await prisma.kioskDevice.create({
+    data: {
+      name: '舊報到機',
+      key_wrapped: 'dummy-stale',
+      is_active: true,
+      last_seen_at: twoHoursAgo,
+      offline_alerted_at: null
+    }
+  });
+  createdDeviceIds.push(staleDevice.id);
+
+  let device = await prisma.kioskDevice.create({
+    data: {
+      name: '門口報到機',
+      key_wrapped: 'dummy-recent',
+      is_active: true,
+      last_seen_at: now,
+      offline_alerted_at: null
+    }
+  });
+  createdDeviceIds.push(device.id);
+
+  // Even with an older stale active device present, the recently-seen active device keeps status online
+  const onlineResult = await checkKioskOfflineAlerts(prisma, now);
+  assert.equal(onlineResult.offline, false);
+  assert.notEqual(onlineResult.alerted, true);
+
+  // Make the most recently seen active device go offline (last seen 15 minutes ago)
+  device = await prisma.kioskDevice.update({
+    where: { id: device.id },
+    data: {
+      is_active: true,
+      last_seen_at: fifteenMinutesAgo,
+      offline_alerted_at: null
+    }
+  });
 
   // Run check -> should alert
   const alertResult1 = await checkKioskOfflineAlerts(prisma, now);
@@ -187,6 +217,15 @@ test('Round 27 Item 5: Kiosk offline and backup code LINE notifications', async 
 
   } finally {
     // Cleanup
+    if (createdDeviceIds.length > 0) {
+      await prisma.kioskDevice.deleteMany({ where: { id: { in: createdDeviceIds } } }).catch(() => {});
+    }
+    if (prevActiveIds.length > 0) {
+      await prisma.kioskDevice.updateMany({
+        where: { id: { in: prevActiveIds } },
+        data: { is_active: true }
+      }).catch(() => {});
+    }
     if (fullDaySession?.id) {
       await prisma.session.delete({ where: { id: fullDaySession.id } }).catch(() => {});
     }
