@@ -152,12 +152,6 @@ export async function processKioskSync(db = prisma, { device, body = {}, clientI
         }
       });
 
-      if (!existingLog && isBackup) {
-        await notifyBackupCodeUsed(db, now, ev.at, pushFn ? { pushFn } : undefined).catch((err) =>
-          console.warn('[syncService] notifyBackupCodeUsed error:', err)
-        );
-      }
-
       await db.kioskAccessLog.upsert({
         where: {
           device_id_event_id: {
@@ -180,6 +174,13 @@ export async function processKioskSync(db = prisma, { device, body = {}, clientI
           event_id: eventId
         }
       });
+
+      if (!existingLog && isBackup) {
+        // Dispatch LINE notification asynchronously so slow external HTTP never stalls kiosk /sync
+        Promise.resolve()
+          .then(() => notifyBackupCodeUsed(db, now, ev.at, pushFn ? { pushFn } : undefined))
+          .catch((err) => console.warn('[syncService] notifyBackupCodeUsed error:', err));
+      }
     }
 
     ackEventIds.push(eventId);

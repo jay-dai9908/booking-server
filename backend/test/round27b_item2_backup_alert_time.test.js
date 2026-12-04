@@ -6,6 +6,16 @@ import { processKioskSync } from '../src/services/kiosk/syncService.js';
 import { resolveEventTime, notifyBackupCodeUsed } from '../src/services/kiosk/alertService.js';
 import { wrapPairKey } from '../src/services/kiosk/sgk1.js';
 
+async function waitForCount(arr, expected, timeoutMs = 2000) {
+  const start = Date.now();
+  while (arr.length < expected) {
+    if (Date.now() - start > timeoutMs) {
+      throw new Error(`Timed out waiting for ${expected} async push notifications (got ${arr.length})`);
+    }
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 test('Round 27b Item 2: backup_open LINE notification aligns time resolution with KioskAccessLog and dedups retries', async () => {
   const receivedNow = new Date('2099-10-20T14:30:00.000+08:00');
   const validEventDate = new Date('2099-10-20T14:05:00.000+08:00');
@@ -87,12 +97,12 @@ test('Round 27b Item 2: backup_open LINE notification aligns time resolution wit
       pushFn: spyPush
     });
 
+    await waitForCount(sent, 5);
     assert.equal(sent.length, 5);
-    assert.equal(sent[0].text, '備用開門密碼在 14:05 被使用，請到後台換一組新的');
-    assert.equal(sent[1].text, '備用開門密碼被使用了（發生時間不明，補報於 14:30），請到後台換一組新的');
-    assert.equal(sent[2].text, '備用開門密碼被使用了（發生時間不明，補報於 14:30），請到後台換一組新的');
-    assert.equal(sent[3].text, '備用開門密碼被使用了（發生時間不明，補報於 14:30），請到後台換一組新的');
-    assert.equal(sent[4].text, '備用開門密碼被使用了（發生時間不明，補報於 14:30），請到後台換一組新的');
+    const knownCount = sent.filter((s) => s.text === '備用開門密碼在 14:05 被使用，請到後台換一組新的').length;
+    const unknownCount = sent.filter((s) => s.text === '備用開門密碼被使用了（發生時間不明，補報於 14:30），請到後台換一組新的').length;
+    assert.equal(knownCount, 1);
+    assert.equal(unknownCount, 4);
 
     // Re-send duplicate event_ids -> must NOT send any more LINE alerts
     await processKioskSync(prisma, {
@@ -103,7 +113,30 @@ test('Round 27b Item 2: backup_open LINE notification aligns time resolution wit
       pushFn: spyPush
     });
 
+    await new Promise((r) => setTimeout(r, 80));
     assert.equal(sent.length, 5, 'Duplicate event_ids must trigger LINE notification only once');
+
+    // 3. Slow LINE Push (180ms) must NOT block processKioskSync response
+    const slowSent = [];
+    const slowPush = async (lineUserId, message) => {
+      await new Promise((r) => setTimeout(r, 180));
+      slowSent.push({ lineUserId, text: message.text });
+    };
+    const t0 = Date.now();
+    await processKioskSync(prisma, {
+      device,
+      body: {
+        events: [{ id: 'r27b-ev-slow-async', type: 'backup_open', at: validEventSec, offline: false }]
+      },
+      clientIp: '127.0.0.1',
+      now: receivedNow,
+      pushFn: slowPush
+    });
+    const syncElapsedMs = Date.now() - t0;
+    assert.ok(syncElapsedMs < 150, `Expected non-blocking sync < 150ms, got ${syncElapsedMs}ms`);
+    await waitForCount(slowSent, 1);
+    assert.equal(slowSent.length, 1);
+    assert.equal(slowSent[0].text, '備用開門密碼在 14:05 被使用，請到後台換一組新的');
   } finally {
     if (device?.id) {
       await prisma.kioskAccessLog.deleteMany({ where: { device_id: device.id } }).catch(() => {});
