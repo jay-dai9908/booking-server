@@ -26,6 +26,9 @@ export async function streamDisplayHandler(req, res) {
   res.flushHeaders?.();
 
   let closed = false;
+  let heartbeatTimer = null;
+  let stateTimer = null;
+  let unsubscribe = null;
 
   const sendRaw = (chunk) => {
     if (closed || res.writableEnded) return;
@@ -39,9 +42,18 @@ export async function streamDisplayHandler(req, res) {
   const closeStream = () => {
     if (closed) return;
     closed = true;
-    clearInterval(heartbeatTimer);
-    clearInterval(stateTimer);
-    unsubscribe();
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    if (stateTimer) {
+      clearInterval(stateTimer);
+      stateTimer = null;
+    }
+    if (unsubscribe) {
+      unsubscribe();
+      unsubscribe = null;
+    }
     if (!res.writableEnded) {
       res.end();
     }
@@ -54,11 +66,18 @@ export async function streamDisplayHandler(req, res) {
     close: closeStream
   };
 
-  const unsubscribe = displayBus.subscribeDisplayClient(client);
+  // Register listeners and bus subscription before any await so early disconnects clean up cleanly
+  req.on('close', closeStream);
+  req.on('error', closeStream);
+  unsubscribe = displayBus.subscribeDisplayClient(client);
 
   // Send immediate state on connect (and active checkout / message if any)
   try {
     const initialState = await buildDisplayState(new Date());
+    if (closed || req.destroyed || res.writableEnded) {
+      closeStream();
+      return;
+    }
     sendEvent('state', initialState);
     const activeCo = displayBus.getActiveCheckout();
     if (activeCo) {
@@ -72,14 +91,19 @@ export async function streamDisplayHandler(req, res) {
     console.error('[displayState] initial SSE state error:', err.message);
   }
 
+  if (closed || req.destroyed || res.writableEnded) {
+    closeStream();
+    return;
+  }
+
   // 15s SSE comment heartbeat
-  const heartbeatTimer = setInterval(() => {
+  heartbeatTimer = setInterval(() => {
     sendRaw(': heartbeat\n\n');
   }, 15 * 1000);
   if (heartbeatTimer.unref) heartbeatTimer.unref();
 
   // 30s periodic state + token_version check
-  const stateTimer = setInterval(async () => {
+  stateTimer = setInterval(async () => {
     if (closed) return;
     try {
       const dbDev = await prisma.displayDevice.findUnique({
@@ -98,9 +122,6 @@ export async function streamDisplayHandler(req, res) {
     }
   }, 30 * 1000);
   if (stateTimer.unref) stateTimer.unref();
-
-  req.on('close', closeStream);
-  req.on('error', closeStream);
 }
 
 export async function postDisplayHeartbeat(req, res) {
