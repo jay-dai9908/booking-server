@@ -36,7 +36,8 @@ async function run() {
         name: 'R54-Stale-Kiosk',
         key_wrapped: 'dummy-stale',
         is_active: true,
-        last_seen_at: new Date(Date.now() - 2 * 60 * 60 * 1000)
+        last_seen_at: new Date(Date.now() - 2 * 60 * 60 * 1000),
+        status_json: { reset_reason: 'brownout' }
       }
     });
     onlineDev = await prisma.kioskDevice.create({
@@ -44,7 +45,8 @@ async function run() {
         name: 'R54-Online-Kiosk',
         key_wrapped: 'dummy-online',
         is_active: true,
-        last_seen_at: new Date(Date.now() + 60 * 1000)
+        last_seen_at: new Date(Date.now() + 60 * 1000),
+        status_json: { reset_reason: 'poweron' }
       }
     });
 
@@ -128,7 +130,7 @@ async function run() {
     await fwSec.getByPlaceholder('版本備註（例：修正掃碼穩定度）').fill('R54 4MB raw test');
     await fwSec.getByRole('button', { name: '上傳韌體' }).click();
     await fwSec.getByText('0.9.9').first().waitFor({ state: 'visible', timeout: 10000 });
-    await fwSec.getByText('R54 4MB raw test').waitFor({ state: 'visible', timeout: 5000 });
+    await fwSec.getByRole('cell', { name: 'R54 4MB raw test' }).waitFor({ state: 'visible', timeout: 5000 });
     console.log('Verified >2MB raw binary firmware upload in /admin/kiosk UI');
 
     // Verify Alerts Section
