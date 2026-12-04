@@ -22,28 +22,12 @@ import { slotState, meterBeads, dayState } from '../../utils/customer/availabili
 import { parseYMD, buildDiscountConfig } from '../../utils/customer/pricing';
 import { boardDiscountTexts } from '../../utils/customer/discountText';
 import { formatMoney } from '../../utils/customer/format';
+import { taipeiToday, taipeiAddDays } from '../../utils/customer/taipeiTime';
 import api from '../../api/axios';
 
-function getTodayString() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function getEndDateString(daysAhead) {
-  const target = new Date();
-  target.setDate(target.getDate() + daysAhead);
-  const y = target.getFullYear();
-  const m = String(target.getMonth() + 1).padStart(2, '0');
-  const d = String(target.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
 export default function Preview() {
-  const todayStr = useMemo(() => getTodayString(), []);
-  const lookaheadEndStr = useMemo(() => getEndDateString(BOOKING_LOOKAHEAD_DAYS - 1), []);
+  const todayStr = useMemo(() => taipeiToday(), []);
+  const lookaheadEndStr = useMemo(() => taipeiAddDays(todayStr, BOOKING_LOOKAHEAD_DAYS - 1), [todayStr]);
 
   const [date, setDate] = useState(todayStr);
   const [isMonthExpanded, setIsMonthExpanded] = useState(false);

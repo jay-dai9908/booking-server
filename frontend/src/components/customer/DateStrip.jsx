@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useMemo } from 'react';
 import { weekdayChar } from '../../utils/customer/format.js';
 import { dayState } from '../../utils/customer/availability.js';
+import { taipeiToday, taipeiAddDays } from '../../utils/customer/taipeiTime.js';
 
 const STATE_COLORS = {
   ok: 'bg-sg-sage',
@@ -35,26 +36,18 @@ const DateStrip = React.forwardRef(function DateStrip({
     if (!sessionsByDate) return [];
     const keys = Object.keys(sessionsByDate).sort();
     if (keys.length === 0) return [];
-    const today = new Date();
-    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const todayStr = taipeiToday();
     const startStr = keys[0] < todayStr ? todayStr : keys[0];
     const lastStr = keys[keys.length - 1];
 
     const result = [];
-    const [sy, sm, sd] = startStr.split('-').map(Number);
-    const [ey, em, ed] = lastStr.split('-').map(Number);
-    let cur = new Date(sy, sm - 1, sd);
-    const end = new Date(ey, em - 1, ed);
+    let dStr = startStr;
     let count = 0;
-    while (cur <= end && count < 90) {
-      const y = cur.getFullYear();
-      const m = String(cur.getMonth() + 1).padStart(2, '0');
-      const d = String(cur.getDate()).padStart(2, '0');
-      const dStr = `${y}-${m}-${d}`;
+    while (dStr <= lastStr && count < 90) {
       const daySessions = sessionsByDate[dStr] || [];
       const state = dayState(dStr, daySessions);
       result.push({ dateStr: dStr, state });
-      cur.setDate(cur.getDate() + 1);
+      dStr = taipeiAddDays(dStr, 1);
       count++;
     }
     return result;
