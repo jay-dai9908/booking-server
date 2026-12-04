@@ -421,8 +421,8 @@ export default function KioskPage() {
     const reader = new FileReader();
     reader.onload = (ev) => {
       const buf = new Uint8Array(ev.target.result);
-      if (buf.length < 64 || buf.length > 2097152) {
-        setFwError('韌體檔案大小必須在 64 bytes 至 2MB 之間');
+      if (buf.length <= 64 || buf.length > 4194304) {
+        setFwError('韌體檔案大小必須在 64 bytes 至 4MB 之間');
         return;
       }
       if (buf[0] !== 0xe9) {
@@ -455,17 +455,11 @@ export default function KioskPage() {
     setUploadingFw(true);
     setFwError('');
     try {
-      let binStr = '';
-      const len = fwFileBuffer.byteLength;
-      for (let i = 0; i < len; i += 8192) {
-        const chunk = fwFileBuffer.subarray(i, Math.min(i + 8192, len));
-        binStr += String.fromCharCode.apply(null, chunk);
-      }
-      const b64 = btoa(binStr);
-
-      await api.post('/kiosk/admin/firmware', {
-        raw_base64: b64,
-        note: fwFileNote || null
+      const trimmedNote = fwFileNote.trim();
+      const blob = new Blob([fwFileBuffer], { type: 'application/octet-stream' });
+      await api.post('/kiosk/admin/firmware', blob, {
+        headers: { 'Content-Type': 'application/octet-stream' },
+        params: trimmedNote ? { note: trimmedNote } : undefined
       });
 
       showNotice('success', `韌體 ${fwFileVersion} 上傳成功`);

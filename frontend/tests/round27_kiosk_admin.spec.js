@@ -84,6 +84,28 @@ async function run() {
     await fwSec.waitFor({ state: 'visible', timeout: 8000 });
     console.log('Found [data-testid="kiosk-firmware-section"]');
 
+    // Round 54: Verify >2MB (2.6MB) ESP32 .bin raw binary upload succeeds via UI
+    const bigFwBuf = Buffer.alloc(2600000, 0);
+    bigFwBuf[0] = 0xe9;
+    bigFwBuf[32] = 0x32;
+    bigFwBuf[33] = 0x54;
+    bigFwBuf[34] = 0xcd;
+    bigFwBuf[35] = 0xab;
+    Buffer.from('0.9.9').copy(bigFwBuf, 48);
+    Buffer.from('kiosk-firmware').copy(bigFwBuf, 80);
+
+    await fwSec.locator('input[type="file"]').setInputFiles({
+      name: 'kiosk-firmware-0.9.9.bin',
+      mimeType: 'application/octet-stream',
+      buffer: bigFwBuf
+    });
+    await fwSec.getByText('偵測到版本：0.9.9').waitFor({ state: 'visible', timeout: 5000 });
+    await fwSec.getByPlaceholder('版本備註（例：修正掃碼穩定度）').fill('R54 4MB raw test');
+    await fwSec.getByRole('button', { name: '上傳韌體' }).click();
+    await fwSec.getByText('0.9.9').first().waitFor({ state: 'visible', timeout: 10000 });
+    await fwSec.getByText('R54 4MB raw test').waitFor({ state: 'visible', timeout: 5000 });
+    console.log('Verified >2MB raw binary firmware upload in /admin/kiosk UI');
+
     // Verify Alerts Section
     const alertSec = page.locator('[data-testid="kiosk-alerts-section"]');
     await alertSec.waitFor({ state: 'visible', timeout: 8000 });
