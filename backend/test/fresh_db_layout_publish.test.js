@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import prisma from '../src/prismaClient.js';
 import { publishLayout } from '../src/controllers/seatLayoutController.js';
 import { adminCreateReservation } from '../src/controllers/reservationController.js';
-import { dateOnly } from '../../shared/time.js';
+import { dateOnly, toTaipeiDateString } from '../../shared/time.js';
 
 function createMockReqRes({ body = {}, params = {}, query = {}, user = { name: '店長', id: 1, isSuperAdmin: true, permissions: ['all'] } }) {
   const req = { body, params, query, user, headers: {} };
@@ -31,7 +31,8 @@ function createMockReqRes({ body = {}, params = {}, query = {}, user = { name: '
 
 test('Item 3: Fresh DB without GlobalSetting enables seat layout upon publishing', async (t) => {
   const TS = Date.now();
-  const testDate = dateOnly('2026-12-01');
+  const testDateStr = toTaipeiDateString(new Date(Date.now() + 7 * 86400000));
+  const testDate = dateOnly(testDateStr);
 
   // 1. Completely clear GlobalSetting to simulate fresh database
   await prisma.globalSetting.deleteMany();
@@ -109,7 +110,7 @@ test('Item 3: Fresh DB without GlobalSetting enables seat layout upon publishing
   // 4. Publish the layout draft
   const { req: pubReq, res: pubRes } = createMockReqRes({
     params: { id: layout.id },
-    body: { confirm: true, effective_from: '2026-12-01' }
+    body: { confirm: true, effective_from: testDateStr }
   });
   await publishLayout(pubReq, pubRes);
   assert.equal(pubRes.getStatusCode(), 200, 'Publishing draft should return 200');

@@ -44,8 +44,15 @@ async function startTestApp() {
 
 test('Round 47 Item 2: Admin day-type assignment, DAY_CLOSED across 4 booking entries, and AFFECTS_UNPAID check', async () => {
   const runId = Date.now();
-  const dClosedStr = '2026-12-02';
-  const dThuStr = '2026-12-03';
+  // Pick a dynamic future Wednesday + Thursday (>= +7 days in Asia/Taipei) so weekday pricing tests never collide with weekends or past dates
+  const baseYmd = toTaipeiDateString(new Date(Date.now() + 7 * 86400000));
+  const [by, bm, bd] = baseYmd.split('-').map(Number);
+  let wedDt = new Date(Date.UTC(by, bm - 1, bd, 12, 0, 0));
+  while (wedDt.getUTCDay() !== 3) {
+    wedDt = new Date(wedDt.getTime() + 86400000);
+  }
+  const dClosedStr = wedDt.toISOString().slice(0, 10);
+  const dThuStr = new Date(wedDt.getTime() + 86400000).toISOString().slice(0, 10);
   const dClosedDate = dateOnly(dClosedStr);
   const dThuDate = dateOnly(dThuStr);
 

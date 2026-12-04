@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import prisma from '../src/prismaClient.js';
-import { dateOnly } from '../../shared/time.js';
+import { dateOnly, toTaipeiDateString } from '../../shared/time.js';
 import dailySettingsRoutes from '../src/routes/dailySettings.js';
 import { generateToken } from '../src/middlewares/authMiddleware.js';
 
@@ -30,7 +30,8 @@ async function startTestApp() {
 
 test('Round 47 Item 3: Closure impact 4 groups, idempotent batch cancel with manual LINE push, and BOM CSV export', async () => {
   const runId = Date.now();
-  const dateStr = '2026-12-02';
+  const dateStr = toTaipeiDateString(new Date(Date.now() + 7 * 86400000));
+  const prevDateStr = toTaipeiDateString(new Date(Date.now() + 6 * 86400000));
   const dateObj = dateOnly(dateStr);
   const poolAccNum = `8220${String(runId).slice(-8)}`;
 
@@ -164,7 +165,7 @@ test('Round 47 Item 3: Closure impact 4 groups, idempotent batch cancel with man
         status: 'reported_pending_verify',
         remittance_last5: '12345',
         assigned_pool_account: poolAccNum,
-        deadline_at: new Date('2026-12-01T12:00:00+08:00')
+        deadline_at: new Date(`${prevDateStr}T12:00:00+08:00`)
       }
     });
 
