@@ -19,11 +19,9 @@ export const getAccountingSummary = async (req, res) => {
   const { start_date, end_date } = req.query;
 
   try {
-    const start = start_date ? new Date(`${start_date}T00:00:00+08:00`) : new Date();
-    if (!start_date) start.setHours(0, 0, 0, 0);
-
-    const end = end_date ? new Date(`${end_date}T23:59:59.999+08:00`) : new Date();
-    if (!end_date) end.setHours(23, 59, 59, 999);
+    const todayTaipei = toTaipeiDateString(new Date());
+    const start = new Date(`${start_date || todayTaipei}T00:00:00+08:00`);
+    const end = new Date(`${end_date || todayTaipei}T23:59:59.999+08:00`);
 
     const payments = await prisma.payment.findMany({
       where: {
@@ -116,11 +114,9 @@ export const getLedger = async (req, res) => {
   const { start_date, end_date } = req.query;
 
   try {
-    const start = start_date ? new Date(`${start_date}T00:00:00+08:00`) : new Date();
-    if (!start_date) start.setHours(0, 0, 0, 0);
-
-    const end = end_date ? new Date(`${end_date}T23:59:59.999+08:00`) : new Date();
-    if (!end_date) end.setHours(23, 59, 59, 999);
+    const todayTaipei = toTaipeiDateString(new Date());
+    const start = new Date(`${start_date || todayTaipei}T00:00:00+08:00`);
+    const end = new Date(`${end_date || todayTaipei}T23:59:59.999+08:00`);
 
     const payments = await prisma.payment.findMany({
       where: {

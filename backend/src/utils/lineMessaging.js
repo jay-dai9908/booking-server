@@ -287,14 +287,11 @@ export const formatBookingRef = (ref) => {
 /**
  * Format date string safely as YYYY/MM/DD
  */
-const formatDateStr = (dateVal) => {
+export const formatDateStr = (dateVal) => {
   if (!dateVal) return '';
   const d = new Date(dateVal);
   if (isNaN(d.getTime())) return String(dateVal);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}/${month}/${day}`;
+  return toTaipeiDateString(d).replace(/-/g, '/');
 };
 
 /**
@@ -450,7 +447,7 @@ export const sendProductArrivalNotification = async (order, user) => {
 
 const WEEKDAY_ZH_LINE = ['日', '一', '二', '三', '四', '五', '六'];
 
-function formatTaipeiDateTimeZh(dtInput) {
+export function formatTaipeiDateTimeZh(dtInput) {
   if (!dtInput) return '';
   const dt = new Date(dtInput);
   if (isNaN(dt.getTime())) return '';
@@ -461,12 +458,14 @@ function formatTaipeiDateTimeZh(dtInput) {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false
+    hour12: false,
+    hourCycle: 'h23'
   }).formatToParts(dt);
   const map = Object.fromEntries(parts.map(p => [p.type, p.value]));
   const ymd = `${map.year}-${map.month}-${map.day}`;
-  const wkIdx = new Date(`${ymd}T00:00:00+08:00`).getDay();
-  return `${Number(map.month)}/${Number(map.day)}（${WEEKDAY_ZH_LINE[wkIdx]}）${map.hour}:${map.minute}`;
+  const hourStr = map.hour === '24' ? '00' : map.hour;
+  const wkIdx = new Date(`${ymd}T12:00:00Z`).getUTCDay();
+  return `${Number(map.month)}/${Number(map.day)}（${WEEKDAY_ZH_LINE[wkIdx]}）${hourStr}:${map.minute}`;
 }
 
 /**
