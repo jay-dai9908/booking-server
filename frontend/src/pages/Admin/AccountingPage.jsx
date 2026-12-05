@@ -1584,6 +1584,9 @@ export default function AccountingPage() {
               </tbody>
             </table>
           </div>
+          <p className="text-[11px] text-sg-muted px-1">
+            ＊未收金額為依預約人數、時數與系統費率估算之應收餘額（已扣除已收訂金與套用卡券）；實際金額以結帳工作台實算為準。
+          </p>
         </div>
       )}
 
@@ -1956,7 +1959,16 @@ export default function AccountingPage() {
                           {r.session_date ? new Date(r.session_date).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric', timeZone: 'Asia/Taipei' }) : '-'}
                         </td>
                         <td className="py-3 px-3 font-mono font-bold text-sg-brown text-[12px]">
-                          {r.ref_display || formatBookingRef(r.booking_ref)}
+                          {String(r.booking_ref || '').startsWith('WALKIN-') ? (
+                            <span className="inline-flex items-center gap-1.5 font-sans">
+                              <span className="px-1.5 py-0.5 rounded bg-sg-brown-soft text-sg-brown text-[11px] font-bold">
+                                現場散客
+                              </span>
+                              <span className="font-mono text-sg-muted">{formatBookingRef(r.booking_ref)}</span>
+                            </span>
+                          ) : (
+                            r.ref_display || formatBookingRef(r.booking_ref)
+                          )}
                         </td>
                         <td className="py-3 px-3 font-bold text-sg-ink">
                           {r.name || r.user?.name || '現場貴賓'}
@@ -1988,6 +2000,9 @@ export default function AccountingPage() {
               </tbody>
             </table>
           </div>
+          <p className="text-[11px] text-sg-muted px-1">
+            ＊未收金額為依預約人數、時數與系統費率估算之應收餘額（已扣除已收訂金與套用卡券）；實際金額以結帳工作台實算為準。
+          </p>
         </div>
       )}
 

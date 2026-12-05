@@ -1220,15 +1220,15 @@ export default function SeatingPage() {
       )}
 
       {/* Desktop Top Header & Summary */}
-      <div className="hidden lg:flex items-center justify-between gap-3 bg-white p-4 rounded-3xl border border-sg-line shadow-xs">
-        <div>
-          <div className="text-[13px] text-sg-muted">
+      <div className="hidden lg:flex items-center justify-between gap-2 bg-white px-3.5 py-2.5 rounded-2xl border border-sg-line shadow-xs">
+        <div className="min-w-0">
+          <div className="text-[12.5px] text-sg-muted truncate">
             全店使用中 <span className="font-bold text-sg-ink font-num">{inUsePax}</span> 位 · 待入座 <span className="font-bold text-sg-ink font-num">{pendingPax}</span> 位 · 空位 <span className="font-bold text-sg-ink font-num">{emptySeatCount}</span> 個
             {waitPax > 0 && <span className="ml-2 font-bold text-sg-brown font-num">· 等待區 {waitPax} 位</span>}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <SegmentedTabs
             tabs={[
               { id: 'list', label: '名單' },
@@ -2212,6 +2212,38 @@ export default function SeatingPage() {
                         </div>
                       ))}
                     </div>
+                  </div>
+
+                  {/* Active / Checked-in Tables Quick List */}
+                  <div
+                    data-testid="seating-active-tables-list"
+                    className="bg-white p-4 rounded-3xl border border-sg-line shadow-xs space-y-2.5"
+                  >
+                    <h3 className="text-[13px] font-bold text-sg-ink">進行中桌次快選 ({checkedInBookings.length})</h3>
+                    {checkedInBookings.length === 0 ? (
+                      <div className="text-[12px] text-sg-muted py-2 text-center">目前尚無進行中桌次</div>
+                    ) : (
+                      <div className="space-y-1.5 max-h-[240px] overflow-y-auto">
+                        {checkedInBookings.map((b) => (
+                          <button
+                            key={b.booking_ref}
+                            type="button"
+                            onClick={() => setTimerTarget(b)}
+                            className="w-full text-left p-2 rounded-xl bg-sg-paper/50 hover:bg-sg-brown-soft/40 border border-sg-line flex items-center justify-between gap-2 text-[12px] transition"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-sg-ink truncate">
+                                {b.name} · {b.pax} 位
+                              </div>
+                              <div className="text-[11px] text-sg-muted font-mono truncate">
+                                {(b.assigned_seats || []).join(', ') || '未指定座位'} · {bookingTimeRange(b.start_at, b.end_at)}
+                              </div>
+                            </div>
+                            <span className="text-[11px] font-bold text-sg-brown shrink-0">計時／結帳 ›</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Pending Check-in Quick List */}

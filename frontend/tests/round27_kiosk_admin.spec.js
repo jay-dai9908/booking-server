@@ -102,11 +102,13 @@ async function run() {
     console.log('Verified multi-active-device primary status picks R54-Online-Kiosk (上線)');
 
     // Verify Carousel Section
+    await page.getByRole('tab', { name: '待機輪播' }).click();
     const carouselSec = page.locator('[data-testid="kiosk-carousel-section"]');
     await carouselSec.waitFor({ state: 'visible', timeout: 8000 });
     console.log('Found [data-testid="kiosk-carousel-section"]');
 
     // Verify Firmware Section
+    await page.getByRole('tab', { name: 'OTA 韌體' }).click();
     const fwSec = page.locator('[data-testid="kiosk-firmware-section"]');
     await fwSec.waitFor({ state: 'visible', timeout: 8000 });
     console.log('Found [data-testid="kiosk-firmware-section"]');
@@ -134,6 +136,7 @@ async function run() {
     console.log('Verified >2MB raw binary firmware upload in /admin/kiosk UI');
 
     // Verify Alerts Section
+    await page.getByRole('tab', { name: '異常與紀錄' }).click();
     const alertSec = page.locator('[data-testid="kiosk-alerts-section"]');
     await alertSec.waitFor({ state: 'visible', timeout: 8000 });
     console.log('Found [data-testid="kiosk-alerts-section"]');

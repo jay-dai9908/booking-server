@@ -81,6 +81,7 @@ function formatRelativeSync(iso) {
 }
 
 export default function KioskPage() {
+  const [activeTab, setActiveTab] = useState('overview');
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState(null);
   const [logDate, setLogDate] = useState(() => toTaipeiDateString(new Date()));
@@ -738,7 +739,43 @@ export default function KioskPage() {
           載入報到機資料中...
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="space-y-4">
+          <div
+            role="tablist"
+            aria-label="報到機設定分類"
+            data-testid="kiosk-admin-tabs"
+            className="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-stone-200 shadow-xs"
+          >
+            {[
+              { id: 'overview', label: '裝置概覽' },
+              { id: 'carousel', label: '待機輪播' },
+              { id: 'firmware', label: 'OTA 韌體' },
+              { id: 'logs', label: '異常與紀錄' }
+            ].map((tab) => {
+              const isSelected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  data-testid={`kiosk-tab-${tab.id}`}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition whitespace-nowrap ${
+                    isSelected
+                      ? 'bg-sg-brown text-white shadow-2xs'
+                      : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {activeTab === 'overview' && (
+          <>
           {/* 1. 門口報到機狀態 */}
           <section className="bg-white border border-stone-200 rounded-xl shadow-sm p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
@@ -1031,8 +1068,11 @@ export default function KioskPage() {
               </form>
             </section>
           </div>
+          </>
+          )}
 
-          {/* 5. 待機輪播圖（Item 3） */}
+          {activeTab === 'carousel' && (
+          /* 5. 待機輪播圖（Item 3） */
           <section
             data-testid="kiosk-carousel-section"
             className="lg:col-span-2 bg-white border border-stone-200 rounded-xl shadow-sm p-4 sm:p-5 space-y-4"
@@ -1238,8 +1278,10 @@ export default function KioskPage() {
               </div>
             </div>
           </section>
+          )}
 
-          {/* 6. 韌體更新（OTA，Item 4） */}
+          {activeTab === 'firmware' && (
+          /* 6. 韌體更新（OTA，Item 4） */
           <section
             data-testid="kiosk-firmware-section"
             className="lg:col-span-2 bg-white border border-stone-200 rounded-xl shadow-sm p-4 sm:p-5 space-y-4"
@@ -1430,7 +1472,10 @@ export default function KioskPage() {
               </div>
             )}
           </section>
+          )}
 
+          {activeTab === 'logs' && (
+          <>
           {/* 7. LINE 警報通知收件人（Item 5） */}
           <section
             data-testid="kiosk-alerts-section"
@@ -1581,6 +1626,9 @@ export default function KioskPage() {
               </div>
             )}
           </section>
+          </>
+          )}
+          </div>
         </div>
       )}
     </div>

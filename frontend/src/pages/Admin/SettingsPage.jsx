@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Settings,
@@ -560,6 +560,108 @@ export default function SettingsPage() {
     }
   };
 
+  const dirtyCount = useMemo(() => {
+    if (!savedSnapshot) return 0;
+    const draft = {
+      require_line_login_every_time: requireLineLoginEveryTime,
+      enable_preview_page: enablePreviewPage,
+      preview_disabled_text: previewDisabledText || DEFAULT_PREVIEW_DISABLED_TEXT,
+      show_announcement: showAnnouncement,
+      announcement_text: announcementText,
+      show_price_cards: showPriceCards,
+      price_notice_text: priceNoticeText,
+      show_line_button: showLineButton,
+      show_shop_button: showShopButton,
+      line_button_url: lineButtonUrl,
+      official_line_url: lineButtonUrl,
+      store_phone: storePhone,
+      store_address: storeAddress,
+      store_map_url: storeMapUrl,
+      store_hours_text: storeHoursText,
+      cancel_policy_text: cancelPolicyText,
+      privacy_notice_text: privacyNoticeText,
+      guest_line_hint_text: guestLineHintText,
+      booking_note_chips: bookingNoteChips.map(s => String(s || '').trim()).filter(Boolean).map(s => s.slice(0, 12)).slice(0, 8),
+      weekday_hourly_price: toNumericOrRaw(weekdayHourly),
+      weekday_unlimited_price: toNumericOrRaw(weekdayUnlimited),
+      weekend_hourly_price: toNumericOrRaw(weekendHourly),
+      weekend_unlimited_price: toNumericOrRaw(weekendUnlimited),
+      line_auto_notify_booking: lineAutoNotifyBooking,
+      line_auto_notify_cancel: lineAutoNotifyCancel,
+      billing_grace_minutes: toNumericOrRaw(billingGraceMinutes),
+      billing_block_minutes: toNumericOrRaw(billingBlockMinutes),
+      early_leave_mode: earlyLeaveMode,
+      board_swap_grace_minutes: toNumericOrRaw(boardSwapGraceMinutes),
+      default_split_mode: defaultSplitMode,
+      cash_float_amount: toNumericOrRaw(cashFloatAmount),
+      payment_methods_json: paymentMethods,
+      print_enabled: printEnabled,
+      auto_print_receipt: autoPrintReceipt,
+      auto_print_summary: autoPrintSummary,
+      receipt_footer_text: receiptFooterText,
+      business_hours_json: businessHours,
+      default_session_capacity: toNumericOrRaw(defaultSessionCapacity),
+      max_active_bookings_per_user: toNumericOrRaw(maxActiveBookingsPerUser),
+      max_pax_per_booking: toNumericOrRaw(maxPaxPerBooking)
+    };
+    const diff = diffSettings(savedSnapshot, draft);
+    const hasNewToken = Boolean(
+      lineMessagingTokenInput.trim() &&
+      !lineMessagingTokenInput.includes('•') &&
+      !lineMessagingTokenInput.includes('****')
+    );
+    return Object.keys(diff).length + (hasNewToken ? 1 : 0);
+  }, [
+    savedSnapshot,
+    requireLineLoginEveryTime,
+    enablePreviewPage,
+    previewDisabledText,
+    showAnnouncement,
+    announcementText,
+    showPriceCards,
+    priceNoticeText,
+    showLineButton,
+    showShopButton,
+    lineButtonUrl,
+    storePhone,
+    storeAddress,
+    storeMapUrl,
+    storeHoursText,
+    cancelPolicyText,
+    privacyNoticeText,
+    guestLineHintText,
+    bookingNoteChips,
+    weekdayHourly,
+    weekdayUnlimited,
+    weekendHourly,
+    weekendUnlimited,
+    lineAutoNotifyBooking,
+    lineAutoNotifyCancel,
+    billingGraceMinutes,
+    billingBlockMinutes,
+    earlyLeaveMode,
+    boardSwapGraceMinutes,
+    defaultSplitMode,
+    cashFloatAmount,
+    paymentMethods,
+    printEnabled,
+    autoPrintReceipt,
+    autoPrintSummary,
+    receiptFooterText,
+    businessHours,
+    defaultSessionCapacity,
+    maxActiveBookingsPerUser,
+    maxPaxPerBooking,
+    lineMessagingTokenInput
+  ]);
+
+  const scrollToSection = (sectionId) => {
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   if (loading) {
     return (
       <div className="p-8 flex items-center justify-center min-h-[60vh]">
@@ -583,16 +685,52 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {/* Page Header Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-4 pb-2">
-        <button
-          type="button"
-          onClick={() => handleSaveAll()}
-          disabled={saving}
-          className="inline-flex items-center justify-center gap-2 bg-[#8B5B43] hover:bg-[#724a35] text-white px-6 py-2.5 rounded-xl font-bold text-sm shadow-sm transition-all disabled:opacity-50 shrink-0"
-        >
-          {saving ? '儲存設定中...' : '儲存全部系統設定'}
-        </button>
+      {/* Sticky Section Anchor Bar & Global Save Action */}
+      <div
+        data-testid="settings-anchor-nav"
+        className="sticky top-0 z-20 bg-[#FAF7F2]/95 backdrop-blur border border-[#E8DEC8] rounded-2xl px-3.5 py-2.5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-2.5"
+      >
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 lg:pb-0 flex-wrap">
+          {[
+            { id: 'sec-auth', label: '登入預覽' },
+            { id: 'sec-display', label: '首頁區塊' },
+            { id: 'sec-store', label: '店家資訊' },
+            { id: 'sec-notes', label: '備註選項' },
+            { id: 'sec-pricing', label: '費率與規則' },
+            { id: 'sec-hours', label: '營業時間' },
+            { id: 'sec-line', label: 'LINE 推播' },
+            { id: 'sec-checkout', label: '結帳計時' },
+            { id: 'sec-print', label: '列印站' }
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => scrollToSection(item.id)}
+              className="px-2.5 py-1 rounded-lg text-xs font-bold text-[#6D5D52] bg-white border border-[#E8DEC8] hover:border-[#8B5B43] hover:text-[#3E332B] transition whitespace-nowrap shrink-0"
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-end gap-2.5 shrink-0">
+          {dirtyCount > 0 && (
+            <span
+              data-testid="settings-dirty-badge"
+              className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap"
+            >
+              尚有 {dirtyCount} 項未儲存
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => handleSaveAll()}
+            disabled={saving}
+            className="inline-flex items-center justify-center gap-2 bg-[#8B5B43] hover:bg-[#724a35] text-white px-5 py-2 rounded-xl font-bold text-xs sm:text-sm shadow-sm transition-all disabled:opacity-50 shrink-0"
+          >
+            {saving ? '儲存設定中...' : '儲存全部系統設定'}
+          </button>
+        </div>
       </div>
 
       {!canSettings && (
@@ -609,7 +747,7 @@ export default function SettingsPage() {
       <AdminLoginGuardCard />
 
       {/* SECTION 1: 登入驗證機制與空位預覽頁開關 */}
-      <fieldset disabled={!canSettings} className={`bg-white rounded-2xl shadow-sm border border-[#E8DEC8] p-6 space-y-6 ${!canSettings ? 'opacity-65' : ''}`}>
+      <fieldset id="sec-auth" disabled={!canSettings} className={`scroll-mt-24 bg-white rounded-2xl shadow-sm border border-[#E8DEC8] p-6 space-y-6 ${!canSettings ? 'opacity-65' : ''}`}>
         <div className="flex items-center justify-between border-b border-gray-100 pb-4">
           <div>
             <h2 className="text-lg font-bold text-[#3E332B] flex items-center gap-2">
@@ -735,7 +873,7 @@ export default function SettingsPage() {
       </fieldset>
 
       {/* SECTION 2: 顧客預約首頁與預覽頁區塊顯示設定 (Moved from SessionsPage) */}
-      <div className="bg-white p-6 rounded-2xl shadow-sm border border-[#E8DEC8]">
+      <div id="sec-display" className="scroll-mt-24 bg-white p-6 rounded-2xl shadow-sm border border-[#E8DEC8]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 pb-4 border-b border-gray-100">
           <div>
             <h2 className="text-lg font-bold text-[#3E332B] flex items-center gap-2">
@@ -919,9 +1057,10 @@ export default function SettingsPage() {
 
       {/* SECTION 2.6: 店家資訊 (Round 50 Item 5) */}
       <fieldset
+        id="sec-store"
         disabled={!canSettings}
         data-testid="settings-store-info-section"
-        className={`bg-white p-6 rounded-2xl shadow-sm border border-[#E8DEC8] ${!canSettings ? 'opacity-65' : ''}`}
+        className={`scroll-mt-24 bg-white p-6 rounded-2xl shadow-sm border border-[#E8DEC8] ${!canSettings ? 'opacity-65' : ''}`}
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 pb-4 border-b border-gray-100">
           <div>
@@ -1058,7 +1197,7 @@ export default function SettingsPage() {
       </fieldset>
 
       {/* SECTION 2.5: 預約備註快速選項 (Round 9 Section 2) */}
-      <fieldset disabled={!canSettings} className={`bg-white p-6 rounded-2xl shadow-sm border border-[#E8DEC8] ${!canSettings ? 'opacity-65' : ''}`}>
+      <fieldset id="sec-notes" disabled={!canSettings} className={`scroll-mt-24 bg-white p-6 rounded-2xl shadow-sm border border-[#E8DEC8] ${!canSettings ? 'opacity-65' : ''}`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 pb-4 border-b border-gray-100">
           <div>
             <h2 className="text-lg font-bold text-[#3E332B] flex items-center gap-2">
@@ -1217,7 +1356,7 @@ export default function SettingsPage() {
       </fieldset>
 
       {/* SECTION 3: 全店預設入場收費與智能板全域規則 */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div id="sec-pricing" className="scroll-mt-24 grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* 3A: Store Default Pricing */}
         <fieldset disabled={!canSessions} className={`bg-white p-6 rounded-2xl shadow-sm border border-[#E8DEC8] flex flex-col justify-between space-y-5 ${!canSessions ? 'opacity-65' : ''}`}>
           <div>
@@ -1370,7 +1509,7 @@ export default function SettingsPage() {
       </div>
 
       {/* SECTION 4.1: 營業時間預設（時段快選範本） */}
-      <fieldset disabled={!canSettings} className={`bg-white rounded-2xl shadow-sm border border-[#E8DEC8] p-6 space-y-5 ${!canSettings ? 'opacity-65' : ''}`} data-testid="business-hours-setting-card">
+      <fieldset id="sec-hours" disabled={!canSettings} className={`scroll-mt-24 bg-white rounded-2xl shadow-sm border border-[#E8DEC8] p-6 space-y-5 ${!canSettings ? 'opacity-65' : ''}`} data-testid="business-hours-setting-card">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-3">
           <div>
             <h2 className="text-lg font-bold text-[#3E332B] flex items-center gap-2 mb-1">
@@ -1571,7 +1710,7 @@ export default function SettingsPage() {
       </fieldset>
 
       {/* SECTION 5: LINE 官方帳號推播 (Messaging API) 與自動通知 */}
-      <fieldset disabled={!canSettings} className={`bg-white rounded-2xl shadow-sm border border-[#E8DEC8] p-6 space-y-6 ${!canSettings ? 'opacity-65' : ''}`}>
+      <fieldset id="sec-line" disabled={!canSettings} className={`scroll-mt-24 bg-white rounded-2xl shadow-sm border border-[#E8DEC8] p-6 space-y-6 ${!canSettings ? 'opacity-65' : ''}`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
           <div>
             <h2 className="text-lg font-bold text-[#3E332B] flex items-center gap-2">
@@ -1705,7 +1844,7 @@ export default function SettingsPage() {
       </fieldset>
 
       {/* 6. Checkout & Timer Settings (Spec 6.25) */}
-      <fieldset disabled={!canSettings} data-testid="checkout-timer-settings-card" className={`min-w-0 w-full bg-white rounded-3xl border border-gray-200 shadow-xs overflow-hidden ${!canSettings ? 'opacity-65' : ''}`}>
+      <fieldset id="sec-checkout" disabled={!canSettings} data-testid="checkout-timer-settings-card" className={`scroll-mt-24 min-w-0 w-full bg-white rounded-3xl border border-gray-200 shadow-xs overflow-hidden ${!canSettings ? 'opacity-65' : ''}`}>
         <div className="p-5 sm:p-6 bg-[#FAF7F2] border-b border-gray-200">
           <div className="flex items-center gap-2 text-[#8B5B43] font-bold text-base mb-1">
             <Clock className="w-5 h-5" />
@@ -2024,7 +2163,7 @@ export default function SettingsPage() {
       </fieldset>
 
       {/* 7. Printing & Station Settings (Spec 6.25) */}
-      <fieldset disabled={!canSettings} className={`bg-white rounded-3xl border border-gray-200 shadow-xs overflow-hidden ${!canSettings ? 'opacity-65' : ''}`}>
+      <fieldset id="sec-print" disabled={!canSettings} className={`scroll-mt-24 bg-white rounded-3xl border border-gray-200 shadow-xs overflow-hidden ${!canSettings ? 'opacity-65' : ''}`}>
         <div className="p-5 sm:p-6 bg-[#FAF7F2] border-b border-gray-200">
           <div className="flex items-center gap-2 text-[#8B5B43] font-bold text-base mb-1">
             <Printer className="w-5 h-5" />
