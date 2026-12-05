@@ -1180,7 +1180,7 @@ export default function KioskPage() {
                         type="text"
                         value={slideTitle}
                         onChange={(e) => setSlideTitle(e.target.value)}
-                        placeholder="例：今日精選咖啡"
+                        placeholder="例：熱門拼豆體驗推薦"
                         className="w-full px-2.5 py-1.5 border border-stone-300 rounded text-xs"
                       />
                     </div>

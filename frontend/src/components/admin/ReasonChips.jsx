@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 
 export default function ReasonChips({
   presets = ['提早結束', '作品未完成', '店家招待', '熟客優惠', '算錯金額', '客人改用其他方式'],
@@ -8,18 +8,22 @@ export default function ReasonChips({
   required = true,
   className = ''
 }) {
-  const isPreset = presets.includes(value);
+  const normalizedPresets = useMemo(
+    () => (Array.isArray(presets) ? presets.filter((p) => p !== '其他') : []),
+    [presets]
+  );
+  const isPreset = normalizedPresets.includes(value);
   const [isOther, setIsOther] = useState(!isPreset && Boolean(value));
   const [customText, setCustomText] = useState(!isPreset ? value : '');
 
   useEffect(() => {
-    if (!presets.includes(value) && value) {
+    if (!normalizedPresets.includes(value) && value) {
       setIsOther(true);
       setCustomText(value);
-    } else if (presets.includes(value)) {
+    } else if (normalizedPresets.includes(value)) {
       setIsOther(false);
     }
-  }, [value, presets]);
+  }, [value, normalizedPresets]);
 
   const handleSelectPreset = (p) => {
     setIsOther(false);
@@ -46,7 +50,7 @@ export default function ReasonChips({
       )}
 
       <div className="flex flex-wrap gap-1.5">
-        {presets.map((p) => {
+        {normalizedPresets.map((p) => {
           const selected = !isOther && value === p;
           return (
             <button

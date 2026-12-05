@@ -617,7 +617,7 @@ export default function SettingsPage() {
               1. 顧客登入驗證與公開空位預覽控制
             </h2>
             <p className="text-xs text-gray-500 mt-0.5">
-              控制顧客進入系統時是否必須每次重新由 LINE 登入，以及公開空位預覽頁 (`/preview`) 的開放狀態
+              控制顧客進入系統時是否必須每次重新由 LINE 登入，以及公開空位預覽頁的開放狀態
             </p>
           </div>
           <a
@@ -626,7 +626,7 @@ export default function SettingsPage() {
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 text-xs font-bold text-[#8B5B43] bg-[#FAF7F2] hover:bg-[#F2ECE4] border border-[#E8DEC8] px-3 py-1.5 rounded-xl transition-colors"
           >
-            <span>預覽空位頁面 (/preview)</span>
+            <span>預覽顧客空位頁</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </a>
         </div>
@@ -674,7 +674,7 @@ export default function SettingsPage() {
               <div className="space-y-1">
                 <span className="font-bold text-base text-[#3E332B] flex items-center gap-2">
                   <Eye className="w-4 h-4 text-[#8B5B43]" />
-                  開放「空位預覽網頁 (`/preview`)」查詢功能
+                  開放「顧客空位預覽頁」查詢功能
                 </span>
                 <p className="text-xs text-[#6D5D52] leading-relaxed">
                   關閉時，空位預覽網頁將隱藏日曆與時段空位表，顯示下方自訂文字，且顧客只能點擊下方按鈕透過 LINE 登入查看與預約。

@@ -2088,7 +2088,7 @@ export default function AccountingPage() {
         loading={voidLoading}
       >
         <ReasonChips
-          presets={['收錯付款方式', '收錯金額', '客人改用其他方式', '其他']}
+          presets={['收錯付款方式', '收錯金額', '客人改用其他方式']}
           value={voidReason}
           onChange={setVoidReason}
         />

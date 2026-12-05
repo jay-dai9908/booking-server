@@ -2925,7 +2925,7 @@ export default function SeatingPage() {
         message="請選擇暫停原因（暫停期間將不計入場費用）："
       >
         <ReasonChips
-          presets={['外出用餐', '休息片刻', '等待朋友', '其他']}
+          presets={['外出用餐', '休息片刻', '等待朋友']}
           value={pauseReason}
           onChange={setPauseReason}
         />

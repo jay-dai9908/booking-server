@@ -1565,7 +1565,7 @@ export default function CheckoutWorkbench({
         />
         <div className="pt-2">
           <ReasonChips
-            presets={['熟客優惠', '設備問題', '抹零', '其他']}
+            presets={['熟客優惠', '設備問題', '抹零']}
             value={draftState?.manual_discount?.reason || '熟客優惠'}
             onChange={(r) => handleManualDiscountChange(draftState?.manual_discount?.amount || 0, r)}
           />
@@ -2513,7 +2513,7 @@ export default function CheckoutWorkbench({
             onChange={setOverrideAmount}
           />
           <ReasonChips
-            presets={['熟客優惠', '活動促銷', '設備問題補償', '包場特惠', '其他']}
+            presets={['熟客優惠', '活動促銷', '設備問題補償', '包場特惠']}
             value={overrideReason}
             onChange={setOverrideReason}
           />
@@ -2656,7 +2656,7 @@ export default function CheckoutWorkbench({
           </div>
         )}
         <ReasonChips
-          presets={['店家招待', '活動特惠', '熟客免收', '客訴補償', '其他']}
+          presets={['店家招待', '活動特惠', '熟客免收', '客訴補償']}
           value={waiveReason}
           onChange={setWaiveReason}
         />

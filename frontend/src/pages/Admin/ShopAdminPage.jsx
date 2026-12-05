@@ -959,7 +959,7 @@ export default function ShopAdminPage() {
             <span>商品預購、金流對帳與商城管理</span>
           </h2>
           <p className="text-xs text-[#8C8279] mt-0.5">
-            管理 221 色套裝預購單、中信社群收款一次性帳號池、商品圖片與 302 色拼豆色號表
+            管理商品套裝預購單、中信社群收款一次性帳號池、商品圖片與 {allMergedBeadColors.length} 色拼豆色號表
           </p>
         </div>
 
