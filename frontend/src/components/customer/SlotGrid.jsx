@@ -83,6 +83,18 @@ export function SlotCell({
   );
 
   if (readOnly) {
+    if (onClick) {
+      return (
+        <button
+          type="button"
+          onClick={onClick}
+          aria-label={ariaLabel}
+          className={`grid justify-items-center gap-[3px] rounded-[14px] border pt-2 px-1 pb-[7px] min-h-[76px] cursor-pointer hover:border-sg-brown/50 select-none transition-colors duration-150 ${cellBg} ${className}`}
+        >
+          {content}
+        </button>
+      );
+    }
     return (
       <div
         className={`grid justify-items-center gap-[3px] rounded-[14px] border pt-2 px-1 pb-[7px] min-h-[76px] cursor-default select-none ${cellBg} ${className}`}
@@ -107,9 +119,13 @@ export function SlotCell({
   );
 }
 
-export function SlotGrid({ children, className = '' }) {
+export function SlotGrid({
+  children,
+  gridClassName = 'grid-cols-3 lg:grid-cols-4 xl:grid-cols-5',
+  className = ''
+}) {
   return (
-    <div className={`grid grid-cols-3 gap-2 w-full ${className}`}>
+    <div className={`grid ${gridClassName} gap-2 w-full ${className}`}>
       {children}
     </div>
   );

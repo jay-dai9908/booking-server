@@ -24,8 +24,12 @@ import { boardDiscountTexts } from '../../utils/customer/discountText';
 import { formatMoney } from '../../utils/customer/format';
 import { taipeiToday, taipeiAddDays } from '../../utils/customer/taipeiTime';
 import api from '../../api/axios';
+import { useIsDesktop } from '../../hooks/useMediaQuery';
+import { useToast } from '../../components/customer/Toast';
 
 export default function Preview() {
+  const isDesktop = useIsDesktop();
+  const toast = useToast();
   const todayStr = useMemo(() => taipeiToday(), []);
   const lookaheadEndStr = useMemo(() => taipeiAddDays(todayStr, BOOKING_LOOKAHEAD_DAYS - 1), [todayStr]);
 
@@ -47,7 +51,6 @@ export default function Preview() {
     hasPricing,
   } = useGlobalSettings();
 
-  const { dayPricing: todayPricing } = useDayPricing(todayStr, globalSettings);
   const { dayPricing: selectedDayPricing } = useDayPricing(date, globalSettings);
   const { sessions, loading: sessionsLoading } = useSessions(date, { autoRefresh: true });
   const { sessionsByDate } = useSessionRange(todayStr, lookaheadEndStr);
@@ -118,8 +121,147 @@ export default function Preview() {
     }
   };
 
+  const bookingReturnPath = date && date !== todayStr ? `/booking?date=${date}` : '/booking';
+
+  const priceCardSection = globalError && !hasPricing ? (
+    <EmptyState
+      title="暫時抓不到價格"
+      description="請檢查網路後重新整理"
+      action={<Button size="sm" onClick={reloadGlobalSettings}>重新整理</Button>}
+    />
+  ) : !hasPricing || !selectedDayPricing ? (
+    <Skeleton className="h-[150px] w-full" />
+  ) : (
+    <PriceCard
+      variant="full"
+      selectedDate={date}
+      dayPricing={selectedDayPricing}
+      globalSettings={globalSettings}
+      onOpenPriceInfo={() => setIsPriceInfoOpen(true)}
+    />
+  );
+
+  const sellPointsCard = (
+    <Card gap={12}>
+      <div className="flex items-center gap-2">
+        <Grid className="w-[18px] h-[18px] text-sg-brown shrink-0" />
+        <div className="text-[14px] font-bold text-sg-ink">
+          不限板，不限量，時間內任你拼
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <Sparkles className="w-[18px] h-[18px] text-sg-brown shrink-0" />
+        <div>
+          <div className="text-[14px] font-bold text-sg-ink">
+            智能板可加租
+          </div>
+          {smartBoardSubtext && (
+            <div className="sg-small">
+              {smartBoardSubtext}
+            </div>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+
+  const handlePreviewSlotClick = (s, state) => {
+    if (state === 'full' || state === 'past') return;
+    toast.show(`喜歡 ${s.start_time}～${s.end_time} 嗎？請點「加入官方 LINE 預約」保留座位`, {
+      type: 'info',
+    });
+  };
+
+  const renderDatePickerBlock = () => (
+    <>
+      <div ref={monthBarRef}>
+        <MonthBar
+          selectedDate={date}
+          isExpanded={isMonthExpanded}
+          onToggleExpand={() => setIsMonthExpanded((prev) => !prev)}
+          calendarMonth={calendarMonth}
+          onChangeCalendarMonth={setCalendarMonth}
+        />
+      </div>
+
+      {isMonthExpanded ? (
+        <MonthCalendar
+          selectedDate={date}
+          currentMonth={calendarMonth}
+          sessionsByDate={sessionsByDate}
+          selfServiceDates={selfServiceDates}
+          dayInfoByDate={dayInfoByDate}
+          onSelectDate={(newDate) => {
+            setDate(newDate);
+            setIsMonthExpanded(false);
+          }}
+        />
+      ) : (
+        <DateStrip
+          selectedDate={date}
+          sessionsByDate={sessionsByDate}
+          selfServiceDates={selfServiceDates}
+          onSelectDate={setDate}
+        />
+      )}
+    </>
+  );
+
+  const renderSlotListBlock = () => {
+    if (isClosed) {
+      return (
+        <EmptyState
+          title="這天沒有開放"
+          description="可以選有色條的其他日子"
+        />
+      );
+    }
+    if (sessionsLoading) {
+      return (
+        <div className="grid grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2">
+          {Array.from({ length: 9 }).map((_, i) => (
+            <Skeleton key={i} className="min-h-[76px]" />
+          ))}
+        </div>
+      );
+    }
+    if (sortedSessions.length > 0) {
+      return (
+        <SlotGrid>
+          {sortedSessions.map((s) => {
+            const state = slotState(date, s, new Date());
+            const beads = meterBeads(s.remaining_capacity, s.max_capacity);
+            return (
+              <SlotCell
+                key={s.session_id || s.id || s.start_time}
+                session={s}
+                startTime={s.start_time}
+                endTime={s.end_time}
+                remaining={s.remaining_capacity}
+                maxCapacity={s.max_capacity}
+                state={state}
+                beads={beads}
+                isSelected={false}
+                readOnly={true}
+                onClick={state === 'full' || state === 'past' ? undefined : () => handlePreviewSlotClick(s, state)}
+              />
+            );
+          })}
+        </SlotGrid>
+      );
+    }
+    return (
+      <EmptyState
+        title="這天沒有時段"
+        description="請選擇其他開放的日期"
+      />
+    );
+  };
+
   return (
     <CustomerLayout
+      desktopWidth="wide"
       header={
         <AppBar
           variant="brandTwoLine"
@@ -128,179 +270,118 @@ export default function Preview() {
         />
       }
     >
-      <div className="flex flex-col min-h-[calc(100dvh-53px)]">
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 flex-1 px-4 pt-3 pb-8">
-          {!isPreviewEnabled ? (
-            <EmptyState
-              title="時段預覽暫停開放"
-              description={previewDisabledText}
-            />
-          ) : (
-            <>
-              {/* 1. 公告 */}
-              {globalSettings?.show_announcement && globalSettings?.announcement_text && (
-                <AnnouncementBar text={globalSettings.announcement_text} />
-              )}
+      {!isPreviewEnabled ? (
+        <EmptyState
+          title="時段預覽暫停開放"
+          description={previewDisabledText}
+        />
+      ) : isDesktop ? (
+        <div className="grid grid-cols-12 gap-6 items-start">
+          {/* Desktop Left Column: Calendar + Selected Date Price + Login CTA */}
+          <div className="col-span-5 sticky top-24 flex flex-col gap-3 min-w-0">
+            {renderDatePickerBlock()}
+            {priceCardSection}
+            {sellPointsCard}
+            <Card gap={8}>
+              <GuestLineLoginButton
+                page="preview"
+                globalSettings={globalSettings}
+                returnPath={bookingReturnPath}
+              />
+            </Card>
+          </div>
 
-              {/* 2. 價格卡：今天、平日或假日、計時價、不限時價、「看假日價格」 */}
-              {globalError && !hasPricing ? (
-                <EmptyState
-                  title="暫時抓不到價格"
-                  description="請檢查網路後重新整理"
-                  action={<Button size="sm" onClick={reloadGlobalSettings}>重新整理</Button>}
-                />
-              ) : !hasPricing || !todayPricing ? (
-                <Skeleton className="h-[150px] w-full" />
-              ) : (
-                <PriceCard
-                  variant="full"
-                  selectedDate={todayStr}
-                  dayPricing={todayPricing}
-                  globalSettings={globalSettings}
-                  onOpenPriceInfo={() => setIsPriceInfoOpen(true)}
-                />
-              )}
+          {/* Desktop Right Column: Announcement + Slot Grid */}
+          <div className="col-span-7 flex flex-col gap-3 min-w-0" data-testid="preview-date-section">
+            {globalSettings?.show_announcement && globalSettings?.announcement_text && (
+              <AnnouncementBar text={globalSettings.announcement_text} />
+            )}
 
-              {/* 3. 特色卡片：「不限板，不限量…」「智能板可加租」 */}
-              <Card gap={12}>
-                <div className="flex items-center gap-2">
-                  <Grid className="w-[18px] h-[18px] text-sg-brown shrink-0" />
-                  <div className="text-[14px] font-bold text-sg-ink">
-                    不限板，不限量，時間內任你拼
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-[18px] h-[18px] text-sg-brown shrink-0" />
-                  <div>
-                    <div className="text-[14px] font-bold text-sg-ink">
-                      智能板可加租
-                    </div>
-                    {smartBoardSubtext && (
-                      <div className="sg-small">
-                        {smartBoardSubtext}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </Card>
-
-              {/* 4. 主按鈕「加入官方 LINE 預約」，下面是說明文字 */}
-              <div className="pt-1">
-                <GuestLineLoginButton
-                  page="preview"
-                  globalSettings={globalSettings}
-                  returnPath={date && date !== todayStr ? `/booking?date=${date}` : '/booking'}
-                />
+            <div className="flex items-center justify-between gap-2 bg-sg-paper border border-sg-line rounded-2xl px-4 py-3">
+              <div>
+                <div className="text-[15px] font-bold text-sg-ink">{date} 時段空位一覽</div>
+                <div className="text-[12px] text-sg-muted">點擊時段查看預約提示，預覽僅供參考，請以實際預約為主</div>
               </div>
+              {date !== todayStr && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setDate(todayStr);
+                    setCalendarMonth(parseYMD(todayStr));
+                  }}
+                >
+                  回到今天
+                </Button>
+              )}
+            </div>
 
-              {/* 5. 次要按鈕「先看看空位」 */}
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={handleScrollToDateSection}
-                className="w-full"
-                data-testid="preview-scroll-to-slots-button"
-              >
-                先看看空位
-              </Button>
-
-              {/* 日期列和時段格（放在下方） */}
-              <div
-                ref={dateSectionRef}
-                className="pt-2 flex flex-col gap-3 min-w-0 min-h-[calc(100dvh-53px)] scroll-mt-16"
-                data-testid="preview-date-section"
-              >
-                <div ref={monthBarRef}>
-                  <MonthBar
-                    selectedDate={date}
-                    isExpanded={isMonthExpanded}
-                    onToggleExpand={() => setIsMonthExpanded((prev) => !prev)}
-                    calendarMonth={calendarMonth}
-                    onChangeCalendarMonth={setCalendarMonth}
-                  />
-                </div>
-
-                {isMonthExpanded ? (
-                  <MonthCalendar
-                    selectedDate={date}
-                    currentMonth={calendarMonth}
-                    sessionsByDate={sessionsByDate}
-                    selfServiceDates={selfServiceDates}
-                    dayInfoByDate={dayInfoByDate}
-                    onSelectDate={(newDate) => {
-                      setDate(newDate);
-                      setIsMonthExpanded(false);
-                    }}
-                  />
-                ) : (
-                  <DateStrip
-                    selectedDate={date}
-                    sessionsByDate={sessionsByDate}
-                    selfServiceDates={selfServiceDates}
-                    onSelectDate={setDate}
-                  />
-                )}
-
-                {/* Compact PriceCard: only show when selected date is not today */}
-                {date !== todayStr && (
-                  globalError && !hasPricing ? null : !hasPricing || !selectedDayPricing ? (
-                    <Skeleton className="h-[96px] w-full rounded-[18px]" />
-                  ) : (
-                    <PriceCard
-                      variant="compact"
-                      selectedDate={date}
-                      dayPricing={selectedDayPricing}
-                      globalSettings={globalSettings}
-                      onOpenPriceInfo={() => setIsPriceInfoOpen(true)}
-                    />
-                  )
-                )}
-
-                {/* SlotGrid (readOnly) */}
-                {isClosed ? (
-                  <EmptyState
-                    title="這天沒有開放"
-                    description="可以選有色條的其他日子"
-                  />
-                ) : sessionsLoading ? (
-                  <div className="grid grid-cols-3 gap-2">
-                    {Array.from({ length: 9 }).map((_, i) => (
-                      <Skeleton key={i} className="min-h-[76px]" />
-                    ))}
-                  </div>
-                ) : sortedSessions.length > 0 ? (
-                  <SlotGrid>
-                    {sortedSessions.map((s) => {
-                      const state = slotState(date, s, new Date());
-                      const beads = meterBeads(s.remaining_capacity, s.max_capacity);
-                      return (
-                        <SlotCell
-                          key={s.session_id || s.id || s.start_time}
-                          session={s}
-                          startTime={s.start_time}
-                          endTime={s.end_time}
-                          remaining={s.remaining_capacity}
-                          maxCapacity={s.max_capacity}
-                          state={state}
-                          beads={beads}
-                          isSelected={false}
-                          readOnly={true}
-                        />
-                      );
-                    })}
-                  </SlotGrid>
-                ) : (
-                  <EmptyState
-                    title="這天沒有時段"
-                    description="請選擇其他開放的日期"
-                  />
-                )}
-              </div>
-            </>
-          )}
+            {renderSlotListBlock()}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="flex flex-col min-h-[calc(100dvh-53px)]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 flex-1 pb-8">
+            {/* 1. 公告 */}
+            {globalSettings?.show_announcement && globalSettings?.announcement_text && (
+              <AnnouncementBar text={globalSettings.announcement_text} />
+            )}
+
+            {/* 2. 所選日期價格卡（含回到今天捷徑） */}
+            <div className="space-y-2">
+              {date !== todayStr && (
+                <div className="flex items-center justify-between text-[12px] text-sg-muted px-1">
+                  <span>目前檢視：{date}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDate(todayStr);
+                      setCalendarMonth(parseYMD(todayStr));
+                    }}
+                    className="font-bold text-sg-brown underline"
+                  >
+                    回到今天
+                  </button>
+                </div>
+              )}
+              {priceCardSection}
+            </div>
+
+            {/* 3. 特色卡片：「不限板，不限量…」「智能板可加租」 */}
+            {sellPointsCard}
+
+            {/* 4. 主按鈕「加入官方 LINE 預約」，下面是說明文字 */}
+            <div className="pt-1">
+              <GuestLineLoginButton
+                page="preview"
+                globalSettings={globalSettings}
+                returnPath={bookingReturnPath}
+              />
+            </div>
+
+            {/* 5. 次要按鈕「先看看空位」 */}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleScrollToDateSection}
+              className="w-full"
+              data-testid="preview-scroll-to-slots-button"
+            >
+              先看看空位
+            </Button>
+
+            {/* 日期列和時段格（放在下方） */}
+            <div
+              ref={dateSectionRef}
+              className="pt-2 flex flex-col gap-3 min-w-0 min-h-[calc(100dvh-53px)] scroll-mt-16"
+              data-testid="preview-date-section"
+            >
+              {renderDatePickerBlock()}
+              {renderSlotListBlock()}
+            </div>
+          </div>
+        </div>
+      )}
 
       <PriceInfoSheet
         isOpen={isPriceInfoOpen}

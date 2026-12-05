@@ -26,10 +26,12 @@ import { dayState } from '../../utils/customer/availability';
 import { taipeiToday } from '../../utils/customer/taipeiTime';
 import { safeNextPath } from '../../utils/customer/nextPath';
 import { formatMoney } from '../../utils/customer/format';
+import { useIsDesktop } from '../../hooks/useMediaQuery';
 
 export default function Home({ userRole }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const isDesktop = useIsDesktop();
   const [authErrorMsg, setAuthErrorMsg] = useState('');
   const [lineStateInvalid, setLineStateInvalid] = useState(false);
   const [failedStatePrefix, setFailedStatePrefix] = useState('');
@@ -299,122 +301,211 @@ export default function Home({ userRole }) {
     );
   }
 
-  // 6.1 首頁（未登入）
-  return (
-    <CustomerLayout bare>
-      <div className="flex flex-col min-h-[100dvh]">
-        {/* 1. Brand Area */}
-        <div className="sg-peg bg-sg-bg border-b border-sg-line grid justify-items-center gap-[10px] text-center px-5 pt-[max(28px,calc(env(safe-area-inset-top)+20px))] pb-[22px]">
-          <BrandLogo size="home" />
-          <div className="grid gap-[2px]">
-            <h1 className="font-display text-[28px] leading-[1.3] font-bold text-sg-ink">
-              拾光製所
-            </h1>
-            <p className="text-[13px] text-sg-muted">
-              拼豆時段預約
-            </p>
-          </div>
+  const businessModeGuideCard = (
+    <Card gap={10}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[14px] font-bold text-sg-ink">營業模式說明</span>
+        <span className="text-[11px] font-medium text-sg-muted">依營業日別區分入場方式</span>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[12px] leading-relaxed">
+        <div className="rounded-xl bg-sg-bg/70 border border-sg-line/80 p-3 space-y-1">
+          <div className="font-bold text-sg-ink">一般日（店員接待）</div>
+          <p className="text-sg-muted">
+            線上預約免先付款，到店由店員帶位與登記智能板，離場時依實際時數現場結帳。
+          </p>
         </div>
-
-        {/* 2. Content Area */}
-        <div className="grid gap-[10px] px-4 pt-[14px] pb-5 flex-1">
-          {authErrorMsg && (
-            <div className="grid gap-2">
-              <ErrorBanner message={authErrorMsg} />
-              {lineStateInvalid && (
-                <Button
-                  variant="line"
-                  size="sm"
-                  data-testid="retry-line-login-btn"
-                  onClick={initiateLineLogin}
-                  className="w-full"
-                >
-                  再按一次 LINE 登入
-                </Button>
-              )}
-            </div>
-          )}
-
-          {globalSettings?.show_announcement && globalSettings?.announcement_text && (
-            <AnnouncementBar text={globalSettings.announcement_text} />
-          )}
-
-          {globalError && !hasPricing ? (
-            <EmptyState
-              title="暫時抓不到價格"
-              description="請檢查網路後重新整理"
-              action={<Button size="sm" onClick={reloadGlobalSettings}>重新整理</Button>}
-            />
-          ) : !hasPricing || !dayPricing ? (
-            <Skeleton className="h-[150px] w-full" />
-          ) : (
-            <PriceCard
-              variant="full"
-              selectedDate={todayStr}
-              dayPricing={dayPricing}
-              globalSettings={globalSettings}
-              onOpenPriceInfo={() => setIsPriceInfoOpen(true)}
-            />
-          )}
-
-          {/* Sell points card */}
-          <Card gap={12}>
-            <div className="flex items-center gap-2">
-              <Grid className="w-[18px] h-[18px] text-sg-brown shrink-0" />
-              <div className="text-[14px] font-bold text-sg-ink">
-                不限板，不限量，時間內任你拼
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-[18px] h-[18px] text-sg-brown shrink-0" />
-              <div>
-                <div className="text-[14px] font-bold text-sg-ink">
-                  智能板可加租
-                </div>
-                {smartBoardSubtext && (
-                  <div className="sg-small">
-                    {smartBoardSubtext}
-                  </div>
-                )}
-              </div>
-            </div>
-          </Card>
-
-          <StoreInfoCard globalSettings={globalSettings} />
-
-          {/* Today status pill */}
-          <div className="flex justify-center my-1">
-            <Pill variant={todayStatus.variant}>
-              {todayStatus.text}
-            </Pill>
-          </div>
+        <div className="rounded-xl bg-sg-bg/70 border border-sg-line/80 p-3 space-y-1">
+          <div className="font-bold text-sg-brown">半自助日（預付掃碼入場）</div>
+          <p className="text-sg-muted">
+            預約後須先線上匯款並回報末五碼，對帳完成後持 QR Code 於門口報到機自助入場。
+          </p>
         </div>
+      </div>
+    </Card>
+  );
 
-        {/* 3. Fixed Bottom Area */}
-        <div className="sticky bottom-0 z-40 bg-sg-paper border-t border-sg-line px-4 pt-3 pb-[max(18px,env(safe-area-inset-bottom))] grid gap-2">
-          <GuestLineLoginButton
-            page="home"
-            globalSettings={globalSettings}
-            returnPath={safeNext || '/booking'}
-            onClick={() => {
-              hasProcessedRef.current = false;
-              setAuthErrorMsg('');
-            }}
-          />
+  const sellPointsCard = (
+    <Card gap={12}>
+      <div className="flex items-center gap-2">
+        <Grid className="w-[18px] h-[18px] text-sg-brown shrink-0" />
+        <div className="text-[14px] font-bold text-sg-ink">
+          不限板，不限量，時間內任你拼
+        </div>
+      </div>
 
-          {globalSettings?.enable_preview_page !== false && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => navigate('/preview')}
-              className="w-full"
-            >
-              先看看空位
-            </Button>
+      <div className="flex items-center gap-2">
+        <Sparkles className="w-[18px] h-[18px] text-sg-brown shrink-0" />
+        <div>
+          <div className="text-[14px] font-bold text-sg-ink">
+            智能板可加租
+          </div>
+          {smartBoardSubtext && (
+            <div className="sg-small">
+              {smartBoardSubtext}
+            </div>
           )}
         </div>
       </div>
+    </Card>
+  );
+
+  const authErrorBlock = authErrorMsg && (
+    <div className="grid gap-2">
+      <ErrorBanner message={authErrorMsg} />
+      {lineStateInvalid && (
+        <Button
+          variant="line"
+          size="sm"
+          data-testid="retry-line-login-btn"
+          onClick={initiateLineLogin}
+          className="w-full"
+        >
+          再按一次 LINE 登入
+        </Button>
+      )}
+    </div>
+  );
+
+  const priceSection = globalError && !hasPricing ? (
+    <EmptyState
+      title="暫時抓不到價格"
+      description="請檢查網路後重新整理"
+      action={<Button size="sm" onClick={reloadGlobalSettings}>重新整理</Button>}
+    />
+  ) : !hasPricing || !dayPricing ? (
+    <Skeleton className="h-[150px] w-full" />
+  ) : (
+    <PriceCard
+      variant="full"
+      selectedDate={todayStr}
+      dayPricing={dayPricing}
+      globalSettings={globalSettings}
+      onOpenPriceInfo={() => setIsPriceInfoOpen(true)}
+    />
+  );
+
+  // 6.1 首頁（未登入）
+  return (
+    <CustomerLayout bare desktopWidth="wide">
+      {isDesktop ? (
+        <div className="grid grid-cols-12 gap-8 items-start px-6 py-8">
+          {/* Desktop Left Column: Brand Hero, Today Status, Business Modes, Sell Points */}
+          <div className="col-span-7 flex flex-col gap-4 min-w-0">
+            <div className="sg-peg bg-sg-paper border border-sg-line rounded-[22px] p-6 flex items-center justify-between gap-5 shadow-2xs">
+              <div className="flex items-center gap-4 min-w-0">
+                <BrandLogo size="home" />
+                <div className="grid gap-1">
+                  <h1 className="font-display text-[32px] leading-[1.2] font-bold text-sg-ink">
+                    拾光製所
+                  </h1>
+                  <p className="text-[14px] text-sg-muted">
+                    拼豆時段預約 · 預約、智能拼豆板與周邊預購
+                  </p>
+                </div>
+              </div>
+              <Pill variant={todayStatus.variant} className="shrink-0">
+                {todayStatus.text}
+              </Pill>
+            </div>
+
+            {authErrorBlock}
+
+            {globalSettings?.show_announcement && globalSettings?.announcement_text && (
+              <AnnouncementBar text={globalSettings.announcement_text} />
+            )}
+
+            {sellPointsCard}
+            {businessModeGuideCard}
+          </div>
+
+          {/* Desktop Right Sticky Column: Price Card, Store Info, Primary Login CTA */}
+          <div className="col-span-5 sticky top-6 flex flex-col gap-3 min-w-0">
+            {priceSection}
+            <StoreInfoCard globalSettings={globalSettings} />
+            <Card gap={10}>
+              <GuestLineLoginButton
+                page="home"
+                globalSettings={globalSettings}
+                returnPath={safeNext || '/booking'}
+                onClick={() => {
+                  hasProcessedRef.current = false;
+                  setAuthErrorMsg('');
+                }}
+              />
+              {globalSettings?.enable_preview_page !== false && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => navigate('/preview')}
+                  className="w-full"
+                >
+                  先看看空位
+                </Button>
+              )}
+            </Card>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col min-h-[100dvh]">
+          {/* 1. Brand Area */}
+          <div className="sg-peg bg-sg-bg border-b border-sg-line grid justify-items-center gap-[10px] text-center px-5 pt-[max(28px,calc(env(safe-area-inset-top)+20px))] pb-[22px]">
+            <BrandLogo size="home" />
+            <div className="grid gap-[2px]">
+              <h1 className="font-display text-[28px] leading-[1.3] font-bold text-sg-ink">
+                拾光製所
+              </h1>
+              <p className="text-[13px] text-sg-muted">
+                拼豆時段預約
+              </p>
+            </div>
+          </div>
+
+          {/* 2. Content Area */}
+          <div className="grid gap-[10px] px-4 pt-[14px] pb-5 flex-1">
+            {authErrorBlock}
+
+            {globalSettings?.show_announcement && globalSettings?.announcement_text && (
+              <AnnouncementBar text={globalSettings.announcement_text} />
+            )}
+
+            {priceSection}
+            {sellPointsCard}
+            {businessModeGuideCard}
+            <StoreInfoCard globalSettings={globalSettings} />
+
+            {/* Today status pill */}
+            <div className="flex justify-center my-1">
+              <Pill variant={todayStatus.variant}>
+                {todayStatus.text}
+              </Pill>
+            </div>
+          </div>
+
+          {/* 3. Fixed Bottom Area */}
+          <div className="sticky bottom-0 z-40 bg-sg-paper border-t border-sg-line px-4 pt-3 pb-[max(18px,env(safe-area-inset-bottom))] grid gap-2">
+            <GuestLineLoginButton
+              page="home"
+              globalSettings={globalSettings}
+              returnPath={safeNext || '/booking'}
+              onClick={() => {
+                hasProcessedRef.current = false;
+                setAuthErrorMsg('');
+              }}
+            />
+
+            {globalSettings?.enable_preview_page !== false && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => navigate('/preview')}
+                className="w-full"
+              >
+                先看看空位
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       <PriceInfoSheet
         isOpen={isPriceInfoOpen}
