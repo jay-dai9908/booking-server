@@ -9,6 +9,7 @@ export default function BottomSheet({
   subtitle = '',
   children,
   size = 'normal', // 'normal' | 'tall'
+  desktopMaxWidth = 'normal', // 'normal' | 'wide'
   dismissible = true,
   className = '',
   headerRight,
@@ -65,6 +66,7 @@ export default function BottomSheet({
   };
 
   const isTall = size === 'tall';
+  const desktopPanelWidth = desktopMaxWidth === 'wide' ? 'md:max-w-[820px]' : 'md:max-w-[560px]';
 
   const modalContent = (
     <div
@@ -72,19 +74,19 @@ export default function BottomSheet({
       aria-modal="true"
       aria-label={title}
       onClick={handleBackdropClick}
-      className="fixed inset-0 z-50 bg-[rgba(42,35,30,0.45)] animate-fade-in flex flex-col justify-end"
+      className="fixed inset-0 z-50 bg-[rgba(42,35,30,0.45)] animate-fade-in flex flex-col justify-end md:justify-center md:items-center md:p-6"
     >
       <div
         ref={panelRef}
         onClick={(e) => e.stopPropagation()}
-        className={`fixed inset-x-0 bottom-0 z-[51] mx-auto w-full max-w-[480px] rounded-t-[22px] bg-sg-paper shadow-2xl animate-sheet-up flex flex-col ${
+        className={`fixed inset-x-0 bottom-0 z-[51] mx-auto w-full max-w-[480px] rounded-t-[22px] md:static md:inset-auto md:w-full ${desktopPanelWidth} md:rounded-[20px] md:h-auto md:max-h-[85dvh] bg-sg-paper shadow-2xl animate-sheet-up flex flex-col ${
           isTall
             ? 'top-14 h-[calc(100dvh-56px)]'
             : 'max-h-[88dvh]'
         } ${className}`}
       >
         {/* Handle */}
-        <div className="pt-[10px] pb-1 flex justify-center shrink-0">
+        <div className="pt-[10px] pb-1 flex justify-center shrink-0 md:hidden">
           <div className="h-1 w-10 rounded-[2px] bg-sg-line" aria-hidden="true" />
         </div>
 
@@ -126,7 +128,7 @@ export default function BottomSheet({
 
         {/* Footer (if provided, sticky to panel bottom) */}
         {footer && (
-          <div className="p-4 pt-2 pb-[max(18px,env(safe-area-inset-bottom))] border-t border-sg-line bg-sg-paper shrink-0">
+          <div className="p-4 pt-2 pb-[max(18px,env(safe-area-inset-bottom))] md:pb-4 border-t border-sg-line bg-sg-paper shrink-0">
             {footer}
           </div>
         )}

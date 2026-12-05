@@ -8,6 +8,7 @@ export default function CustomerLayout({
   bottom,
   children,
   bare = false,
+  desktopWidth = 'narrow', // 'narrow' | 'wide'
   mainClassName = '',
 }) {
   const { show } = useToast();
@@ -32,15 +33,26 @@ export default function CustomerLayout({
     };
   }, [show]);
 
+  const widthClass =
+    desktopWidth === 'wide'
+      ? 'max-w-[480px] md:max-w-[760px] lg:max-w-[1160px]'
+      : 'max-w-[480px] md:max-w-[560px]';
+
   return (
-    <div className="sg-app min-h-[100dvh] bg-sg-bg font-body text-sg-ink antialiased overflow-x-clip">
-      <div className="mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col overflow-x-clip">
-        {header}
+    <div className="sg-app min-h-[100dvh] bg-sg-bg font-body text-sg-ink antialiased overflow-x-clip flex flex-col">
+      {header && (
+        <div className="sticky top-0 z-30 w-full bg-sg-paper md:border-b md:border-sg-line">
+          <div className={`mx-auto w-full ${widthClass}`}>
+            {header}
+          </div>
+        </div>
+      )}
+      <div className={`mx-auto flex flex-1 w-full ${widthClass} flex-col overflow-x-clip`}>
         <main
           className={`flex flex-1 flex-col gap-3 [&>*]:shrink-0 ${
             bare
               ? ''
-              : 'px-[max(16px,env(safe-area-inset-left))] pr-[max(16px,env(safe-area-inset-right))] pt-[14px] pb-5'
+              : 'px-[max(16px,env(safe-area-inset-left))] pr-[max(16px,env(safe-area-inset-right))] lg:px-6 pt-[14px] lg:pt-6 pb-5 lg:pb-10'
           } ${mainClassName}`}
         >
           <ErrorBoundary>

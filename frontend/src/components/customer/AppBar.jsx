@@ -1,16 +1,23 @@
 import React from 'react';
 import { ChevronLeft } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import BrandLogo from './BrandLogo.jsx';
+import { useIsDesktop } from '../../hooks/useMediaQuery';
+import { getCustomerNavItems, isCustomerNavActive } from './customerNavItems';
 
 export default function AppBar({
   variant = 'brandTwoLine',
   subtitle = '',
   right,
   onBack,
+  showDesktopNav = false,
+  shopEnabled = true,
   className = '',
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isDesktop = useIsDesktop();
+  const navItems = getCustomerNavItems(shopEnabled);
 
   if (!subtitle && typeof process !== 'undefined' && process.env?.NODE_ENV !== 'production') {
     console.warn('AppBar: missing subtitle prop');
@@ -28,7 +35,7 @@ export default function AppBar({
 
   return (
     <header
-      className={`sticky top-0 z-30 flex items-center gap-2 bg-sg-paper border-b border-sg-line px-4 pb-[10px] pt-[max(14px,env(safe-area-inset-top))] ${className}`}
+      className={`sticky top-0 z-30 flex items-center gap-2 lg:gap-3 bg-sg-paper border-b border-sg-line md:border-b-0 px-4 lg:px-6 pb-[10px] pt-[max(14px,env(safe-area-inset-top))] lg:py-3 ${className}`}
     >
       {isBack ? (
         <button
@@ -53,6 +60,30 @@ export default function AppBar({
       </div>
 
       <div className="flex-1" />
+
+      {showDesktopNav && isDesktop && (
+        <nav aria-label="主導覽" className="flex items-center gap-1 mr-2">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = isCustomerNavActive(item.key, location.pathname);
+            return (
+              <NavLink
+                key={item.key}
+                to={item.to}
+                aria-current={active ? 'page' : undefined}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[13px] transition ${
+                  active
+                    ? 'bg-sg-brown text-white font-bold shadow-2xs'
+                    : 'text-sg-muted hover:text-sg-ink hover:bg-sg-bg font-medium'
+                }`}
+              >
+                <Icon className="w-4 h-4" strokeWidth={1.75} />
+                <span>{item.label}</span>
+              </NavLink>
+            );
+          })}
+        </nav>
+      )}
 
       {right && <div className="shrink-0 flex items-center">{right}</div>}
     </header>
