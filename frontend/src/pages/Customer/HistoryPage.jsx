@@ -52,6 +52,8 @@ import { boardDiscountNote } from '../../utils/customer/discountText';
 import { taipeiToday } from '../../utils/customer/taipeiTime';
 import { reservationStatusPill, resolveReservationWindow } from '../../utils/customer/reservationStatus';
 
+import { ORDER_PROGRESS_STEPS, getOrderStatusInfo, resolveNonCancellableNotice } from '../../utils/customer/orderStatus';
+
 const QUICK_TAGS = ['第一次玩', '有小孩同行', '生日慶祝', '希望坐一起'];
 
 function isTodayReservation(res, now = new Date()) {
@@ -90,32 +92,6 @@ function formatBoardDetails(e, resStartTime, discountConfig = null) {
 
 function formatBoardTimeRange(e, resStartTime) {
   return formatBoardDetails(e, resStartTime).timeStr;
-}
-
-// Order status helper (Section 6.15)
-function getOrderStatusInfo(o) {
-  if (o.order_status === 'cancelled') {
-    return { pill: { variant: 'full', text: '已取消' }, step: 'none' };
-  }
-  if (o.payment_status === 'refunded') {
-    return { pill: { variant: 'full', text: '已退款' }, step: 'none' };
-  }
-  if (o.order_status === 'picked_up') {
-    return { pill: { variant: 'full', text: '已取貨' }, step: 'all' };
-  }
-  if (o.order_status === 'arrived') {
-    return { pill: { variant: 'peach', text: '已到貨，可取貨' }, step: 3 };
-  }
-  if (o.payment_status === 'deposit_verified' || o.payment_status === 'fully_paid') {
-    return { pill: { variant: 'brand', text: '備貨中' }, step: 2 };
-  }
-  if (o.payment_status === 'verified_unpaid') {
-    return { pill: { variant: 'full', text: '查無匯款' }, step: 1 };
-  }
-  if (o.payment_status === 'reported_pending_verify') {
-    return { pill: { variant: 'low', text: '待確認入帳' }, step: 1 };
-  }
-  return { pill: { variant: 'low', text: '待付訂金' }, step: 1 };
 }
 
 export default function HistoryPage() {
@@ -745,16 +721,10 @@ export default function HistoryPage() {
                 </div>
               </>
             )}
-            {r.is_paid && !canCancel && r.status !== 'cancelled' && (
-              <div className="sg-small">
-                已付款的預約請洽門市取消
-              </div>
-            )}
-            {!canCancel && !r.is_paid && r.status !== 'cancelled' && !isDetailEnded && (
-              <div className="sg-small">
-                預約已開始，如需協助請洽門市
-              </div>
-            )}
+            {(() => {
+              const nonCancelMsg = resolveNonCancellableNotice(r, { canCancel, isDetailEnded });
+              return nonCancelMsg ? <div className="sg-small">{nonCancelMsg}</div> : null;
+            })()}
             <button
               type="button"
               data-testid="open-cancel-policy-btn"
@@ -1309,7 +1279,7 @@ export default function HistoryPage() {
 
                     {/* 3. StepIndicator */}
                     <StepIndicator
-                      steps={['已下單', '付訂金', '已到貨', '已取貨']}
+                      steps={ORDER_PROGRESS_STEPS}
                       currentStep={statusInfo.step}
                       className="my-1"
                     />

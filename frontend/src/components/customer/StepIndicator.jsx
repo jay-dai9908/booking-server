@@ -26,11 +26,13 @@ export default function StepIndicator({
     ? '已完成全部步驟'
     : `步驟 ${currentIndex + 1}／${steps.length}：${steps[currentIndex] || ''}`;
 
+  const isDense = steps.length >= 5;
+
   return (
     <div
       role="group"
       aria-label={ariaText}
-      className={`flex items-center justify-between w-full px-2 py-1 select-none ${className}`}
+      className={`flex items-center justify-between w-full ${isDense ? 'px-1' : 'px-2'} py-1 select-none ${className}`}
     >
       {steps.map((label, idx) => {
         const isCurrent = !isAll && !isNone && idx === currentIndex;
@@ -57,7 +59,7 @@ export default function StepIndicator({
                 aria-hidden="true"
               />
             )}
-            <div className="grid justify-items-center gap-1 w-[46px] flex-none text-center">
+            <div className={`grid justify-items-center gap-1 ${isDense ? 'w-[44px] sm:w-[52px]' : 'w-[46px]'} flex-none text-center`}>
               <div
                 className="h-4 w-4 rounded-full transition-all duration-200"
                 style={{
@@ -67,7 +69,7 @@ export default function StepIndicator({
                 aria-hidden="true"
               />
               <span
-                className={`text-[12px] leading-tight ${
+                className={`${isDense ? 'text-[11px] sm:text-[12px] whitespace-nowrap' : 'text-[12px]'} leading-tight ${
                   isCurrent ? 'text-sg-ink font-bold' : 'text-sg-muted'
                 }`}
               >
