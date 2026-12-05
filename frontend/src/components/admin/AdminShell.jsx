@@ -148,7 +148,7 @@ export default function AdminShell({ children, title = '拾光製所', subtitle 
     <div className="min-h-screen bg-sg-bg text-sg-ink flex flex-col md:flex-row font-sans">
       {/* Tablet & Desktop Left Rail Sidebar */}
       <aside
-        className={`hidden md:flex flex-col bg-white border-r border-sg-line transition-all duration-200 z-30 select-none flex-shrink-0 ${
+        className={`hidden md:flex md:sticky md:top-0 md:h-[100dvh] flex-col bg-white border-r border-sg-line transition-all duration-200 z-30 select-none flex-shrink-0 ${
           isCollapsed ? 'w-16' : 'w-56'
         }`}
       >

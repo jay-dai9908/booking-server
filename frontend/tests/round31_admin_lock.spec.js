@@ -52,7 +52,7 @@ async function run() {
     await adminPage.goto(`${BASE_URL}/admin/login`, { waitUntil: 'networkidle' });
     await adminPage.locator('input[type="password"]').fill(ADMIN_PASSWORD);
     await adminPage.click('button[type="submit"]');
-    await adminPage.waitForURL((u) => u.pathname === '/admin/sessions', { timeout: 10000 });
+    await adminPage.waitForURL((u) => u.pathname === '/admin/seating', { timeout: 10000 });
     await adminPage.waitForLoadState('networkidle');
 
     console.log('2. Opening /admin/settings and verifying unconfigured guard card...');
@@ -160,7 +160,7 @@ async function run() {
     // Log in with correct password after unlock
     await loginPage.locator('input[type="password"]').fill(ADMIN_PASSWORD);
     await loginPage.click('button[type="submit"]');
-    await loginPage.waitForURL((u) => u.pathname === '/admin/sessions', { timeout: 10000 });
+    await loginPage.waitForURL((u) => u.pathname === '/admin/seating', { timeout: 10000 });
     await loginCtx.close();
 
     // =========================================================================

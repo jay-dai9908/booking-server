@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, CheckCircle2, AlertTriangle, Bell } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { RefreshCw, CheckCircle2, AlertTriangle, Bell, Search, X } from 'lucide-react';
 import api from '../../api/axios';
 import { formatBookingRef } from '../../utils/admin/floorSelectors';
 import { formatDateTime } from '../../utils/format';
@@ -23,6 +23,7 @@ function renderContentSummary(item) {
 export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
   const [statusFilter, setStatusFilter] = useState('reported_pending_verify');
   const [dateFilter, setDateFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [items, setItems] = useState([]);
   const [counts, setCounts] = useState({
     pending_payment: 0,
@@ -199,6 +200,23 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
 
   const canAct = (st) => ['pending_payment', 'reported_pending_verify', 'mismatch'].includes(st);
 
+  const visibleItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((item) => {
+      const fields = [
+        item.remittance_last5,
+        item.user_name,
+        item.user_phone,
+        item.booking_ref,
+        formatBookingRef(item.booking_ref),
+        item.selected_bank_info,
+        item.assigned_pool_account
+      ];
+      return fields.some((val) => val && String(val).toLowerCase().includes(q));
+    });
+  }, [items, searchQuery]);
+
   return (
     <div className="space-y-4">
       {/* Header & Controls */}
@@ -214,6 +232,27 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="搜尋末五碼／姓名／電話／單號"
+              aria-label="搜尋末五碼、顧客姓名、電話或預約單號"
+              className="pl-8 pr-7 py-1.5 w-56 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-sg-brown/20 focus:border-sg-brown"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="清除搜尋條件"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
           <input
             type="date"
             value={dateFilter}
@@ -284,11 +323,22 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
           <div className="p-10 text-center text-sm text-gray-400 font-medium">
             目前沒有符合篩選條件的半自助預付紀錄
           </div>
+        ) : visibleItems.length === 0 ? (
+          <div className="p-10 text-center text-sm text-gray-500 space-y-2">
+            <div className="font-medium">找不到符合「{searchQuery}」的對帳紀錄</div>
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="text-xs font-bold text-sg-brown underline"
+            >
+              清除搜尋條件
+            </button>
+          </div>
         ) : (
           <>
             {/* Mobile Cards (< 768px, zero horizontal scroll) */}
             <div className="md:hidden divide-y divide-gray-100">
-              {items.map((item) => {
+              {visibleItems.map((item) => {
                 const badge = PREPAY_STATUS_BADGES[item.status] || PREPAY_STATUS_BADGES.pending_payment;
                 return (
                   <div
@@ -376,7 +426,7 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
 
                     <div className="flex items-center justify-between gap-2 pt-1">
                       <span className="font-mono text-[11px] text-gray-400">{formatBookingRef(item.booking_ref)}</span>
-                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                      <div className="flex items-center gap-2.5 flex-wrap justify-end">
                         {(item.status === 'cancelled' || item.status === 'expired') && item.has_held_pool_account && (
                           <button
                             type="button"
@@ -406,7 +456,7 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
                                 setMismatchTarget(item);
                                 setMismatchNote(item.admin_note || '');
                               }}
-                              className="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold"
+                              className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-red-50 text-red-700 border border-red-300 text-xs font-bold"
                             >
                               金額不符
                             </button>
@@ -443,7 +493,12 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
             </div>
 
             {/* Desktop Table (>= 768px) */}
-            <div className="hidden md:block overflow-x-auto">
+            <div
+              className="hidden md:block overflow-x-auto"
+              role="region"
+              tabIndex={0}
+              aria-label="半自助預付對帳列表"
+            >
               <table className="w-full text-left text-sm whitespace-nowrap">
                 <thead>
                   <tr className="bg-gray-50 text-gray-500 text-xs border-b border-gray-200">
@@ -458,7 +513,7 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {items.map((item) => {
+                  {visibleItems.map((item) => {
                     const badge = PREPAY_STATUS_BADGES[item.status] || PREPAY_STATUS_BADGES.pending_payment;
                     return (
                       <tr
@@ -550,7 +605,7 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
                           </div>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <div className="inline-flex items-center gap-1.5">
+                          <div className="inline-flex items-center gap-2.5">
                             {(item.status === 'cancelled' || item.status === 'expired') && item.has_held_pool_account && (
                               <button
                                 type="button"
@@ -582,7 +637,7 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
                                     setMismatchTarget(item);
                                     setMismatchNote(item.admin_note || '');
                                   }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-red-50 text-red-700 border border-red-300 text-xs font-bold"
                                 >
                                   <AlertTriangle className="w-3.5 h-3.5" />
                                   金額不符

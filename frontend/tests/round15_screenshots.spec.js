@@ -165,7 +165,7 @@ async function takeScreenshots() {
   if (await pwdInput.isVisible()) {
     await pwdInput.fill(ADMIN_PASSWORD);
     await page.locator('button[type="submit"]').click();
-    await page.waitForURL('**/admin/sessions');
+    await page.waitForURL('**/admin/seating');
     await page.waitForLoadState('networkidle');
   }
 

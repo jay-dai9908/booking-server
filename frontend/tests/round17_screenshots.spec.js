@@ -96,7 +96,7 @@ async function takeScreenshots() {
     if (await pwdInput.isVisible()) {
       await pwdInput.fill(ADMIN_PASSWORD);
       await tabletPage.locator('button[type="submit"]').click();
-      await tabletPage.waitForURL('**/admin/sessions');
+      await tabletPage.waitForURL('**/admin/seating');
       await tabletPage.waitForLoadState('networkidle');
     }
 
@@ -153,7 +153,7 @@ async function takeScreenshots() {
     if (await mPwdInput.isVisible()) {
       await mPwdInput.fill(ADMIN_PASSWORD);
       await mobilePage.locator('button[type="submit"]').click();
-      await mobilePage.waitForURL('**/admin/sessions');
+      await mobilePage.waitForURL('**/admin/seating');
       await mobilePage.waitForLoadState('networkidle');
     }
 

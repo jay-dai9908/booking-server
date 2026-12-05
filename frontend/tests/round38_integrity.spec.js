@@ -41,7 +41,7 @@ async function adminLogin(page) {
   await pwdInput.waitFor({ state: 'visible', timeout: 10000 });
   await pwdInput.fill(ADMIN_PASSWORD);
   await page.locator('button[type="submit"]').click();
-  await page.waitForURL(url => url.pathname.includes('/admin/sessions'), {
+  await page.waitForURL(url => url.pathname.includes('/admin/seating'), {
     timeout: 15000
   });
   await page.waitForLoadState('networkidle');

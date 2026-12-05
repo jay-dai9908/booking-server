@@ -72,7 +72,7 @@ async function run() {
     await page.goto(`${BASE_URL}/admin/login`, { waitUntil: 'networkidle' });
     await page.locator('input[type="password"]').fill(testPass);
     await page.click('button[type="submit"]');
-    await page.waitForURL((u) => u.pathname === '/admin/sessions', { timeout: 10000 });
+    await page.waitForURL((u) => u.pathname === '/admin/seating', { timeout: 10000 });
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(200);
 

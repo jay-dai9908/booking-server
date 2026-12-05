@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, ArrowRight, Eye, EyeOff, ShieldAlert, CheckCircle2 } from 'lucide-react';
 import api from '../../api/axios';
+import { resolveAdminLandingPath } from '../../utils/admin/adminLanding';
 
 function AdminLogin({ setUserRole }) {
   const [password, setPassword] = useState('');
@@ -56,7 +57,7 @@ function AdminLogin({ setUserRole }) {
         } catch (e) {}
       }
       setUserRole('admin');
-      window.location.href = '/admin/sessions';
+      window.location.href = resolveAdminLandingPath(res.data?.admin);
     } catch (err) {
       const status = err.response?.status;
       if (status === 423 || err.response?.data?.code === 'ADMIN_LOCKED') {
