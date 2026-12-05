@@ -35,6 +35,7 @@ import BottomSheet from '../../components/customer/BottomSheet';
 import { useToast } from '../../components/customer/Toast';
 import { useGlobalSettings } from '../../hooks/customer/useGlobalSettings';
 import { useCustomerProfile } from '../../hooks/customer/useCustomerProfile';
+import { useIsDesktop } from '../../hooks/useMediaQuery';
 import api from '../../api/axios';
 import { safeHttpUrl } from '@shared/safeUrl.js';
 import {
@@ -105,6 +106,9 @@ export default function HistoryPage() {
   const { settings: globalSettings } = useGlobalSettings();
   const discountConfig = useMemo(() => buildDiscountConfig(globalSettings || {}), [globalSettings]);
   const { user } = useCustomerProfile();
+  const isDesktop = useIsDesktop();
+  const shopEnabled =
+    globalSettings?.shop_enabled !== false && globalSettings?.show_shop_button !== false;
   const safeOfficialLineUrl = safeHttpUrl(globalSettings?.official_line_url);
 
   const noteChips = useMemo(() => {
@@ -121,6 +125,7 @@ export default function HistoryPage() {
   const [loadingReservations, setLoadingReservations] = useState(true);
   const [resSearch, setResSearch] = useState('');
   const [pastLimit, setPastLimit] = useState(10);
+  const [desktopSelectedRef, setDesktopSelectedRef] = useState(null);
 
   // Detail view state
   const [editingNote, setEditingNote] = useState(false);
@@ -288,6 +293,42 @@ export default function HistoryPage() {
     });
   }, [pastList, resSearch]);
 
+  const selectedDesktopRes = useMemo(() => {
+    if (!reservations.length) return null;
+    return (
+      reservations.find((r) => r.booking_ref === desktopSelectedRef) ||
+      upcomingList[0] ||
+      pastList[0] ||
+      null
+    );
+  }, [reservations, desktopSelectedRef, upcomingList, pastList]);
+
+  const handleCopyCompanionGuide = async (r) => {
+    if (!r) return;
+    const cleanDate = formatYMD(r.session_date || r.session?.session_date);
+    const dateText = cleanDate ? formatDateShort(cleanDate) : cleanDate;
+    const addressText = globalSettings?.store_address || '請依預約頁面門市資訊前往';
+    const arrivalNote = r.is_self_service
+      ? `半自助日：最早可於 ${r.self_info?.open_at || r.start_time} 持預約 QR 至門口報到機掃碼入場（請確認已完成預付對帳）`
+      : '一般營業日：到店後向櫃檯報到即可（座位保留 15 分鐘）';
+
+    const guideText = [
+      '【拾光製所｜同行友人進場指南】',
+      `日期：${dateText}`,
+      `時段：${r.start_time} 到 ${r.end_time}${r.is_unlimited ? '（不限時）' : ''} · ${r.pax} 位`,
+      `預約編號：${formatBookingRef(r.booking_ref)}`,
+      `門市地址：${addressText}`,
+      `報到說明：${arrivalNote}`,
+    ].join('\n');
+
+    try {
+      await navigator.clipboard.writeText(guideText);
+      toast.show('已複製給同行友人的進場指南', { type: 'success' });
+    } catch (e) {
+      toast.show('無法自動複製，請手動截圖分享進場資訊', { type: 'info' });
+    }
+  };
+
   // Check if detail reservation can be modified for smart boards
   const canModifyAddon = useMemo(() => {
     if (!currentDetailRes) return false;
@@ -438,15 +479,18 @@ export default function HistoryPage() {
 
     return (
       <CustomerLayout
+        desktopWidth="wide"
         header={
           <AppBar
             variant="backTwoLine"
             subtitle="預約詳情"
+            showDesktopNav
+            shopEnabled={shopEnabled}
             onBack={() => navigate('/history?tab=bookings')}
           />
         }
       >
-        <div className="grid gap-3 pb-8">
+        <div className="grid gap-3 pb-8 mx-auto w-full max-w-[680px]">
           {/* 1. Info Card */}
           <Card gap={8}>
             <div className="flex justify-between items-center">
@@ -687,7 +731,20 @@ export default function HistoryPage() {
             )}
           </Card>
 
-          {/* 3. Addon Smart Board Button */}
+          {/* 3. Companion Guide & Addon Smart Board Button */}
+          {r.status !== 'cancelled' && (
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="copy-companion-guide-btn"
+              icon={<Copy className="w-4 h-4" />}
+              onClick={() => handleCopyCompanionGuide(r)}
+              className="w-full"
+            >
+              複製給同行友人的進場指南
+            </Button>
+          )}
+
           {canModifyAddon && (
             <Button
               variant="secondary"
@@ -800,24 +857,27 @@ export default function HistoryPage() {
   // -------------------------------------------------------------
   return (
     <CustomerLayout
+      desktopWidth="wide"
       header={
         <AppBar
           variant="brandTwoLine"
           subtitle="我的會員"
+          showDesktopNav
+          shopEnabled={shopEnabled}
           right={customerName && <span className="sg-small truncate max-w-[8em]">{customerName}</span>}
         />
       }
       bottom={
-        <BottomTabBar
-          shopEnabled={globalSettings?.shop_enabled !== false && globalSettings?.show_shop_button !== false}
-        />
+        !isDesktop ? (
+          <BottomTabBar shopEnabled={shopEnabled} />
+        ) : null
       }
     >
       <div className="grid gap-3 pb-8">
         {/* 1. Segment Switch */}
         <div
           role="tablist"
-          className="grid grid-cols-3 gap-[3px] rounded-[14px] bg-sg-brown-soft p-[3px] select-none"
+          className="grid grid-cols-3 gap-[3px] rounded-[14px] bg-sg-brown-soft p-[3px] select-none lg:max-w-[420px]"
         >
           <button
             type="button"
@@ -876,6 +936,341 @@ export default function HistoryPage() {
                 actionLabel="去預約"
                 onAction={() => navigate('/booking')}
               />
+            ) : isDesktop ? (
+              <div className="grid grid-cols-12 gap-6 items-start">
+                {/* Desktop Left List */}
+                <div className="col-span-5 flex flex-col gap-2.5 min-w-0">
+                  {upcomingList.map((r) => {
+                    const pill = reservationStatusPill(r, serverNow);
+                    const cleanResDate = formatYMD(r.session_date || r.session?.session_date);
+                    const resParts = cleanResDate ? cleanResDate.split('-') : [];
+                    const monthDay = resParts.length === 3 ? `${resParts[1]}/${resParts[2]}` : cleanResDate;
+                    const weekday = cleanResDate ? `週${weekdayChar(cleanResDate)}` : '';
+                    const timeDesc = `${r.start_time} 到 ${r.end_time} · ${r.pax} 位 · ${formatMoney(r.total_amount)}`;
+                    const isSelected = selectedDesktopRes?.booking_ref === r.booking_ref;
+
+                    return (
+                      <Card
+                        key={r.booking_ref}
+                        gap={8}
+                        className={`cursor-pointer transition select-none ${
+                          isSelected ? 'border-sg-brown bg-sg-selected ring-1 ring-sg-brown/30' : 'hover:border-sg-brown'
+                        }`}
+                        onClick={() => setDesktopSelectedRef(r.booking_ref)}
+                      >
+                        <div className="flex justify-between items-center">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <Pill variant={pill.variant}>{pill.text}</Pill>
+                            {r.is_self_service && (
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sg-honey-soft text-sg-honey-ink border border-sg-honey">
+                                半自助
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-num sg-small">{formatBookingRef(r.booking_ref)}</span>
+                        </div>
+                        <div>
+                          <div className="flex items-baseline">
+                            <span className="font-num font-extrabold text-[22px] leading-[1.2] text-sg-ink mr-2">
+                              {monthDay}
+                            </span>
+                            <span className="font-body text-[14px] font-bold text-sg-ink">
+                              {weekday}
+                            </span>
+                          </div>
+                          <div className="text-[13px] text-sg-muted mt-0.5">{timeDesc}</div>
+                        </div>
+                      </Card>
+                    );
+                  })}
+
+                  {pastList.length > 0 && (
+                    <div className="grid gap-2 mt-2">
+                      <div className="sg-small px-1">過去的預約</div>
+                      {reservations.length > 10 && (
+                        <div className="flex items-center gap-2 rounded-[12px] border border-sg-line bg-sg-paper px-3 py-2">
+                          <Search className="w-4 h-4 text-sg-muted shrink-0" />
+                          <input
+                            type="text"
+                            value={resSearch}
+                            onChange={(e) => setResSearch(e.target.value)}
+                            placeholder="搜尋日期或預約編號"
+                            className="w-full bg-transparent text-[14px] text-sg-ink placeholder:text-sg-full focus:outline-none"
+                          />
+                        </div>
+                      )}
+                      {filteredPastList.slice(0, pastLimit).map((r) => {
+                        const pill = reservationStatusPill(r, serverNow);
+                        const cleanPastDate = formatYMD(r.session_date || r.session?.session_date);
+                        const dateShort = formatDateShort(cleanPastDate);
+                        const isSelected = selectedDesktopRes?.booking_ref === r.booking_ref;
+                        return (
+                          <Card
+                            key={r.booking_ref}
+                            gap={4}
+                            className={`opacity-[.88] cursor-pointer transition ${
+                              isSelected ? 'border-sg-brown bg-sg-selected opacity-100' : 'hover:border-sg-brown'
+                            }`}
+                            onClick={() => setDesktopSelectedRef(r.booking_ref)}
+                          >
+                            <div className="flex justify-between items-center">
+                              <span className="font-num font-bold text-[14px] text-sg-ink">{dateShort}</span>
+                              <Pill variant={pill.variant}>{pill.text}</Pill>
+                            </div>
+                            <div className="sg-small">{r.start_time} 到 {r.end_time} · {r.pax} 位</div>
+                          </Card>
+                        );
+                      })}
+                      {filteredPastList.length > pastLimit && (
+                        <Button
+                          variant="text"
+                          size="sm"
+                          onClick={() => setPastLimit((prev) => prev + 10)}
+                          className="justify-self-center text-sg-brown font-bold"
+                        >
+                          看更多
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Desktop Right Sticky Detail Pane */}
+                {selectedDesktopRes && (() => {
+                  const r = selectedDesktopRes;
+                  const pill = reservationStatusPill(r, serverNow);
+                  const cleanResDate = formatYMD(r.session_date || r.session?.session_date);
+                  const resParts = cleanResDate ? cleanResDate.split('-') : [];
+                  const monthDay = resParts.length === 3 ? `${resParts[1]}/${resParts[2]}` : cleanResDate;
+                  const weekday = cleanResDate ? `週${weekdayChar(cleanResDate)}` : '';
+                  const dateShort = formatDateShort(cleanResDate);
+                  const boards = r.equipments || [];
+                  const hasBoards = boards.some((e) => e.equipment_id !== 'bring_own');
+                  const { endDt } = resolveReservationWindow(r);
+                  const canAddon = !r.is_self_service && r.status !== 'cancelled' && serverNow.getTime() < endDt.getTime() - 120 * 60 * 1000;
+                  const isEndedRes = r.status === 'cancelled' || serverNow.getTime() >= endDt.getTime();
+
+                  return (
+                    <div className="col-span-7 sticky top-24 min-w-0">
+                      <Card gap={12}>
+                        <div className="flex justify-between items-center">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <Pill variant={pill.variant}>{pill.text}</Pill>
+                            {r.is_self_service && (
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sg-honey-soft text-sg-honey-ink border border-sg-honey">
+                                半自助
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-num sg-small">{formatBookingRef(r.booking_ref)}</span>
+                        </div>
+
+                        <div className="flex items-baseline">
+                          <span className="font-num font-extrabold text-[28px] leading-[1.2] text-sg-ink mr-2">
+                            {monthDay}
+                          </span>
+                          <span className="font-body text-[15px] font-bold text-sg-ink">
+                            {weekday}
+                          </span>
+                        </div>
+
+                        <div className="grid gap-1.5 text-[14px]">
+                          <KV label="時段" value={<b>{r.start_time} 到 {r.end_time}{r.is_unlimited ? '（不限時）' : ''}</b>} />
+                          <KV label="人數" value={<b>{r.pax} 位</b>} />
+                          <KV label={r.is_paid ? '金額（已付款）' : '預估金額'} value={<b className="font-num">{formatMoney(r.total_amount)}</b>} />
+                        </div>
+
+                        {!isEndedRes && canAddon && (
+                          <div className="flex items-center gap-2 rounded-[12px] bg-sg-bg p-[10px]">
+                            <Grid className="w-[18px] h-[18px] text-sg-muted shrink-0" />
+                            <div className="text-[13px] flex-1 text-sg-ink">
+                              {!hasBoards
+                                ? '尚未加租智能板'
+                                : boards
+                                    .filter((e) => e.equipment_id !== 'bring_own')
+                                    .map((e) => {
+                                      const name = shortBoardName(e.equipment_name_snapshot || e.name || '智能板');
+                                      const { timeStr } = formatBoardDetails(e, r.start_time || r.session?.start_time, discountConfig);
+                                      return `${name} ×${e.quantity || 1} · ${timeStr}`;
+                                    })
+                                    .join('、')}
+                            </div>
+                            <Button
+                              variant="text"
+                              size="sm"
+                              onClick={() => setActiveAddonRes(r)}
+                              className="text-sg-brown font-bold"
+                            >
+                              {hasBoards ? '修改' : '加租'}
+                            </Button>
+                          </div>
+                        )}
+
+                        {r.status !== 'cancelled' && (
+                          isTodayReservation(r, serverNow) && r.is_self_service ? (
+                            <div className="grid gap-2">
+                              {(r.prepay?.status === 'reported_pending_verify' || r.prepay?.status === 'mismatch') && (
+                                <StoreContactCard
+                                  urgent
+                                  title="今天還沒完成對帳，報到機不會開門"
+                                  message="請先用 LINE 或電話聯絡我們"
+                                  globalSettings={globalSettings}
+                                />
+                              )}
+                              {r.prepay?.status === 'pending_payment' && (
+                                <PrepayTransferCard reservation={r} onReported={fetchReservations} />
+                              )}
+                              {r.prepay?.status === 'reported_pending_verify' && (
+                                editingPrepayLast5[r.booking_ref] ? (
+                                  <PrepayTransferCard
+                                    mode="edit"
+                                    reservation={r}
+                                    onReported={async () => {
+                                      setEditingPrepayLast5((prev) => ({ ...prev, [r.booking_ref]: false }));
+                                      await fetchReservations();
+                                    }}
+                                    onCancelEdit={() => setEditingPrepayLast5((prev) => ({ ...prev, [r.booking_ref]: false }))}
+                                  />
+                                ) : (
+                                  <div
+                                    data-testid={`list-prepay-reported-${r.booking_ref}`}
+                                    className="rounded-[12px] border border-sg-honey bg-sg-honey-soft px-3 py-2.5 text-[13px] text-sg-ink grid gap-1"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <div className="font-bold">已回報，等店員對帳</div>
+                                      <button
+                                        type="button"
+                                        data-testid={`edit-prepay-last5-${r.booking_ref}`}
+                                        onClick={() => setEditingPrepayLast5((prev) => ({ ...prev, [r.booking_ref]: true }))}
+                                        className="text-[12px] font-bold text-sg-brown underline shrink-0"
+                                      >
+                                        修改末五碼
+                                      </button>
+                                    </div>
+                                    <div className="text-[12px] text-sg-muted">
+                                      帳號末五碼 <span className="font-num font-bold text-sg-ink">{r.prepay.remittance_last5}</span> · 對帳沒完成前，報到機不會開門
+                                    </div>
+                                  </div>
+                                )
+                              )}
+                              {r.prepay?.status === 'mismatch' && (
+                                <div data-testid={`list-prepay-mismatch-${r.booking_ref}`} className="grid gap-2">
+                                  <PrepayTransferCard mode="edit" reservation={r} onReported={fetchReservations} />
+                                </div>
+                              )}
+                              {(r.prepay?.status === 'verified' || r.billing_status === 'paid' || r.billing_status === 'waived') && (
+                                <EntryPassCard
+                                  bookingRef={r.booking_ref}
+                                  reservation={r}
+                                  customerPhone={user?.phone || r.customer_phone}
+                                  onCheckInSuccess={fetchReservations}
+                                />
+                              )}
+                            </div>
+                          ) : (
+                            <div className="grid gap-2">
+                              {r.is_self_service && r.prepay && (
+                                <>
+                                  {r.prepay.status === 'pending_payment' && (
+                                    <PrepayTransferCard reservation={r} onReported={fetchReservations} />
+                                  )}
+                                  {r.prepay.status === 'reported_pending_verify' && (
+                                    editingPrepayLast5[r.booking_ref] ? (
+                                      <PrepayTransferCard
+                                        mode="edit"
+                                        reservation={r}
+                                        onReported={async () => {
+                                          setEditingPrepayLast5((prev) => ({ ...prev, [r.booking_ref]: false }));
+                                          await fetchReservations();
+                                        }}
+                                        onCancelEdit={() => setEditingPrepayLast5((prev) => ({ ...prev, [r.booking_ref]: false }))}
+                                      />
+                                    ) : (
+                                      <div
+                                        data-testid={`list-prepay-reported-${r.booking_ref}`}
+                                        className="rounded-[12px] border border-sg-honey bg-sg-honey-soft px-3 py-2.5 text-[13px] text-sg-ink grid gap-1"
+                                      >
+                                        <div className="flex items-center justify-between gap-2">
+                                          <div className="font-bold">已回報，等店員對帳</div>
+                                          <button
+                                            type="button"
+                                            data-testid={`edit-prepay-last5-${r.booking_ref}`}
+                                            onClick={() => setEditingPrepayLast5((prev) => ({ ...prev, [r.booking_ref]: true }))}
+                                            className="text-[12px] font-bold text-sg-brown underline shrink-0"
+                                          >
+                                            修改末五碼
+                                          </button>
+                                        </div>
+                                        <div className="text-[12px] text-sg-muted">
+                                          帳號末五碼 <span className="font-num font-bold text-sg-ink">{r.prepay.remittance_last5}</span> · 對帳沒完成前，報到機不會開門
+                                        </div>
+                                      </div>
+                                    )
+                                  )}
+                                  {r.prepay.status === 'mismatch' && (
+                                    <div data-testid={`list-prepay-mismatch-${r.booking_ref}`} className="grid gap-2">
+                                      <PrepayTransferCard mode="edit" reservation={r} onReported={fetchReservations} />
+                                    </div>
+                                  )}
+                                  {r.prepay.status === 'verified' && (
+                                    <div
+                                      data-testid={`list-prepay-verified-${r.booking_ref}`}
+                                      className="rounded-[12px] border border-sg-sage/50 bg-sg-sage-soft px-3 py-2.5 text-[13px] text-sg-ink grid gap-0.5"
+                                    >
+                                      <div className="font-bold text-sg-sage-ink">付款已確認 · 當天 {r.self_info?.open_at || ''} 起可進場</div>
+                                      <div className="text-[12px] text-sg-muted">
+                                        預約 {r.start_time} 開始，最早可提前 {r.self_info?.early_minutes ?? 30} 分鐘。進場 QR 到時候會出現在這裡。
+                                      </div>
+                                    </div>
+                                  )}
+                                </>
+                              )}
+                              {!isEndedRes && !r.is_self_service && (
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  icon={<QrCode className="w-4 h-4" />}
+                                  onClick={() =>
+                                    setActiveBarcodeData({
+                                      ref: r.booking_ref,
+                                      summary: `${dateShort} ${r.start_time} 到 ${r.end_time} · ${r.pax} 位`,
+                                    })
+                                  }
+                                  className="w-full"
+                                >
+                                  出示到店 QR
+                                </Button>
+                              )}
+                            </div>
+                          )
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-sg-line">
+                          {r.status !== 'cancelled' && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              data-testid="copy-companion-guide-btn"
+                              icon={<Copy className="w-4 h-4" />}
+                              onClick={() => handleCopyCompanionGuide(r)}
+                            >
+                              複製給同行友人的進場指南
+                            </Button>
+                          )}
+                          <Button
+                            variant="text"
+                            size="sm"
+                            onClick={() => navigate(`/history?tab=bookings&ref=${r.booking_ref}`)}
+                            className="text-sg-brown font-bold ml-auto"
+                          >
+                            完整詳情與取消 ›
+                          </Button>
+                        </div>
+                      </Card>
+                    </div>
+                  );
+                })()}
+              </div>
             ) : (
               <>
                 {/* Upcoming bookings */}
@@ -1216,7 +1611,8 @@ export default function HistoryPage() {
                 onAction={() => navigate('/shop')}
               />
             ) : (
-              orders.map((o) => {
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+              {orders.map((o) => {
                 const statusInfo = getOrderStatusInfo(o);
                 const firstItem = (o.items && o.items[0]) || {};
                 const firstItemName = firstItem.product_name_snapshot || firstItem.product_name;
@@ -1464,7 +1860,8 @@ export default function HistoryPage() {
                     )}
                   </Card>
                 );
-              })
+              })}
+              </div>
             )}
           </div>
         )}
@@ -1492,6 +1889,7 @@ export default function HistoryPage() {
               </>
             ) : (
               <>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
                 {passes.map((p) => {
                   const displayStatus =
                     p.display_status ||
@@ -1662,6 +2060,7 @@ export default function HistoryPage() {
                     </Card>
                   );
                 })}
+                </div>
                 <StoreContactCard
                   title="怎麼購買卡券"
                   message="計次卡與套裝卡券採門市購買或官方 LINE 開通，歡迎到店詢問或傳 LINE 聯絡我們"

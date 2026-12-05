@@ -27,6 +27,7 @@ import GuestLineLoginButton from '../../components/customer/GuestLineLoginButton
 import { useToast } from '../../components/customer/Toast';
 import { useGlobalSettings } from '../../hooks/customer/useGlobalSettings';
 import { useCustomerProfile } from '../../hooks/customer/useCustomerProfile';
+import { useIsDesktop } from '../../hooks/useMediaQuery';
 import api from '../../api/axios';
 import { initiateLineOAuth, getGuestLineAction } from '../../utils/lineAuth';
 import { safeHttpUrl } from '@shared/safeUrl.js';
@@ -551,6 +552,9 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
 
   // Has preorder items flag for AppBar right pill
   const hasPreorderItems = products.some((p) => p.is_preorder !== false);
+  const isDesktop = useIsDesktop();
+  const shopEnabled =
+    globalSettings?.shop_enabled !== false && globalSettings?.show_shop_button !== false;
 
   // -------------------------------------------------------------
   // VIEW: DONE (?view=done)
@@ -756,26 +760,32 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
 
     return (
       <CustomerLayout
+        desktopWidth="wide"
         header={
           <AppBar
             variant="backTwoLine"
             subtitle="確認訂單"
+            showDesktopNav={isLoggedInCustomer}
+            shopEnabled={shopEnabled}
             onBack={() => navigate(location.pathname)}
           />
         }
         bottom={
-          <BottomActionBar
-            summary={summaryPrefix}
-            price={finalDepositAmount}
-            actionLabel="送出預購"
-            loading={isSubmitting}
-            disabled={isSubmitting || totalItemsCount === 0 || paymentLoadError || !selectedPaymentCode}
-            onAction={handleSubmitOrder}
-            hasTabBarBelow={false}
-          />
+          !isDesktop ? (
+            <BottomActionBar
+              summary={summaryPrefix}
+              price={finalDepositAmount}
+              actionLabel="送出預購"
+              loading={isSubmitting}
+              disabled={isSubmitting || totalItemsCount === 0 || paymentLoadError || !selectedPaymentCode}
+              onAction={handleSubmitOrder}
+              hasTabBarBelow={false}
+            />
+          ) : null
         }
       >
-        <div className="grid gap-[10px] pb-8">
+        <div className={isDesktop ? 'grid grid-cols-12 gap-6 items-start pb-8' : 'contents'}>
+          <div className={isDesktop ? 'col-span-7 grid gap-[10px] min-w-0' : 'grid gap-[10px] pb-8'}>
           {/* 1. Items Card */}
           <Card gap={6}>
             {itemsBreakdown.map((item, idx) => {
@@ -1015,6 +1025,33 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
             placeholder="其他需要備註的需求"
           />
         </div>
+
+        {isDesktop && (
+          <div className="col-span-5 sticky top-24 flex flex-col gap-3 min-w-0">
+            <Card gap={10}>
+              <div className="text-[15px] font-bold text-sg-ink">預購應付金額</div>
+              <div className="text-[13px] text-sg-muted">{summaryPrefix}</div>
+              <Divider />
+              <div className="flex items-baseline justify-between">
+                <span className="text-[13px] text-sg-muted">本次應付</span>
+                <span className="font-num font-extrabold text-[26px] leading-none text-sg-brown">
+                  {formatMoneyBig(finalDepositAmount)}
+                </span>
+              </div>
+              <Button
+                variant="primary"
+                size="md"
+                loading={isSubmitting}
+                disabled={isSubmitting || totalItemsCount === 0 || paymentLoadError || !selectedPaymentCode}
+                onClick={handleSubmitOrder}
+                className="w-full"
+              >
+                送出預購
+              </Button>
+            </Card>
+          </div>
+        )}
+      </div>
       </CustomerLayout>
     );
   }
@@ -1023,264 +1060,354 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
   // VIEW: LIST (Catalog)
   // -------------------------------------------------------------
   const summaryBottomText = `已選 ${totalItemsCount} 件${depositTotal > 0 ? ` · 訂金 ${formatMoney(depositTotal)}` : ''}`;
+  const catalogActionLabel = isLoggedInCustomer
+    ? '去結帳'
+    : shouldShowOfficialLine
+    ? '加入官方 LINE 預約'
+    : '登入進行購買';
+  const catalogActionVariant = isLoggedInCustomer ? 'primary' : 'line';
+  const catalogActionHref =
+    !isLoggedInCustomer && shouldShowOfficialLine ? (safeOfficialLineUrl || undefined) : undefined;
+
+  const bundleCardNode = bundleProduct && (
+    <Card p={0} gap={0} className="overflow-hidden overflow-x-clip">
+      <div className={isDesktop ? 'flex flex-row items-stretch' : 'block'}>
+        {/* Image */}
+        <div className={isDesktop ? 'w-60 shrink-0 relative bg-sg-peach-soft grid place-items-center overflow-hidden' : 'h-[96px] relative bg-sg-peach-soft grid place-items-center overflow-hidden'}>
+          {bundleProduct.image_url ? (
+            <img
+              src={bundleProduct.image_url}
+              alt={bundleProduct.name}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="sg-peg w-full h-full grid place-items-center overflow-hidden py-6">
+              <BeadRow count={12} size={14} gap={4} />
+            </div>
+          )}
+        </div>
+
+        {/* Content */}
+        <div className="grid gap-2 px-[14px] py-3 flex-1 min-w-0">
+          <div className="flex justify-between items-center gap-2">
+            <b className="text-[15px] text-sg-ink">{bundleProduct.name}</b>
+            <span className="font-num font-extrabold text-[18px] text-sg-brown shrink-0">
+              {formatMoney(bundleProduct.price)}
+            </span>
+          </div>
+
+          {/* Gifts */}
+          <div className="grid gap-[3px] sg-small">
+            <div className="flex items-center gap-[6px]">
+              <Check className="w-[14px] h-[14px] text-sg-sage-ink stroke-[2.5]" />
+              <span>加贈 3D 列印工具組（可許願）</span>
+            </div>
+            <div className="flex items-center gap-[6px]">
+              <Check className="w-[14px] h-[14px] text-sg-sage-ink stroke-[2.5]" />
+              <span>取貨再送中板代燙 5 次卡</span>
+            </div>
+          </div>
+
+          <div className="flex justify-between items-center gap-2 pt-1 border-t border-sg-line">
+            <span className="sg-small">
+              訂金 {formatMoney(bundleProduct.deposit_amount || bundleProduct.price)}，到貨取件付尾款
+            </span>
+            <Stepper
+              value={cart[bundleProduct.id] || 0}
+              min={0}
+              max={99}
+              onMinus={() => updateCartQty(bundleProduct.id, -1)}
+              onPlus={() => updateCartQty(bundleProduct.id, 1)}
+              label={bundleProduct.name}
+            />
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+
+  const categoryBarNode = (
+    <div className={`sticky z-[25] bg-sg-bg py-2 flex gap-[6px] ${isDesktop ? 'top-[64px] flex-wrap' : 'top-[calc(53px+env(safe-area-inset-top))] -mx-4 px-4 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'}`}>
+      {availableCategoryTabs.map((cat) => (
+        <button
+          key={cat.id}
+          type="button"
+          onClick={() => setActiveCategory(cat.id)}
+          className={`min-h-[32px] px-3 py-1 rounded-full text-[12px] font-bold transition select-none flex-none ${
+            activeCategory === cat.id
+              ? 'bg-sg-brown text-white'
+              : 'bg-sg-paper border border-sg-line text-sg-muted hover:text-sg-ink'
+          }`}
+        >
+          {cat.label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const productGridNode = (
+    <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 lg:gap-3">
+      {filteredProducts.map((p) => {
+        const isBeads = p.category === 'beads';
+        const qtyInCart = cart[p.id] || 0;
+        const isSoldOut = p.status === 'SOLD_OUT';
+
+        let bgClass = 'bg-sg-peach-soft';
+        let IconComponent = Sparkles;
+        if (p.category === 'boards') {
+          bgClass = 'bg-[#E9EFE4]';
+          IconComponent = Grid;
+        } else if (p.category === 'ironing_cloth') {
+          bgClass = 'bg-sg-brown-soft';
+          IconComponent = Grid;
+        } else if (p.category === 'tools_3d') {
+          bgClass = 'bg-[#F3E9DF]';
+          IconComponent = Sparkles;
+        }
+
+        return (
+          <div
+            key={p.id}
+            className="grid overflow-hidden rounded-[16px] border border-sg-line bg-sg-paper overflow-x-clip"
+          >
+            {/* Image */}
+            <div className="aspect-square relative overflow-hidden">
+              {p.image_url ? (
+                <img
+                  src={p.image_url}
+                  alt={p.name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className={`sg-peg w-full h-full grid place-items-center overflow-hidden ${bgClass}`}>
+                  {isBeads ? (
+                    <BeadRow count={6} size={11} gap={3} />
+                  ) : (
+                    <IconComponent className="w-[34px] h-[34px] text-sg-brown/60" />
+                  )}
+                </div>
+              )}
+
+              {isSoldOut && (
+                <div className="absolute inset-0 bg-black/40 grid place-items-center">
+                  <Pill variant="full">已售完</Pill>
+                </div>
+              )}
+            </div>
+
+            {/* Content */}
+            <div className="grid gap-1 px-[10px] pt-2 pb-[10px]">
+              <div className="text-[13px] font-bold leading-[1.4] line-clamp-2 min-h-[36px]">
+                {p.name}
+              </div>
+
+              <div className="flex justify-between items-center mt-1">
+                <span className="font-num font-extrabold text-[15px] text-sg-brown">
+                  {formatMoney(p.price)}
+                </span>
+
+                {isBeads ? (
+                  <button
+                    type="button"
+                    disabled={isSoldOut}
+                    onClick={() => setActiveBeadsProductId(p.id)}
+                    aria-label={`加入 ${p.name}`}
+                    data-testid={`bead-picker-btn-${p.id}`}
+                    className={`min-h-[36px] px-2.5 py-1 rounded-full bg-sg-brown text-white text-[11.5px] font-bold transition active:scale-[0.98] whitespace-nowrap ${
+                      isSoldOut ? 'opacity-40 cursor-not-allowed' : 'hover:bg-sg-brown/90'
+                    }`}
+                  >
+                    {qtyInCart > 0 ? `已選 ${qtyInCart} 包` : '選色號'}
+                  </button>
+                ) : qtyInCart > 0 ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => updateCartQty(p.id, -1)}
+                      aria-label={`減少 ${p.name}`}
+                      className="w-7 h-7 rounded-full border border-sg-line bg-sg-paper text-sg-brown grid place-items-center"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="font-num font-bold text-[14px] min-w-[16px] text-center">
+                      {qtyInCart}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => updateCartQty(p.id, 1)}
+                      aria-label={`增加 ${p.name}`}
+                      className="w-7 h-7 rounded-full bg-sg-brown text-white grid place-items-center"
+                    >
+                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isSoldOut}
+                    onClick={() => updateCartQty(p.id, 1)}
+                    aria-label={`加入 ${p.name}`}
+                    className={`min-h-[44px] min-w-[44px] -mr-2 -my-2 grid place-items-center ${
+                      isSoldOut ? 'opacity-40 cursor-not-allowed' : ''
+                    }`}
+                  >
+                    <span className="w-7 h-7 rounded-full bg-sg-brown text-white grid place-items-center">
+                      <Plus className="w-4 h-4 stroke-[2.5]" />
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 
   return (
     <CustomerLayout
+      desktopWidth="wide"
       header={
         <AppBar
           variant="brandTwoLine"
           subtitle="商品預購"
+          showDesktopNav={isLoggedInCustomer}
+          shopEnabled={shopEnabled}
           right={hasPreorderItems && <Pill variant="peach">限量預購</Pill>}
         />
       }
       bottom={
-        <div>
-          {totalItemsCount > 0 ? (
-            <div>
-              <BottomActionBar
-                summary={summaryBottomText}
-                price={totalAmount}
-                actionLabel={
-                  isLoggedInCustomer
-                    ? '去結帳'
-                    : shouldShowOfficialLine
-                    ? '加入官方 LINE 預約'
-                    : '登入進行購買'
-                }
-                actionVariant={isLoggedInCustomer ? 'primary' : 'line'}
-                actionHref={!isLoggedInCustomer && shouldShowOfficialLine ? (safeOfficialLineUrl || undefined) : undefined}
-                target={!isLoggedInCustomer && shouldShowOfficialLine && safeOfficialLineUrl ? '_blank' : undefined}
-                rel={!isLoggedInCustomer && shouldShowOfficialLine && safeOfficialLineUrl ? 'noopener noreferrer' : undefined}
-                onAction={handleGoToCheckout}
-                hasTabBarBelow={isLoggedInCustomer}
-              />
-              {!isLoggedInCustomer && shouldShowOfficialLine && (
-                <div className="bg-sg-paper px-4 pb-2 text-center border-b border-sg-line">
-                  <div className="sg-small text-sg-muted">
-                    {globalSettings?.guest_line_hint_text || '會打開拾光製所的官方 LINE，從選單點『預約』就能登入'}
+        !isDesktop ? (
+          <div>
+            {totalItemsCount > 0 ? (
+              <div>
+                <BottomActionBar
+                  summary={summaryBottomText}
+                  price={totalAmount}
+                  actionLabel={catalogActionLabel}
+                  actionVariant={catalogActionVariant}
+                  actionHref={catalogActionHref}
+                  target={catalogActionHref ? '_blank' : undefined}
+                  rel={catalogActionHref ? 'noopener noreferrer' : undefined}
+                  onAction={handleGoToCheckout}
+                  hasTabBarBelow={isLoggedInCustomer}
+                />
+                {!isLoggedInCustomer && shouldShowOfficialLine && (
+                  <div className="bg-sg-paper px-4 pb-2 text-center border-b border-sg-line">
+                    <div className="sg-small text-sg-muted">
+                      {globalSettings?.guest_line_hint_text || '會打開拾光製所的官方 LINE，從選單點『預約』就能登入'}
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
-          ) : !isLoggedInCustomer ? (
-            <div className="bg-sg-paper border-t border-sg-line px-4 pt-3 pb-[max(18px,env(safe-area-inset-bottom))]">
-              <GuestLineLoginButton
-                globalSettings={globalSettings}
-                page={isLineEntry ? 'home' : 'preview'}
-                action={isLineEntry ? 'login' : undefined}
-                prefix="preorder_"
-                returnPath={location.pathname}
-                label={!shouldShowOfficialLine ? '使用 LINE 登入預購' : undefined}
-              />
-            </div>
-          ) : null}
-          {isLoggedInCustomer && (
-            <BottomTabBar
-              shopEnabled={globalSettings?.shop_enabled !== false && globalSettings?.show_shop_button !== false}
-            />
-          )}
-        </div>
+                )}
+              </div>
+            ) : !isLoggedInCustomer ? (
+              <div className="bg-sg-paper border-t border-sg-line px-4 pt-3 pb-[max(18px,env(safe-area-inset-bottom))]">
+                <GuestLineLoginButton
+                  globalSettings={globalSettings}
+                  page={isLineEntry ? 'home' : 'preview'}
+                  action={isLineEntry ? 'login' : undefined}
+                  prefix="preorder_"
+                  returnPath={location.pathname}
+                  label={!shouldShowOfficialLine ? '使用 LINE 登入預購' : undefined}
+                />
+              </div>
+            ) : null}
+            {isLoggedInCustomer && (
+              <BottomTabBar shopEnabled={shopEnabled} />
+            )}
+          </div>
+        ) : null
       }
     >
-      <div className="grid gap-3 pb-8 overflow-x-hidden">
+      <div className="grid gap-3 pb-8 overflow-x-clip">
         {loading ? (
           <div className="py-20 flex justify-center">
             <BeadLoader />
           </div>
+        ) : isDesktop ? (
+          <div className="grid grid-cols-12 gap-6 items-start">
+            <div className="col-span-8 flex flex-col gap-3 min-w-0">
+              {bundleCardNode}
+              {categoryBarNode}
+              {productGridNode}
+            </div>
+
+            <div className="col-span-4 sticky top-24 flex flex-col gap-3 min-w-0">
+              <Card gap={10}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[15px] font-bold text-sg-ink">預購購物車</span>
+                  <span className="text-[12px] font-bold text-sg-brown">{summaryBottomText}</span>
+                </div>
+
+                {totalItemsCount === 0 ? (
+                  <div className="text-[13px] text-sg-muted py-3">
+                    尚未選購商品，請從左側選擇拼豆或工具配件加入購物車。
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 text-[13px]">
+                    {itemsBreakdown.map((item, idx) => (
+                      <div key={item.product.id || idx} className="flex justify-between items-center gap-2">
+                        <span className="text-sg-ink truncate">
+                          {item.product.name} ×{item.qty}
+                        </span>
+                        <span className="font-num font-bold text-sg-ink shrink-0">
+                          {formatMoney(item.subtotal)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <Divider />
+
+                <div className="flex items-baseline justify-between">
+                  <span className="text-[13px] text-sg-muted">預購總額</span>
+                  <span className="font-num font-extrabold text-[24px] leading-none text-sg-brown">
+                    {formatMoneyBig(totalAmount)}
+                  </span>
+                </div>
+
+                {totalItemsCount > 0 ? (
+                  <>
+                    <Button
+                      variant={catalogActionVariant}
+                      size="md"
+                      href={catalogActionHref}
+                      target={catalogActionHref ? '_blank' : undefined}
+                      rel={catalogActionHref ? 'noopener noreferrer' : undefined}
+                      onClick={catalogActionHref ? undefined : handleGoToCheckout}
+                      className="w-full"
+                    >
+                      {catalogActionLabel}
+                    </Button>
+                    {!isLoggedInCustomer && shouldShowOfficialLine && (
+                      <div className="sg-small text-sg-muted text-center">
+                        {globalSettings?.guest_line_hint_text || '會打開拾光製所的官方 LINE，從選單點『預約』就能登入'}
+                      </div>
+                    )}
+                  </>
+                ) : !isLoggedInCustomer ? (
+                  <GuestLineLoginButton
+                    globalSettings={globalSettings}
+                    page={isLineEntry ? 'home' : 'preview'}
+                    action={isLineEntry ? 'login' : undefined}
+                    prefix="preorder_"
+                    returnPath={location.pathname}
+                    label={!shouldShowOfficialLine ? '使用 LINE 登入預購' : undefined}
+                  />
+                ) : (
+                  <Button variant="primary" size="md" disabled className="w-full">
+                    請先選購商品
+                  </Button>
+                )}
+              </Card>
+            </div>
+          </div>
         ) : (
           <>
-            {/* 1. Bundle Hero Card */}
-            {bundleProduct && (
-              <Card p={0} gap={0} className="overflow-hidden overflow-x-hidden">
-                {/* Image */}
-                <div className="h-[96px] relative bg-sg-peach-soft grid place-items-center overflow-hidden">
-                  {bundleProduct.image_url ? (
-                    <img
-                      src={bundleProduct.image_url}
-                      alt={bundleProduct.name}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="sg-peg w-full h-full grid place-items-center overflow-hidden">
-                      <BeadRow count={12} size={14} gap={4} />
-                    </div>
-                  )}
-                </div>
-
-                {/* Content */}
-                <div className="grid gap-2 px-[14px] py-3">
-                  <div className="flex justify-between items-center">
-                    <b className="text-[15px] text-sg-ink">{bundleProduct.name}</b>
-                    <span className="font-num font-extrabold text-[18px] text-sg-brown">
-                      {formatMoney(bundleProduct.price)}
-                    </span>
-                  </div>
-
-                  {/* Gifts */}
-                  <div className="grid gap-[3px] sg-small">
-                    <div className="flex items-center gap-[6px]">
-                      <Check className="w-[14px] h-[14px] text-sg-sage-ink stroke-[2.5]" />
-                      <span>加贈 3D 列印工具組（可許願）</span>
-                    </div>
-                    <div className="flex items-center gap-[6px]">
-                      <Check className="w-[14px] h-[14px] text-sg-sage-ink stroke-[2.5]" />
-                      <span>取貨再送中板代燙 5 次卡</span>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-between items-center pt-1 border-t border-sg-line">
-                    <span className="sg-small">
-                      訂金 {formatMoney(bundleProduct.deposit_amount || bundleProduct.price)}，到貨取件付尾款
-                    </span>
-                    <Stepper
-                      value={cart[bundleProduct.id] || 0}
-                      min={0}
-                      max={99}
-                      onMinus={() => updateCartQty(bundleProduct.id, -1)}
-                      onPlus={() => updateCartQty(bundleProduct.id, 1)}
-                      label={bundleProduct.name}
-                    />
-                  </div>
-                </div>
-              </Card>
-            )}
-
-            {/* 2. Sticky Category Bar */}
-            <div className="sticky top-[calc(53px+env(safe-area-inset-top))] z-[25] bg-sg-bg py-2 -mx-4 px-4 flex gap-[6px] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {availableCategoryTabs.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setActiveCategory(cat.id)}
-                  className={`min-h-[32px] px-3 py-1 rounded-full text-[12px] font-bold transition select-none flex-none ${
-                    activeCategory === cat.id
-                      ? 'bg-sg-brown text-white'
-                      : 'bg-sg-paper border border-sg-line text-sg-muted hover:text-sg-ink'
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
-
-            {/* 3. Product Grid (2 columns) */}
-            <div className="grid grid-cols-2 gap-2">
-              {filteredProducts.map((p) => {
-                const isBeads = p.category === 'beads';
-                const qtyInCart = cart[p.id] || 0;
-                const isSoldOut = p.status === 'SOLD_OUT';
-
-                // Placeholder icon and bg based on category
-                let bgClass = 'bg-sg-peach-soft';
-                let IconComponent = Sparkles;
-                if (p.category === 'boards') {
-                  bgClass = 'bg-[#E9EFE4]';
-                  IconComponent = Grid;
-                } else if (p.category === 'ironing_cloth') {
-                  bgClass = 'bg-sg-brown-soft';
-                  IconComponent = Grid;
-                } else if (p.category === 'tools_3d') {
-                  bgClass = 'bg-[#F3E9DF]';
-                  IconComponent = Sparkles;
-                }
-
-                return (
-                  <div
-                    key={p.id}
-                    className="grid overflow-hidden rounded-[16px] border border-sg-line bg-sg-paper overflow-x-hidden"
-                  >
-                    {/* Image */}
-                    <div className="aspect-square relative overflow-hidden">
-                      {p.image_url ? (
-                        <img
-                          src={p.image_url}
-                          alt={p.name}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className={`sg-peg w-full h-full grid place-items-center overflow-hidden ${bgClass}`}>
-                          {isBeads ? (
-                            <BeadRow count={6} size={11} gap={3} />
-                          ) : (
-                            <IconComponent className="w-[34px] h-[34px] text-sg-brown/60" />
-                          )}
-                        </div>
-                      )}
-
-                      {isSoldOut && (
-                        <div className="absolute inset-0 bg-black/40 grid place-items-center">
-                          <Pill variant="full">已售完</Pill>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Content */}
-                    <div className="grid gap-1 px-[10px] pt-2 pb-[10px]">
-                      <div className="text-[13px] font-bold leading-[1.4] line-clamp-2 min-h-[36px]">
-                        {p.name}
-                      </div>
-
-                      <div className="flex justify-between items-center mt-1">
-                        <span className="font-num font-extrabold text-[15px] text-sg-brown">
-                          {formatMoney(p.price)}
-                        </span>
-
-                        {isBeads ? (
-                          <button
-                            type="button"
-                            disabled={isSoldOut}
-                            onClick={() => setActiveBeadsProductId(p.id)}
-                            aria-label={`加入 ${p.name}`}
-                            data-testid={`bead-picker-btn-${p.id}`}
-                            className={`min-h-[36px] px-2.5 py-1 rounded-full bg-sg-brown text-white text-[11.5px] font-bold transition active:scale-[0.98] whitespace-nowrap ${
-                              isSoldOut ? 'opacity-40 cursor-not-allowed' : 'hover:bg-sg-brown/90'
-                            }`}
-                          >
-                            {qtyInCart > 0 ? `已選 ${qtyInCart} 包` : '選色號'}
-                          </button>
-                        ) : qtyInCart > 0 ? (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => updateCartQty(p.id, -1)}
-                              aria-label={`減少 ${p.name}`}
-                              className="w-7 h-7 rounded-full border border-sg-line bg-sg-paper text-sg-brown grid place-items-center"
-                            >
-                              <Minus className="w-3.5 h-3.5" />
-                            </button>
-                            <span className="font-num font-bold text-[14px] min-w-[16px] text-center">
-                              {qtyInCart}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => updateCartQty(p.id, 1)}
-                              aria-label={`增加 ${p.name}`}
-                              className="w-7 h-7 rounded-full bg-sg-brown text-white grid place-items-center"
-                            >
-                              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={isSoldOut}
-                            onClick={() => updateCartQty(p.id, 1)}
-                            aria-label={`加入 ${p.name}`}
-                            className={`min-h-[44px] min-w-[44px] -mr-2 -my-2 grid place-items-center ${
-                              isSoldOut ? 'opacity-40 cursor-not-allowed' : ''
-                            }`}
-                          >
-                            <span className="w-7 h-7 rounded-full bg-sg-brown text-white grid place-items-center">
-                              <Plus className="w-4 h-4 stroke-[2.5]" />
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            {bundleCardNode}
+            {categoryBarNode}
+            {productGridNode}
           </>
         )}
       </div>

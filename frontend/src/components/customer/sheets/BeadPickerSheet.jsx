@@ -148,6 +148,7 @@ export default function BeadPickerSheet({
       isOpen={isOpen}
       onClose={handleClose}
       size="tall"
+      desktopMaxWidth="wide"
       title={product?.name ? `選擇色號 · ${product.name}` : '選擇融合豆色號'}
       headerRight={
         totalColorsCount > 0 && (
@@ -208,7 +209,7 @@ export default function BeadPickerSheet({
               找不到符合的色號
             </div>
           ) : (
-            <div className="grid grid-cols-6 gap-x-1 gap-y-[10px]">
+            <div className="grid grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-x-1 gap-y-[10px]">
               {filteredColors.map((c) => {
                 const qty = selectedColors[c.code] || 0;
                 const isAvail = c.is_available !== false;
