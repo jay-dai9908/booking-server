@@ -56,7 +56,6 @@ function AdminLogin({ setUserRole }) {
           sessionStorage.setItem('shiguang_auth_token', res.data.token);
         } catch (e) {}
       }
-      setUserRole('admin');
       window.location.href = resolveAdminLandingPath(res.data?.admin);
     } catch (err) {
       const status = err.response?.status;
