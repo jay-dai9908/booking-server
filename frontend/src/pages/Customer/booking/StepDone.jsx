@@ -205,7 +205,7 @@ export default function StepDone({ result }) {
   const totalPassUnits = holds.reduce((s, h) => s + (Number(h.units) || 0), 0) || prepay?.pass_persons || 0;
 
   return (
-    <div className="flex flex-col flex-1">
+    <div className="flex flex-col flex-1 mx-auto w-full max-w-[560px]">
       {/* 1. Hero status */}
       <div className="flex flex-col items-center justify-center py-4 text-center">
         {isPrepayPending ? (

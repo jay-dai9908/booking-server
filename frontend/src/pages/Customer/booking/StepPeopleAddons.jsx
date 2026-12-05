@@ -9,9 +9,11 @@ import { SoftBox } from '../../../components/customer/Banners';
 import BottomActionBar from '../../../components/customer/BottomActionBar';
 import StoreContactCard from '../../../components/customer/StoreContactCard';
 import { useToast } from '../../../components/customer/Toast';
+import { useIsDesktop } from '../../../hooks/useMediaQuery';
 import {
   formatDateShort,
   formatMoney,
+  formatMoneyBig,
   weekdayChar,
 } from '../../../utils/customer/format';
 import {
@@ -48,6 +50,7 @@ export default function StepPeopleAddons({
   onNext,
 }) {
   const toast = useToast();
+  const isDesktop = useIsDesktop();
 
   const H = bookingSessions.length;
   const hourStartTimes = useMemo(() => bookingSessions.map((s) => s.start_time), [bookingSessions]);
@@ -332,207 +335,251 @@ export default function StepPeopleAddons({
   const dateFormatted = formatDateShort(date);
   const summaryTimeText = mode === 'unlimited' ? `${timeDesc} · 不限時` : timeDesc;
 
+  const summaryHeaderCard = (
+    <div className="flex items-center justify-between rounded-[12px] bg-sg-brown-soft px-3 py-2 text-[13px]">
+      <div>
+        <b>{dateFormatted}</b>
+        <span className="font-num ml-2">{summaryTimeText}</span>
+      </div>
+      <Button variant="text" size="sm" onClick={onBack}>
+        修改
+      </Button>
+    </div>
+  );
+
   return (
     <>
       {/* 1. Step Indicator */}
       <StepIndicator currentStep="人數" />
 
-      {/* 2. Selected Summary Row */}
-      <div className="flex items-center justify-between rounded-[12px] bg-sg-brown-soft px-3 py-2 text-[13px]">
-        <div>
-          <b>{dateFormatted}</b>
-          <span className="font-num ml-2">{summaryTimeText}</span>
-        </div>
-        <Button variant="text" size="sm" onClick={onBack}>
-          修改
-        </Button>
-      </div>
+      <div className={isDesktop ? 'grid grid-cols-12 gap-6 items-start' : 'contents'}>
+        <div className={isDesktop ? 'col-span-7 flex flex-col gap-3 min-w-0' : 'contents'}>
+          {/* 2. Selected Summary Row (mobile only — desktop shows inside right sticky card) */}
+          {!isDesktop && summaryHeaderCard}
 
-      {globalError && !hasPricing ? (
-        <EmptyState
-          title="暫時抓不到價格"
-          description="請檢查網路後重新整理"
-          action={<Button size="sm" onClick={onReloadPricing}>重新整理</Button>}
-        />
-      ) : (
-        <>
-          {/* 3. People Card */}
-          <Card>
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="text-[15px] font-bold">人數</div>
-            <div className="sg-small">每位都附傳統拼豆板和豆子無限使用</div>
-          </div>
-          <Stepper
-            value={pax}
-            min={1}
-            max={maxPax}
-            emphasis
-            onMinus={() => handlePaxChange(Math.max(1, pax - 1))}
-            onPlus={() => handlePaxChange(pax + 1)}
-            label="人數"
-          />
-        </div>
-        {showPaxLimitHint && (
-          <div data-testid="pax-limit-notice" className="mt-2.5 pt-2.5 border-t border-sg-line/60 grid gap-2">
-            <div className="text-[12.5px] font-bold text-sg-brown">
-              超過 {maxPaxLimit} 人請用 LINE 聯繫我們
-            </div>
-            <StoreContactCard globalSettings={globalSettings} showPhone={false} showLine={true} />
-          </div>
-        )}
-      </Card>
-
-      {/* 4. Smart Board Card */}
-      {sortedEquipmentConfigs.length > 0 ? (
-        <Card gap={12}>
-          <div>
-            <div className="text-[15px] font-bold">智能板（選租）</div>
-            <div className="sg-small">
-              {allowExceedPax
-                ? '只有需要的人租就好，可以分段租不同尺寸'
-                : `只有需要的人租就好，同一時間最多 ${pax} 台；可以分段租不同尺寸`}
-            </div>
-          </div>
-
-          <div className="grid gap-3">
-            {sortedEquipmentConfigs.map((eq, idx) => {
-              const eqId = eq.equipment_id || eq.id;
-              const isMaintenance = eq.visibility_status === 'MAINTENANCE';
-              const maintenanceNote = eq.status_note
-                ? eq.status_note.replace(/^[\p{Extended_Pictographic}️\s]+/u, '')
-                : '維護中，暫停借用';
-              const eqUnits = units.filter((u) => u.equipment_id === eqId);
-              const count = eqUnits.length;
-              const isBringOwn = eqId === 'bring_own';
-
-              // Stock remaining
-              let stockRemaining = 99;
-              if (!isBringOwn && availBySession[eqId]) {
-                const hoursAvail = hourStartTimes.map(
-                  (t) => availBySession[eqId][t] ?? 0
-                );
-                stockRemaining = Math.max(0, Math.min(...hoursAvail) - count);
-              }
-
-              let stockText = '';
-              if (!isBringOwn && showLiveStock) {
-                stockText = stockRemaining <= 0 ? ' · 已租完' : ` · 剩 ${stockRemaining} 台`;
-              }
-
-              const nameParts = eq.name.match(/^(.*?)(?:\s*[（(]([^）)]+)[）)])?$/);
-              const displayName = nameParts ? nameParts[1].trim() : eq.name;
-              const sizePart = nameParts && nameParts[2] ? nameParts[2].trim() : '';
-
-              const candWin = getCandidateWindow(eq);
-              const canAdd = !isMaintenance && candWin.canAdd && (isBringOwn || stockRemaining > 0);
-              const disableReason = !candWin.canAdd ? candWin.reason : (stockRemaining <= 0 ? '已租完' : '');
-
-              return (
-                <div key={eqId} className="grid gap-2">
-                  {idx > 0 && <Divider className="mb-1" />}
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="text-[14px]">
-                        <span className="font-bold">{displayName}</span>
-                        {sizePart && (
-                          <span className="font-num sg-small ml-1.5">{sizePart}</span>
-                        )}
-                      </div>
-                      <div className="sg-small">
-                        {isMaintenance ? (
-                          <span className="text-sg-full">{maintenanceNote}</span>
-                        ) : (
-                          <>
-                            <span>{formatMoney(eq.hourly_rate)} / 小時</span>
-                            {stockText && (
-                              <span className={stockRemaining > 0 && stockRemaining <= 2 ? 'text-sg-honey-ink font-bold' : ''}>
-                                {stockText}
-                              </span>
-                            )}
-                            {disableReason && (
-                              <span className="text-sg-muted ml-1.5 font-bold"> · {disableReason}</span>
-                            )}
-                          </>
-                        )}
-                      </div>
+          {globalError && !hasPricing ? (
+            <EmptyState
+              title="暫時抓不到價格"
+              description="請檢查網路後重新整理"
+              action={<Button size="sm" onClick={onReloadPricing}>重新整理</Button>}
+            />
+          ) : (
+            <>
+              {/* 3. People Card */}
+              <Card>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-[15px] font-bold">人數</div>
+                    <div className="sg-small">每位都附傳統拼豆板和豆子無限使用</div>
+                  </div>
+                  <Stepper
+                    value={pax}
+                    min={1}
+                    max={maxPax}
+                    emphasis
+                    onMinus={() => handlePaxChange(Math.max(1, pax - 1))}
+                    onPlus={() => handlePaxChange(pax + 1)}
+                    label="人數"
+                  />
+                </div>
+                {showPaxLimitHint && (
+                  <div data-testid="pax-limit-notice" className="mt-2.5 pt-2.5 border-t border-sg-line/60 grid gap-2">
+                    <div className="text-[12.5px] font-bold text-sg-brown">
+                      超過 {maxPaxLimit} 人請用 LINE 聯繫我們
                     </div>
+                    <StoreContactCard globalSettings={globalSettings} showPhone={false} showLine={true} />
+                  </div>
+                )}
+              </Card>
 
-                    <Stepper
-                      value={count}
-                      min={0}
-                      max={99}
-                      disabledMinus={count <= 0}
-                      disabledPlus={!canAdd}
-                      onMinus={() => handleRemoveBoard(eqId)}
-                      onPlus={() => handleAddBoard(eq)}
-                      label={displayName}
-                    />
+              {/* 4. Smart Board Card */}
+              {sortedEquipmentConfigs.length > 0 ? (
+                <Card gap={12}>
+                  <div>
+                    <div className="text-[15px] font-bold">智能板（選租）</div>
+                    <div className="sg-small">
+                      {allowExceedPax
+                        ? '只有需要的人租就好，可以分段租不同尺寸'
+                        : `只有需要的人租就好，同一時間最多 ${pax} 台；可以分段租不同尺寸`}
+                    </div>
                   </div>
 
-                  {/* BoardTimeBoxes for this board */}
-                  {eqUnits.map((u, uIdx) => {
-                    const otherUnits = units.filter((o) => o.uid !== u.uid && o.equipment_id !== 'bring_own');
-                    const blockedSlots = [];
-                    for (let k = 0; k < H; k++) {
-                      if (!allowExceedPax && otherUnits.filter((o) => o.from <= k && k < o.to).length >= pax) {
-                        blockedSlots.push(k);
+                  <div className="grid gap-3">
+                    {sortedEquipmentConfigs.map((eq, idx) => {
+                      const eqId = eq.equipment_id || eq.id;
+                      const isMaintenance = eq.visibility_status === 'MAINTENANCE';
+                      const maintenanceNote = eq.status_note
+                        ? eq.status_note.replace(/^[\p{Extended_Pictographic}️\s]+/u, '')
+                        : '維護中，暫停借用';
+                      const eqUnits = units.filter((u) => u.equipment_id === eqId);
+                      const count = eqUnits.length;
+                      const isBringOwn = eqId === 'bring_own';
+
+                      let stockRemaining = 99;
+                      if (!isBringOwn && availBySession[eqId]) {
+                        const hoursAvail = hourStartTimes.map(
+                          (t) => availBySession[eqId][t] ?? 0
+                        );
+                        stockRemaining = Math.max(0, Math.min(...hoursAvail) - count);
                       }
-                    }
-                    let boundStart = 0;
-                    let boundEnd = H;
-                    for (const b of blockedSlots) {
-                      if (b < u.from) boundStart = Math.max(boundStart, b + 1);
-                      if (b >= u.to) boundEnd = Math.min(boundEnd, b);
-                    }
 
-                    return (
-                      <BoardTimeBox
-                        key={u.uid}
-                        unit={u}
-                        config={eq}
-                        boardIndex={uIdx + 1}
-                        totalHours={H}
-                        boundStart={boundStart}
-                        boundEnd={boundEnd}
-                        blockedSlots={blockedSlots}
-                        boundaryTimes={[...bookingSessions.map((s) => s.start_time), bookingSessions[H - 1]?.end_time]}
-                        bookingSessions={bookingSessions}
-                        onChange={(newFrom, newTo) => handleUnitTimeChange(u.uid, newFrom, newTo)}
-                        onCommit={(newFrom, newTo) => handleUnitTimeCommit(u.uid, newFrom, newTo)}
-                      />
-                    );
-                  })}
-                </div>
-              );
-            })}
-          </div>
+                      let stockText = '';
+                      if (!isBringOwn && showLiveStock) {
+                        stockText = stockRemaining <= 0 ? ' · 已租完' : ` · 剩 ${stockRemaining} 台`;
+                      }
 
-          {discountTexts && (
-            <SoftBox className="mt-1">
-              {discountTexts.rule}
-            </SoftBox>
+                      const nameParts = eq.name.match(/^(.*?)(?:\s*[（(]([^）)]+)[）)])?$/);
+                      const displayName = nameParts ? nameParts[1].trim() : eq.name;
+                      const sizePart = nameParts && nameParts[2] ? nameParts[2].trim() : '';
+
+                      const candWin = getCandidateWindow(eq);
+                      const canAdd = !isMaintenance && candWin.canAdd && (isBringOwn || stockRemaining > 0);
+                      const disableReason = !candWin.canAdd ? candWin.reason : (stockRemaining <= 0 ? '已租完' : '');
+
+                      return (
+                        <div key={eqId} className="grid gap-2">
+                          {idx > 0 && <Divider className="mb-1" />}
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <div className="text-[14px]">
+                                <span className="font-bold">{displayName}</span>
+                                {sizePart && (
+                                  <span className="font-num sg-small ml-1.5">{sizePart}</span>
+                                )}
+                              </div>
+                              <div className="sg-small">
+                                {isMaintenance ? (
+                                  <span className="text-sg-full">{maintenanceNote}</span>
+                                ) : (
+                                  <>
+                                    <span>{formatMoney(eq.hourly_rate)} / 小時</span>
+                                    {stockText && (
+                                      <span className={stockRemaining > 0 && stockRemaining <= 2 ? 'text-sg-honey-ink font-bold' : ''}>
+                                        {stockText}
+                                      </span>
+                                    )}
+                                    {disableReason && (
+                                      <span className="text-sg-muted ml-1.5 font-bold"> · {disableReason}</span>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            </div>
+
+                            <Stepper
+                              value={count}
+                              min={0}
+                              max={99}
+                              disabledMinus={count <= 0}
+                              disabledPlus={!canAdd}
+                              onMinus={() => handleRemoveBoard(eqId)}
+                              onPlus={() => handleAddBoard(eq)}
+                              label={displayName}
+                            />
+                          </div>
+
+                          {eqUnits.map((u, uIdx) => {
+                            const otherUnits = units.filter((o) => o.uid !== u.uid && o.equipment_id !== 'bring_own');
+                            const blockedSlots = [];
+                            for (let k = 0; k < H; k++) {
+                              if (!allowExceedPax && otherUnits.filter((o) => o.from <= k && k < o.to).length >= pax) {
+                                blockedSlots.push(k);
+                              }
+                            }
+                            let boundStart = 0;
+                            let boundEnd = H;
+                            for (const b of blockedSlots) {
+                              if (b < u.from) boundStart = Math.max(boundStart, b + 1);
+                              if (b >= u.to) boundEnd = Math.min(boundEnd, b);
+                            }
+
+                            return (
+                              <BoardTimeBox
+                                key={u.uid}
+                                unit={u}
+                                config={eq}
+                                boardIndex={uIdx + 1}
+                                totalHours={H}
+                                boundStart={boundStart}
+                                boundEnd={boundEnd}
+                                blockedSlots={blockedSlots}
+                                boundaryTimes={[...bookingSessions.map((s) => s.start_time), bookingSessions[H - 1]?.end_time]}
+                                bookingSessions={bookingSessions}
+                                onChange={(newFrom, newTo) => handleUnitTimeChange(u.uid, newFrom, newTo)}
+                                onCommit={(newFrom, newTo) => handleUnitTimeCommit(u.uid, newFrom, newTo)}
+                              />
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {discountTexts && (
+                    <SoftBox className="mt-1">
+                      {discountTexts.rule}
+                    </SoftBox>
+                  )}
+                </Card>
+              ) : daily?.is_self_service ? (
+                <Card data-testid="self-no-equipment-notice" gap={4}>
+                  <div className="text-[15px] font-bold">智能板（選租）</div>
+                  <div className="sg-small text-sg-muted">半自助時段這天不提供智能板租借</div>
+                </Card>
+              ) : null}
+            </>
           )}
-        </Card>
-      ) : daily?.is_self_service ? (
-        <Card data-testid="self-no-equipment-notice" gap={4}>
-          <div className="text-[15px] font-bold">智能板（選租）</div>
-          <div className="sg-small text-sg-muted">半自助時段這天不提供智能板租借</div>
-        </Card>
-      ) : null}
-        </>
-      )}
+        </div>
 
-      {/* Bottom bar */}
-      <div className="sticky bottom-0 z-40 -mx-4 -mb-5 mt-auto">
-        <BottomActionBar
-          summary={actionSummary}
-          price={hasPricing && dayPricing ? totalPrice : null}
-          actionLabel="下一步"
-          disabled={!hasPricing || !dayPricing}
-          onAction={onNext}
-          hasTabBarBelow={false}
-        />
+        {isDesktop ? (
+          <div className="col-span-5 sticky top-24 flex flex-col gap-3 min-w-0">
+            {summaryHeaderCard}
+            <Card gap={10}>
+              <div className="text-[15px] font-bold text-sg-ink">費用小計</div>
+              <div className="text-[13px] text-sg-muted">{actionSummary}</div>
+              <Divider />
+              <div className="space-y-1.5 text-[13px]">
+                <div className="flex justify-between">
+                  <span className="text-sg-muted">座位費（{pax} 位）</span>
+                  <span className="font-num font-bold text-sg-ink">{formatMoney(seatCalc.total)}</span>
+                </div>
+                {equipmentTotal > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-sg-muted">智能板加租</span>
+                    <span className="font-num font-bold text-sg-ink">{formatMoney(equipmentTotal)}</span>
+                  </div>
+                )}
+              </div>
+              <Divider />
+              <div className="flex items-baseline justify-between">
+                <span className="text-[13px] text-sg-muted">合計</span>
+                <span className="font-num font-extrabold text-[24px] leading-none text-sg-brown">
+                  {hasPricing && dayPricing ? formatMoneyBig(totalPrice) : '—'}
+                </span>
+              </div>
+              <Button
+                variant="primary"
+                size="md"
+                disabled={!hasPricing || !dayPricing}
+                onClick={onNext}
+                className="w-full"
+              >
+                下一步
+              </Button>
+            </Card>
+          </div>
+        ) : (
+          <div className="sticky bottom-0 z-40 -mx-4 -mb-5 mt-auto">
+            <BottomActionBar
+              summary={actionSummary}
+              price={hasPricing && dayPricing ? totalPrice : null}
+              actionLabel="下一步"
+              disabled={!hasPricing || !dayPricing}
+              onAction={onNext}
+              hasTabBarBelow={false}
+            />
+          </div>
+        )}
       </div>
     </>
   );

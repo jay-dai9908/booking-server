@@ -14,6 +14,7 @@ import SplitSeatSheet from '../../../components/customer/sheets/SplitSeatSheet';
 import Stepper from '../../../components/customer/Stepper';
 import { BeadLoader } from '../../../components/customer/Bead';
 import { useToast } from '../../../components/customer/Toast';
+import { useIsDesktop } from '../../../hooks/useMediaQuery';
 import api from '../../../api/axios';
 import { earliestEntry, ironText as buildIronText } from '../../../../../shared/selfService.js';
 import {
@@ -21,6 +22,7 @@ import {
   weekdayChar,
   formatTimeRange,
   formatMoney,
+  formatMoneyBig,
 } from '../../../utils/customer/format';
 import {
   buildPriceLines,
@@ -60,6 +62,7 @@ export default function StepConfirm({
   onGoBackToSelectTime,
 }) {
   const toast = useToast();
+  const isDesktop = useIsDesktop();
   const [promoInput, setPromoInput] = useState('');
   const [promoLoading, setPromoLoading] = useState(false);
   const [promoError, setPromoError] = useState('');
@@ -472,6 +475,52 @@ export default function StepConfirm({
     </div>
   );
 
+  const confirmPriceValue = isSelfService
+    ? (prepayQuote ? prepayQuote.transfer_amount : null)
+    : (hasPricing && dayPricing ? priceCalculation.total : null);
+
+  const confirmDisabled =
+    submitting ||
+    !hasPricing ||
+    !dayPricing ||
+    globalLoading ||
+    Boolean(globalError) ||
+    (isSelfService && Boolean(quoteError));
+
+  const confirmBlockedReason = isSelfService
+    ? !selfServiceAck
+      ? 'NO_ACK'
+      : quoteLoading || !prepayQuote
+      ? 'QUOTE_LOADING'
+      : needsTransferOnSelfDay && !selfTransferOpen
+      ? 'DEADLINE_PASSED'
+      : needsTransferOnSelfDay && !selfTransferMethod?.code
+      ? 'NO_TRANSFER_METHOD'
+      : null
+    : null;
+
+  const isConfirmSoftBlocked = Boolean(confirmBlockedReason) && !(confirmDisabled || submitting);
+
+  const handleBlockedConfirmClick = (reason) => {
+    if (reason === 'NO_ACK') {
+      ackRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setAckFlash(true);
+      setTimeout(() => setAckFlash(false), 1200);
+      toast.show('請先勾選「我已經會玩拼豆」', { type: 'info' });
+    } else if (reason === 'NO_TRANSFER_METHOD') {
+      transferSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      toast.show('請選擇匯款方式', { type: 'info' });
+    } else if (reason === 'DEADLINE_PASSED') {
+      deadlineNoticeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      toast.show(
+        `已超過付款期限（前一日 ${deadlineHourStr}），需要匯款的預約無法線上成立。全部用計次不限時卡而且不租智能板，仍然可以預約。`,
+        { type: 'info' }
+      );
+    } else if (reason === 'QUOTE_LOADING') {
+      toast.show('金額計算中，請稍等', { type: 'info' });
+    }
+  };
+
   return (
     <>
       {/* 1. Step Indicator */}
@@ -484,16 +533,17 @@ export default function StepConfirm({
           action={<Button size="sm" onClick={onReloadPricing}>重新整理</Button>}
         />
       ) : (
-        <>
-          {globalError && (
-            <ErrorBanner
-              message="最新價格更新失敗，請檢查網路後重新整理"
-              action={<Button size="sm" onClick={onReloadPricing}>重新整理</Button>}
-            />
-          )}
+        <div className={isDesktop ? 'grid grid-cols-12 gap-6 items-start' : 'contents'}>
+          <div className={isDesktop ? 'col-span-7 flex flex-col gap-3 min-w-0' : 'contents'}>
+            {globalError && (
+              <ErrorBanner
+                message="最新價格更新失敗，請檢查網路後重新整理"
+                action={<Button size="sm" onClick={onReloadPricing}>重新整理</Button>}
+              />
+            )}
 
-          {/* 2. Detail Card */}
-          <Card gap={8}>
+            {/* 2. Detail Card */}
+            <Card gap={8}>
             <KV label="日期" value={<b>{dateLineText}</b>} />
             <KV label="時段" value={<b className="font-num">{timeLineText}</b>} />
             <KV label="人數" value={<b>{pax} 位</b>} />
@@ -870,83 +920,105 @@ export default function StepConfirm({
           </span>
         </label>
       )}
-
-      {/* 4. Small notice text */}
-      <div className="sg-small px-1">
-        {isSelfService
-          ? `前一日 ${deadlineHourStr} 前未完成匯款，預約將自動取消。`
-          : '座位保留 15 分鐘，遲到請先傳 LINE 告訴我們；費用在現場報到後付款。'}
       </div>
+
+      {/* 4. Small notice text + 5. Bottom bar / Desktop sticky summary */}
+      {isDesktop ? (
+        <div className="col-span-5 sticky top-24 flex flex-col gap-3 min-w-0">
+          <Card gap={10}>
+            <div className="text-[15px] font-bold text-sg-ink">預約確認摘要</div>
+            <div className="text-[13px] text-sg-muted space-y-0.5">
+              <div><b className="text-sg-ink">{dateLineText}</b></div>
+              <div className="font-num">{timeLineText} · {pax} 位</div>
+            </div>
+
+            <Divider />
+
+            <div className="flex items-baseline justify-between gap-2">
+              <div className="text-[13px] text-sg-muted">{summaryNode}</div>
+              <div className="font-num font-extrabold text-[26px] leading-none text-sg-brown">
+                {confirmPriceValue == null ? (
+                  <Skeleton className="h-[26px] w-24 inline-block" />
+                ) : (
+                  formatMoneyBig(confirmPriceValue)
+                )}
+              </div>
+            </div>
+
+            {bookingLimitError && (
+              <div
+                data-testid="booking-limit-error-box"
+                className="rounded-[14px] border border-sg-danger/40 bg-sg-danger-soft/70 px-3.5 py-3 grid gap-2"
+              >
+                <div className="text-[13.5px] font-bold text-sg-danger leading-snug">
+                  {bookingLimitError}
+                </div>
+                <StoreContactCard globalSettings={globalSettings} showPhone={false} showLine={true} />
+              </div>
+            )}
+
+            <Button
+              variant="primary"
+              size="md"
+              loading={submitting}
+              disabled={confirmDisabled}
+              softDisabled={isConfirmSoftBlocked}
+              onClick={
+                isConfirmSoftBlocked
+                  ? () => handleBlockedConfirmClick(confirmBlockedReason)
+                  : () => executeBooking(false)
+              }
+              className="w-full"
+            >
+              送出預約
+            </Button>
+          </Card>
+
+          <CancelPolicyNote globalSettings={globalSettings} />
+
+          <div className="sg-small px-1">
+            {isSelfService
+              ? `前一日 ${deadlineHourStr} 前未完成匯款，預約將自動取消。`
+              : '座位保留 15 分鐘，遲到請先傳 LINE 告訴我們；費用在現場報到後付款。'}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="sg-small px-1">
+            {isSelfService
+              ? `前一日 ${deadlineHourStr} 前未完成匯款，預約將自動取消。`
+              : '座位保留 15 分鐘，遲到請先傳 LINE 告訴我們；費用在現場報到後付款。'}
+          </div>
+
+          {bookingLimitError && (
+            <div
+              data-testid="booking-limit-error-box"
+              className="rounded-[14px] border border-sg-danger/40 bg-sg-danger-soft/70 px-3.5 py-3 grid gap-2"
+            >
+              <div className="text-[13.5px] font-bold text-sg-danger leading-snug">
+                {bookingLimitError}
+              </div>
+              <StoreContactCard globalSettings={globalSettings} showPhone={false} showLine={true} />
+            </div>
+          )}
+          <CancelPolicyNote globalSettings={globalSettings} />
+          <div className="sticky bottom-0 z-40 -mx-4 -mb-5 mt-auto">
+            <BottomActionBar
+              summary={summaryNode}
+              price={confirmPriceValue}
+              actionLabel="送出預約"
+              loading={submitting}
+              disabled={confirmDisabled}
+              blockedReason={confirmBlockedReason}
+              onBlockedClick={handleBlockedConfirmClick}
+              onAction={() => executeBooking(false)}
+              hasTabBarBelow={false}
+            />
+          </div>
         </>
       )}
-
-      {/* 5. Bottom bar */}
-      {bookingLimitError && (
-        <div
-          data-testid="booking-limit-error-box"
-          className="rounded-[14px] border border-sg-danger/40 bg-sg-danger-soft/70 px-3.5 py-3 grid gap-2"
-        >
-          <div className="text-[13.5px] font-bold text-sg-danger leading-snug">
-            {bookingLimitError}
-          </div>
-          <StoreContactCard globalSettings={globalSettings} showPhone={false} showLine={true} />
-        </div>
-      )}
-      <CancelPolicyNote globalSettings={globalSettings} />
-      <div className="sticky bottom-0 z-40 -mx-4 -mb-5 mt-auto">
-        <BottomActionBar
-          summary={summaryNode}
-          price={
-            isSelfService
-              ? (prepayQuote ? prepayQuote.transfer_amount : null)
-              : (hasPricing && dayPricing ? priceCalculation.total : null)
-          }
-          actionLabel="送出預約"
-          loading={submitting}
-          disabled={
-            submitting ||
-            !hasPricing ||
-            !dayPricing ||
-            globalLoading ||
-            Boolean(globalError) ||
-            (isSelfService && Boolean(quoteError))
-          }
-          blockedReason={
-            isSelfService
-              ? !selfServiceAck
-                ? 'NO_ACK'
-                : quoteLoading || !prepayQuote
-                ? 'QUOTE_LOADING'
-                : needsTransferOnSelfDay && !selfTransferOpen
-                ? 'DEADLINE_PASSED'
-                : needsTransferOnSelfDay && !selfTransferMethod?.code
-                ? 'NO_TRANSFER_METHOD'
-                : null
-              : null
-          }
-          onBlockedClick={(reason) => {
-            if (reason === 'NO_ACK') {
-              ackRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              setAckFlash(true);
-              setTimeout(() => setAckFlash(false), 1200);
-              toast.show('請先勾選「我已經會玩拼豆」', { type: 'info' });
-            } else if (reason === 'NO_TRANSFER_METHOD') {
-              transferSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              toast.show('請選擇匯款方式', { type: 'info' });
-            } else if (reason === 'DEADLINE_PASSED') {
-              deadlineNoticeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              toast.show(
-                `已超過付款期限（前一日 ${deadlineHourStr}），需要匯款的預約無法線上成立。全部用計次不限時卡而且不租智能板，仍然可以預約。`,
-                { type: 'info' }
-              );
-            } else if (reason === 'QUOTE_LOADING') {
-              toast.show('金額計算中，請稍等', { type: 'info' });
-            }
-          }}
-          onAction={() => executeBooking(false)}
-          hasTabBarBelow={false}
-        />
-      </div>
+    </div>
+  )}
 
       {/* Split Seat Sheet */}
       <SplitSeatSheet

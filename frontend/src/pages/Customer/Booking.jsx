@@ -216,6 +216,10 @@ export default function Booking() {
     navigate(`/booking?step=done${ref ? `&ref=${ref}` : ''}`, { replace: true, state: { result } });
   };
 
+  const shopEnabled =
+    globalSettings?.shop_enabled !== false && globalSettings?.show_shop_button !== false;
+  const showDesktopNav = userRole === 'customer';
+
   // Header setup per step
   let headerSlot = null;
   if (step === '1') {
@@ -223,6 +227,8 @@ export default function Booking() {
       <AppBar
         variant="brandTwoLine"
         subtitle="預約時段"
+        showDesktopNav={showDesktopNav}
+        shopEnabled={shopEnabled}
         right={<span className="sg-small whitespace-nowrap">{updateText}</span>}
       />
     );
@@ -231,6 +237,8 @@ export default function Booking() {
       <AppBar
         variant="backTwoLine"
         subtitle="人數與加購"
+        showDesktopNav={showDesktopNav}
+        shopEnabled={shopEnabled}
         onBack={() => navigate('/booking?step=1')}
       />
     );
@@ -239,6 +247,8 @@ export default function Booking() {
       <AppBar
         variant="backTwoLine"
         subtitle="確認預約"
+        showDesktopNav={showDesktopNav}
+        shopEnabled={shopEnabled}
         onBack={() => navigate('/booking?step=2')}
       />
     );
@@ -247,12 +257,15 @@ export default function Booking() {
       <AppBar
         variant="brandTwoLine"
         subtitle="預約完成"
+        showDesktopNav={showDesktopNav}
+        shopEnabled={shopEnabled}
       />
     );
   }
 
   return (
     <CustomerLayout
+      desktopWidth="wide"
       header={headerSlot}
     >
       {step === '1' && (
