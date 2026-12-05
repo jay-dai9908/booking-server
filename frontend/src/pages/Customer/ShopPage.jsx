@@ -88,7 +88,19 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
   // Cart draft state
   const initialDraft = useMemo(() => loadSavedShopDraft(), []);
   const [cart, setCart] = useState(() => (initialDraft.cart && typeof initialDraft.cart === 'object' ? initialDraft.cart : {}));
-  const [beadColorSelections, setBeadColorSelections] = useState(() => (initialDraft.beadColorSelections && typeof initialDraft.beadColorSelections === 'object' ? initialDraft.beadColorSelections : {}));
+  const [beadColorSelectionsByProduct, setBeadColorSelectionsByProduct] = useState(() => {
+    if (initialDraft.beadColorSelectionsByProduct && typeof initialDraft.beadColorSelectionsByProduct === 'object') {
+      return initialDraft.beadColorSelectionsByProduct;
+    }
+    return {};
+  });
+  const [legacyBeadColorSelections, setLegacyBeadColorSelections] = useState(() => (
+    !initialDraft.beadColorSelectionsByProduct &&
+    initialDraft.beadColorSelections &&
+    typeof initialDraft.beadColorSelections === 'object'
+      ? initialDraft.beadColorSelections
+      : null
+  ));
   const [wishNote, setWishNote] = useState(() => initialDraft.wishNote || '');
   const [customerNote, setCustomerNote] = useState(() => initialDraft.customerNote || '');
 
@@ -96,7 +108,7 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
   const [activeCategory, setActiveCategory] = useState('all');
 
   // Sheet state
-  const [showBeadPicker, setShowBeadPicker] = useState(false);
+  const [activeBeadsProductId, setActiveBeadsProductId] = useState(null);
 
   // Checkout form state
   const [deliveryMethod, setDeliveryMethod] = useState('store_pickup'); // 'store_pickup' | 'delivery'
@@ -117,14 +129,14 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
     try {
       const serialized = JSON.stringify({
         cart,
-        beadColorSelections,
+        beadColorSelectionsByProduct,
         wishNote,
         customerNote,
       });
       sessionStorage.setItem(SHOP_DRAFT_STORAGE_KEY, serialized);
       localStorage.setItem(SHOP_DRAFT_STORAGE_KEY, serialized);
     } catch (e) {}
-  }, [cart, beadColorSelections, wishNote, customerNote]);
+  }, [cart, beadColorSelectionsByProduct, wishNote, customerNote]);
 
   const applyPaymentConfig = (data) => {
     setPaymentConfig(data);
@@ -247,7 +259,22 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
   }, [view, doneOrderId, navigate]);
 
   const bundleProduct = useMemo(() => products.find((p) => p.category === 'bundle'), [products]);
-  const beadsProduct = useMemo(() => products.find((p) => p.category === 'beads'), [products]);
+  const beadsProducts = useMemo(() => products.filter((p) => p.category === 'beads'), [products]);
+  const activeBeadsProduct = useMemo(
+    () => beadsProducts.find((p) => p.id === activeBeadsProductId) || null,
+    [beadsProducts, activeBeadsProductId]
+  );
+
+  // Migrate legacy single-product beadColorSelections once products load
+  useEffect(() => {
+    if (!legacyBeadColorSelections || beadsProducts.length === 0) return;
+    const firstId = beadsProducts[0].id;
+    setBeadColorSelectionsByProduct((prev) => ({
+      ...prev,
+      [firstId]: prev[firstId] || legacyBeadColorSelections,
+    }));
+    setLegacyBeadColorSelections(null);
+  }, [legacyBeadColorSelections, beadsProducts]);
 
   const allBeadColors = useMemo(() => {
     return getMergedBeadColors(paymentConfig?.bead_colors_json || []);
@@ -286,13 +313,16 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
     });
   };
 
-  // Sync beads quantity with color selections
+  // Sync beads quantity with color selections per product
   const handleUpdateBeadColors = (newColors) => {
-    setBeadColorSelections(newColors);
+    if (!activeBeadsProduct) return;
+    const pid = activeBeadsProduct.id;
+    setBeadColorSelectionsByProduct((prev) => ({
+      ...prev,
+      [pid]: newColors,
+    }));
     const totalBags = Object.values(newColors).reduce((acc, q) => acc + (Number(q) || 0), 0);
-    if (beadsProduct) {
-      setCartQtyDirect(beadsProduct.id, totalBags);
-    }
+    setCartQtyDirect(pid, totalBags);
   };
 
   // Cart calculations
@@ -318,21 +348,25 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
       });
     }
 
-    // Beads
-    if (beadsProduct && cart[beadsProduct.id] > 0) {
-      itemsCount += 1; // Section 6.17: 融合豆整筆算 1 件
-      const q = cart[beadsProduct.id];
-      const itemSubtotal = calculateBeadsSubtotalWithMode(beadsProduct, q, beadColorSelections);
-      const itemDeposit = (beadsProduct.deposit_amount || beadsProduct.price || 0) * q;
-      sumTotal += itemSubtotal;
-      sumDeposit += itemDeposit;
-      breakdown.push({
-        product: beadsProduct,
-        qty: q,
-        subtotal: itemSubtotal,
-        deposit: itemDeposit,
-        isBeads: true,
-      });
+    // Beads (each beads product independently tracks its own colors and pricing)
+    for (const bp of beadsProducts) {
+      if (cart[bp.id] > 0) {
+        itemsCount += 1; // Section 6.17: 融合豆整筆算 1 件
+        const q = cart[bp.id];
+        const colorsForProduct = beadColorSelectionsByProduct[bp.id] || {};
+        const itemSubtotal = calculateBeadsSubtotalWithMode(bp, q, colorsForProduct);
+        const itemDeposit = (bp.deposit_amount || bp.price || 0) * q;
+        sumTotal += itemSubtotal;
+        sumDeposit += itemDeposit;
+        breakdown.push({
+          product: bp,
+          qty: q,
+          subtotal: itemSubtotal,
+          deposit: itemDeposit,
+          isBeads: true,
+          colorSelections: colorsForProduct,
+        });
+      }
     }
 
     // Other items
@@ -360,7 +394,7 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
       depositTotal: sumDeposit,
       itemsBreakdown: breakdown,
     };
-  }, [products, cart, bundleProduct, beadsProduct, beadColorSelections]);
+  }, [products, cart, bundleProduct, beadsProducts, beadColorSelectionsByProduct]);
 
   // Shipping fee
   const shippingFee = deliveryMethod === 'delivery' ? (globalSettings?.shop_shipping_fee ?? 60) : 0;
@@ -411,25 +445,46 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
 
     setIsSubmitting(true);
     try {
-      const beadEntries = Object.entries(beadColorSelections)
-        .filter(([, q]) => Number(q) > 0)
-        .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
-      const beadColorNote = beadEntries.map(([code, q]) => `${code}×${q}包`).join('、');
-      const hasBeads = itemsBreakdown.some((i) => i.isBeads);
+      const formatBeadNote = (colorMap) => {
+        const entries = Object.entries(colorMap || {})
+          .filter(([, q]) => Number(q) > 0)
+          .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+        return {
+          entries,
+          text: entries.map(([code, q]) => `${code}×${q}包`).join('、'),
+        };
+      };
+
+      const beadNoteParts = [];
+      const mappedItems = itemsBreakdown.map((item) => {
+        if (item.isBeads) {
+          const { entries, text } = formatBeadNote(item.colorSelections);
+          if (text) {
+            beadNoteParts.push(`${item.product.name}：${text}`);
+          }
+          return {
+            product_id: item.product.id,
+            quantity: item.qty,
+            customization_note: text || null,
+            color_breakdown: entries.length > 0 ? item.colorSelections : null,
+          };
+        }
+        return {
+          product_id: item.product.id,
+          quantity: item.qty,
+          customization_note: null,
+          color_breakdown: null,
+        };
+      });
       const hasBundleInCart = !!(bundleProduct && cart[bundleProduct.id] > 0);
 
       const combinedCustomerNote = [
-        hasBeads && beadColorNote ? `【融合豆色號明細】：${beadColorNote}` : '',
+        beadNoteParts.length > 0 ? `【融合豆色號明細】：${beadNoteParts.join('；')}` : '',
         customerNote.trim() ? `【一般備註】：${customerNote.trim()}` : '',
       ].filter(Boolean).join('\n');
 
       const payload = {
-        items: itemsBreakdown.map((item) => ({
-          product_id: item.product.id,
-          quantity: item.qty,
-          customization_note: item.isBeads ? beadColorNote : null,
-          color_breakdown: item.isBeads && beadEntries.length > 0 ? beadColorSelections : null,
-        })),
+        items: mappedItems,
         payment_method_code: selectedPaymentCode,
         selected_bank_info: selectedBankInfo || null,
         delivery_method: deliveryMethod === 'delivery' ? 'shipping' : 'store_pickup',
@@ -725,12 +780,12 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
           <Card gap={6}>
             {itemsBreakdown.map((item, idx) => {
               if (item.isBeads) {
-                const beadEntries = Object.entries(beadColorSelections).filter(([, q]) => Number(q) > 0);
+                const beadEntries = Object.entries(item.colorSelections || {}).filter(([, q]) => Number(q) > 0);
                 const colorBreakdownText = beadEntries.map(([code, q]) => `${code}×${q}包`).join('、');
                 return (
-                  <div key={idx} className="grid gap-1">
+                  <div key={item.product.id || idx} className="grid gap-1">
                     <KV
-                      label={`融合豆 ${item.qty} 包（${beadEntries.length} 色）`}
+                      label={`${item.product.name} ${item.qty} 包（${beadEntries.length} 色）`}
                       value={<b className="font-num">{formatMoney(item.subtotal)}</b>}
                     />
                     {colorBreakdownText && (
@@ -743,7 +798,7 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
               }
               return (
                 <KV
-                  key={idx}
+                  key={item.product.id || idx}
                   label={`${item.product.name} ×${item.qty}`}
                   value={<b className="font-num">{formatMoney(item.subtotal)}</b>}
                 />
@@ -1174,15 +1229,14 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
                           <button
                             type="button"
                             disabled={isSoldOut}
-                            onClick={() => setShowBeadPicker(true)}
+                            onClick={() => setActiveBeadsProductId(p.id)}
                             aria-label={`加入 ${p.name}`}
-                            className={`min-h-[44px] min-w-[44px] -mr-2 -my-2 grid place-items-center ${
-                              isSoldOut ? 'opacity-40 cursor-not-allowed' : ''
+                            data-testid={`bead-picker-btn-${p.id}`}
+                            className={`min-h-[36px] px-2.5 py-1 rounded-full bg-sg-brown text-white text-[11.5px] font-bold transition active:scale-[0.98] whitespace-nowrap ${
+                              isSoldOut ? 'opacity-40 cursor-not-allowed' : 'hover:bg-sg-brown/90'
                             }`}
                           >
-                            <span className="w-7 h-7 rounded-full bg-sg-brown text-white grid place-items-center text-[12px] font-bold">
-                              {qtyInCart > 0 ? qtyInCart : <Plus className="w-4 h-4 stroke-[2.5]" />}
-                            </span>
+                            {qtyInCart > 0 ? `已選 ${qtyInCart} 包` : '選色號'}
                           </button>
                         ) : qtyInCart > 0 ? (
                           <div className="flex items-center gap-1">
@@ -1232,12 +1286,12 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
       </div>
 
       {/* Bead Picker Sheet */}
-      {beadsProduct && (
+      {activeBeadsProduct && (
         <BeadPickerSheet
-          isOpen={showBeadPicker}
-          onClose={() => setShowBeadPicker(false)}
-          product={beadsProduct}
-          selectedColors={beadColorSelections}
+          isOpen={Boolean(activeBeadsProduct)}
+          onClose={() => setActiveBeadsProductId(null)}
+          product={activeBeadsProduct}
+          selectedColors={beadColorSelectionsByProduct[activeBeadsProduct.id] || {}}
           onChangeColors={handleUpdateBeadColors}
           allColors={allBeadColors}
         />

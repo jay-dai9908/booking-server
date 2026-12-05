@@ -136,17 +136,19 @@ export default function BeadPickerSheet({
       });
   }, [selectedColors, allColors]);
 
-  // Header subtitle
-  const subtitle = product?.description
+  const subtitleBase = product?.description
     ? product.description.split('\n')[0]
     : '每包 10g，約 1,000 顆';
+  const subtitle = product?.price != null
+    ? `${formatMoney(product.price)} / 包 · ${subtitleBase}`
+    : subtitleBase;
 
   return (
     <BottomSheet
       isOpen={isOpen}
       onClose={handleClose}
       size="tall"
-      title="選擇融合豆色號"
+      title={product?.name ? `選擇色號 · ${product.name}` : '選擇融合豆色號'}
       headerRight={
         totalColorsCount > 0 && (
           <Button

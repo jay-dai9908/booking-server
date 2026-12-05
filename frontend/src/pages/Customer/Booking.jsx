@@ -55,20 +55,29 @@ export default function Booking() {
   const { sessionsByDate } = useSessionRange(todayStr, lookaheadEndStr);
   const { selfServiceDates, dayInfoByDate } = useSelfServiceRange(todayStr, lookaheadEndStr);
 
-  // Draft state
+  // Draft state (honor valid ?date=YYYY-MM-DD query param when coming from Preview)
+  const requestedDate = useMemo(() => {
+    const raw = searchParams.get('date');
+    if (raw && /^\d{4}-\d{2}-\d{2}$/.test(raw) && raw >= todayStr && raw <= lookaheadEndStr) {
+      return raw;
+    }
+    return null;
+  }, [searchParams, todayStr, lookaheadEndStr]);
+
   const initialDraft = useMemo(() => loadInitialDraft(), []);
-  const [date, setDate] = useState(() => initialDraft?.date || todayStr);
-  const [mode, setMode] = useState(() => initialDraft?.mode || 'timed');
-  const [sel, setSel] = useState(() => initialDraft?.sel || null);
-  const [arrival, setArrival] = useState(() => initialDraft?.arrival ?? null);
-  const [leave, setLeave] = useState(() => initialDraft?.leave ?? null);
-  const [pax, setPax] = useState(() => initialDraft?.pax || 1);
-  const [units, setUnits] = useState(() => initialDraft?.units || []);
-  const [customerNote, setCustomerNote] = useState(() => initialDraft?.customerNote || '');
-  const [promo, setPromo] = useState(() => initialDraft?.promo || null);
-  const [selfPassUses, setSelfPassUses] = useState(() => initialDraft?.selfPassUses || {});
-  const [selfTransferMethod, setSelfTransferMethod] = useState(() => initialDraft?.selfTransferMethod || null);
-  const [selfServiceAck, setSelfServiceAck] = useState(() => Boolean(initialDraft?.selfServiceAck));
+  const matchesInitialDraft = Boolean(initialDraft?.date && (!requestedDate || requestedDate === initialDraft.date));
+  const [date, setDate] = useState(() => requestedDate || initialDraft?.date || todayStr);
+  const [mode, setMode] = useState(() => (matchesInitialDraft ? initialDraft?.mode || 'timed' : 'timed'));
+  const [sel, setSel] = useState(() => (matchesInitialDraft ? initialDraft?.sel || null : null));
+  const [arrival, setArrival] = useState(() => (matchesInitialDraft ? initialDraft?.arrival ?? null : null));
+  const [leave, setLeave] = useState(() => (matchesInitialDraft ? initialDraft?.leave ?? null : null));
+  const [pax, setPax] = useState(() => (matchesInitialDraft ? initialDraft?.pax || 1 : 1));
+  const [units, setUnits] = useState(() => (matchesInitialDraft ? initialDraft?.units || [] : []));
+  const [customerNote, setCustomerNote] = useState(() => (matchesInitialDraft ? initialDraft?.customerNote || '' : ''));
+  const [promo, setPromo] = useState(() => (matchesInitialDraft ? initialDraft?.promo || null : null));
+  const [selfPassUses, setSelfPassUses] = useState(() => (matchesInitialDraft ? initialDraft?.selfPassUses || {} : {}));
+  const [selfTransferMethod, setSelfTransferMethod] = useState(() => (matchesInitialDraft ? initialDraft?.selfTransferMethod || null : null));
+  const [selfServiceAck, setSelfServiceAck] = useState(() => (matchesInitialDraft ? Boolean(initialDraft?.selfServiceAck) : false));
 
   // Save draft whenever state changes
   useEffect(() => {
@@ -187,11 +196,12 @@ export default function Booking() {
   // Date change handler
   const handleDateChange = (newDate) => {
     setDate(newDate);
-    // Reset timed selection
+    // Reset timed & discount selections cleanly when date switches
     setSel(null);
     setArrival(null);
     setLeave(null);
     setUnits([]);
+    setPromo(null);
     setSelfPassUses({});
     setSelfTransferMethod(null);
     setSelfServiceAck(false);

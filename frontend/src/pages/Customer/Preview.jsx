@@ -190,7 +190,7 @@ export default function Preview() {
                 <GuestLineLoginButton
                   page="preview"
                   globalSettings={globalSettings}
-                  returnPath="/booking"
+                  returnPath={date && date !== todayStr ? `/booking?date=${date}` : '/booking'}
                 />
               </div>
 
