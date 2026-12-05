@@ -1138,11 +1138,16 @@ export default function ShopAdminPage() {
             ) : orders.length === 0 ? (
               <div className="py-20 text-center text-[#8C8279] text-sm">查無符合條件的預購訂單</div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+              <div
+                role="region"
+                tabIndex={0}
+                aria-label="預購訂單與對帳列表"
+                className="overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8B5B43]/40"
+              >
+                <table className="w-full text-left text-xs border-collapse">
                   <thead className="bg-[#FAF7F2] text-[#6D5D52] font-black border-b border-[#E8DEC8]">
                     <tr>
-                      <th className="p-3 w-10 text-center">
+                      <th className="p-2.5 w-9 text-center">
                         <input
                           type="checkbox"
                           checked={selectedOrderIds.length === orders.length && orders.length > 0}
@@ -1153,15 +1158,13 @@ export default function ShopAdminPage() {
                           className="w-4 h-4 accent-[#8B5B43]"
                         />
                       </th>
-                      <th className="p-3 whitespace-nowrap">預購單號 / 時間</th>
-                      <th className="p-3 whitespace-nowrap">顧客資訊</th>
-                      <th className="p-3 whitespace-nowrap">預購品項明細</th>
-                      <th className="p-3 whitespace-nowrap">顧客款式許願 / 店家回覆</th>
-                      <th className="p-3 whitespace-nowrap">付款方式 / 中信帳號 / 末五碼</th>
-                      <th className="p-3 whitespace-nowrap">付款期限</th>
-                      <th className="p-3 whitespace-nowrap">金額 (應收/已收/尾款)</th>
-                      <th className="p-3 whitespace-nowrap">訂單進度</th>
-                      <th className="p-3 text-right whitespace-nowrap">操作</th>
+                      <th className="p-2.5 whitespace-nowrap">預購單號 / 時間</th>
+                      <th className="p-2.5 whitespace-nowrap">顧客資訊</th>
+                      <th className="p-2.5">品項與許願備註</th>
+                      <th className="p-2.5 whitespace-nowrap">付款 / 末五碼</th>
+                      <th className="p-2.5 whitespace-nowrap">金額明細</th>
+                      <th className="p-2.5 whitespace-nowrap">進度 / 付款期限</th>
+                      <th className="p-2.5 text-right whitespace-nowrap sticky right-0 z-10 bg-[#FAF7F2] border-l border-[#E8DEC8]/70 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)]">操作</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F5F0EB]">
@@ -1173,8 +1176,8 @@ export default function ShopAdminPage() {
                       const isReported = order.payment_status === 'reported_pending_verify';
 
                       return (
-                        <tr key={order.id} data-testid={`shop-order-row-${order.id}`} className="hover:bg-[#FAF7F2]/60 transition">
-                          <td className="p-3 text-center">
+                        <tr key={order.id} data-testid={`shop-order-row-${order.id}`} className="group hover:bg-[#FAF7F2]/60 transition">
+                          <td className="p-2.5 text-center align-top">
                             <input
                               type="checkbox"
                               checked={isSelected}
@@ -1188,7 +1191,7 @@ export default function ShopAdminPage() {
                             />
                           </td>
 
-                          <td className="p-3 whitespace-nowrap">
+                          <td className="p-2.5 whitespace-nowrap align-top">
                             <span className="font-mono font-black text-[#3E332B] block">
                               #{order.order_ref}
                             </span>
@@ -1197,7 +1200,7 @@ export default function ShopAdminPage() {
                             </span>
                           </td>
 
-                          <td className="p-3 whitespace-nowrap">
+                          <td className="p-2.5 whitespace-nowrap align-top">
                             <span className="font-bold text-[#3E332B] block">
                               {order.user?.name || '無姓名'}
                             </span>
@@ -1211,52 +1214,50 @@ export default function ShopAdminPage() {
                             )}
                           </td>
 
-                          <td className="p-3 max-w-[220px]">
-                            <div className="space-y-0.5">
-                              {order.items?.map((item) => (
-                                <div key={item.id} className="text-[11px]">
-                                  <strong className="text-[#3E332B]">{item.product_name_snapshot}</strong>
-                                  <span className="text-[#8C8279] ml-1">x{item.quantity}</span>
-                                  {item.customization_note && (
-                                    <div className="text-[10px] text-[#8B5B43] bg-[#FAF7F2] px-1.5 py-0.5 rounded mt-0.5 break-words">
-                                      色號：{item.customization_note}
-                                    </div>
-                                  )}
+                          <td className="p-2.5 min-w-[180px] max-w-[240px] align-top">
+                            <div className="space-y-1.5">
+                              <div className="space-y-0.5">
+                                {order.items?.map((item) => (
+                                  <div key={item.id} className="text-[11px] leading-snug">
+                                    <strong className="text-[#3E332B]">{item.product_name_snapshot}</strong>
+                                    <span className="text-[#8C8279] ml-1">x{item.quantity}</span>
+                                    {item.customization_note && (
+                                      <div className="text-[10px] text-[#8B5B43] bg-[#FAF7F2] px-1.5 py-0.5 rounded mt-0.5 break-words">
+                                        色號：{item.customization_note}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+
+                              {order.wish_note && (
+                                <div className="bg-amber-50 p-1.5 rounded-lg border border-amber-200 text-amber-900 leading-snug text-[11px]">
+                                  <span className="font-bold text-[10px] block text-amber-700">🎁 顧客許願：</span>
+                                  {order.wish_note}
                                 </div>
-                              ))}
+                              )}
+
+                              {order.wish_reply ? (
+                                <div className="bg-[#FAF7F2] p-1.5 rounded-lg border border-[#E8DEC8] text-[#3E332B] text-[11px]">
+                                  <strong className="text-[#8B5B43]">💬 已回覆：</strong> {order.wish_reply}
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setWishReplyOrder(order);
+                                    setWishReplyText(order.wish_reply || '');
+                                  }}
+                                  className="text-[11px] text-[#8B5B43] hover:underline font-bold inline-flex items-center gap-1"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>填寫店家許願回覆</span>
+                                </button>
+                              )}
                             </div>
                           </td>
 
-                          <td className="p-3 max-w-[220px]">
-                            {order.wish_note ? (
-                              <div className="bg-amber-50 p-2 rounded-lg border border-amber-200 text-amber-900 mb-1 leading-snug">
-                                <span className="font-bold text-[10px] block text-amber-700">🎁 顧客許願：</span>
-                                {order.wish_note}
-                              </div>
-                            ) : (
-                              <span className="text-[#A8A19A] text-[11px] block">無許願</span>
-                            )}
-
-                            {order.wish_reply ? (
-                              <div className="bg-[#FAF7F2] p-1.5 rounded-lg border border-[#E8DEC8] text-[#3E332B] text-[11px]">
-                                <strong className="text-[#8B5B43]">💬 已回覆：</strong> {order.wish_reply}
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setWishReplyOrder(order);
-                                  setWishReplyText(order.wish_reply || '');
-                                }}
-                                className="text-[12px] text-[#8B5B43] hover:underline font-bold inline-flex items-center gap-1"
-                              >
-                                <Pencil className="w-3 h-3" />
-                                <span>填寫店家許願回覆</span>
-                              </button>
-                            )}
-                          </td>
-
-                          <td className="p-3 whitespace-nowrap">
+                          <td className="p-2.5 whitespace-nowrap align-top">
                             <span className="font-bold text-[#3E332B] block">
                               {order.payment_method_code === 'ctbc_pool'
                                 ? '中信社群收款'
@@ -1285,50 +1286,7 @@ export default function ShopAdminPage() {
                             )}
                           </td>
 
-                          <td className="p-3 whitespace-nowrap">
-                            {order.payment_deadline ? (
-                              <>
-                                <span className="font-mono text-[11px] text-[#3E332B] block">
-                                  {format(new Date(order.payment_deadline), 'MM/dd HH:mm')}
-                                </span>
-                                {order.order_status !== 'cancelled' &&
-                                  ['pending_payment', 'reported_pending_verify'].includes(order.payment_status) && (() => {
-                                    const diffMs = new Date(order.payment_deadline).getTime() - Date.now();
-                                    if (order.is_overdue || diffMs <= 0) {
-                                      if (order.payment_status === 'reported_pending_verify') {
-                                        return (
-                                          <span className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 border border-orange-200 text-[10px] font-bold">
-                                            已回報，逾期待處理
-                                          </span>
-                                        );
-                                      }
-                                      if (!order.auto_expire && order.payment_method_code !== 'ctbc_pool') {
-                                        return (
-                                          <span className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold">
-                                            逾期（舊單，不自動取消）
-                                          </span>
-                                        );
-                                      }
-                                      return (
-                                        <span className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold">
-                                          已逾期
-                                        </span>
-                                      );
-                                    }
-                                    const hrsLeft = Math.max(1, Math.ceil(diffMs / 3600000));
-                                    return (
-                                      <span className="text-[11px] text-emerald-700 font-bold block">
-                                        剩 {hrsLeft} 小時
-                                      </span>
-                                    );
-                                  })()}
-                              </>
-                            ) : (
-                              <span className="text-[#A8A19A] text-[11px]">—</span>
-                            )}
-                          </td>
-
-                          <td className="p-3 whitespace-nowrap">
+                          <td className="p-2.5 whitespace-nowrap align-top">
                             <span className="font-mono font-bold text-[#3E332B] block">
                               總額 NT$ {order.total_amount?.toLocaleString()}
                             </span>
@@ -1346,7 +1304,7 @@ export default function ShopAdminPage() {
                             )}
                           </td>
 
-                          <td className="p-3 whitespace-nowrap">
+                          <td className="p-2.5 whitespace-nowrap align-top">
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold block w-fit mb-1 ${
                                 order.order_status === 'cancelled'
@@ -1395,6 +1353,45 @@ export default function ShopAdminPage() {
                                         : '待繳訂金'}
                             </span>
 
+                            {order.payment_deadline && (
+                              <div className="mt-1.5">
+                                <span className="font-mono text-[11px] text-[#3E332B] block">
+                                  期限 {format(new Date(order.payment_deadline), 'MM/dd HH:mm')}
+                                </span>
+                                {order.order_status !== 'cancelled' &&
+                                  ['pending_payment', 'reported_pending_verify'].includes(order.payment_status) && (() => {
+                                    const diffMs = new Date(order.payment_deadline).getTime() - Date.now();
+                                    if (order.is_overdue || diffMs <= 0) {
+                                      if (order.payment_status === 'reported_pending_verify') {
+                                        return (
+                                          <span className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 border border-orange-200 text-[10px] font-bold">
+                                            已回報，逾期待處理
+                                          </span>
+                                        );
+                                      }
+                                      if (!order.auto_expire && order.payment_method_code !== 'ctbc_pool') {
+                                        return (
+                                          <span className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                                            逾期（舊單，不自動取消）
+                                          </span>
+                                        );
+                                      }
+                                      return (
+                                        <span className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold">
+                                          已逾期
+                                        </span>
+                                      );
+                                    }
+                                    const hrsLeft = Math.max(1, Math.ceil(diffMs / 3600000));
+                                    return (
+                                      <span className="text-[11px] text-emerald-700 font-bold block">
+                                        剩 {hrsLeft} 小時
+                                      </span>
+                                    );
+                                  })()}
+                              </div>
+                            )}
+
                             {order.order_status === 'cancelled' && order.has_held_pool_account && (
                               <span
                                 data-testid={`shop-held-pool-badge-${order.id}`}
@@ -1405,7 +1402,8 @@ export default function ShopAdminPage() {
                             )}
                           </td>
 
-                          <td className="p-3 text-right whitespace-nowrap space-x-1">
+                          <td className="p-2.5 text-right align-top sticky right-0 z-10 bg-white group-hover:bg-[#FAF7F2] border-l border-[#E8DEC8]/70 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.06)]">
+                            <div className="flex flex-wrap justify-end gap-1 min-w-[168px] max-w-[220px] ml-auto">
                             {!isPaidDeposit && order.order_status !== 'cancelled' && order.order_status !== 'picked_up' && order.payment_status !== 'fully_paid' && order.payment_status !== 'refunded' && (
                               <button
                                 type="button"
@@ -1530,6 +1528,7 @@ export default function ShopAdminPage() {
                                 <span>確認沒有入帳，釋放帳號</span>
                               </button>
                             )}
+                            </div>
                           </td>
                         </tr>
                       );
