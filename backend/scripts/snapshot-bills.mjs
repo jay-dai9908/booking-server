@@ -73,6 +73,7 @@ export async function collectBillSnapshot({ client = prisma, from, to }) {
   const [reservations, configuredMethods] = await Promise.all([
     db.reservation.findMany({
       where: {
+        status: { not: 'cancelled' },
         session: {
           session_date: { gte: fromDate, lte: toDate }
         }

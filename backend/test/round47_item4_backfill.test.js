@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import prisma from '../src/prismaClient.js';
 import { dateOnly } from '../../shared/time.js';
 import { runBackfillDayTypes } from '../scripts/backfill-day-types.mjs';
+import { collectBillSnapshot } from '../scripts/snapshot-bills.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -359,5 +360,67 @@ test('Round 47 Item 4: backfill-day-types dry-run/apply/idempotency + snapshot-b
         }
       });
     }
+  }
+});
+
+test('Round 57 Item 2: collectBillSnapshot skips all-cancelled booking_refs without throwing 404', async () => {
+  const runId = Date.now();
+  const dTest = '2026-10-14';
+  const dObj = dateOnly(dTest);
+  const refActive = `R57I2-ACT-${runId}`;
+  const refCancelled = `R57I2-CAN-${runId}`;
+  let createdSessionId = null;
+  let userId = null;
+
+  try {
+    let sess = await prisma.session.findUnique({
+      where: { session_date_start_time: { session_date: dObj, start_time: '13:00' } }
+    });
+    if (!sess) {
+      sess = await prisma.session.create({
+        data: { session_date: dObj, start_time: '13:00', end_time: '15:00', max_capacity: 16 }
+      });
+      createdSessionId = sess.id;
+    }
+
+    const user = await prisma.user.create({
+      data: {
+        name: `R57I2顧客-${runId}`,
+        phone: `0977${String(runId).slice(-6)}`,
+        line_user_id: `U_R57I2_${runId}`
+      }
+    });
+    userId = user.id;
+
+    await prisma.reservation.createMany({
+      data: [
+        {
+          booking_ref: refActive,
+          session_id: sess.id,
+          user_id: user.id,
+          pax: 1,
+          status: 'confirmed',
+          is_paid: false,
+          billing_status: 'unpaid'
+        },
+        {
+          booking_ref: refCancelled,
+          session_id: sess.id,
+          user_id: user.id,
+          pax: 2,
+          status: 'cancelled',
+          is_paid: false,
+          billing_status: 'unpaid'
+        }
+      ]
+    });
+
+    const snap = await collectBillSnapshot({ client: prisma, from: dTest, to: dTest });
+    assert.equal(snap.bookings.some((b) => b.booking_ref === refActive), true);
+    assert.equal(snap.bookings.some((b) => b.booking_ref === refCancelled), false);
+  } finally {
+    await prisma.reservation.deleteMany({ where: { booking_ref: { in: [refActive, refCancelled] } } });
+    if (userId) await prisma.user.deleteMany({ where: { id: userId } });
+    if (createdSessionId) await prisma.session.deleteMany({ where: { id: createdSessionId } });
   }
 });
