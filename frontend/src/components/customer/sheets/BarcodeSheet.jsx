@@ -47,7 +47,7 @@ export default function BarcodeSheet({
     QRCode.toDataURL(String(rawCode), {
       errorCorrectionLevel: 'M',
       margin: 4,
-      width: 220,
+      scale: 16,
     })
       .then((url) => {
         if (!cancelled) setQrDataUrl(url);
@@ -119,7 +119,8 @@ export default function BarcodeSheet({
               data-testid="checkin-qr-image"
               width={220}
               height={220}
-              className="w-[220px] h-[220px] block"
+              className="w-[220px] h-[220px] block [image-rendering:pixelated]"
+              style={{ imageRendering: 'pixelated' }}
             />
           ) : (
             <div className="h-[220px] w-[220px] flex items-center justify-center text-sg-muted">

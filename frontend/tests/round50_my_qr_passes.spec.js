@@ -246,8 +246,18 @@ async function run() {
       const ctx2d = canvas.getContext('2d');
       ctx2d.drawImage(img, 0, 0, canvas.width, canvas.height);
       const imgData = ctx2d.getImageData(0, 0, canvas.width, canvas.height);
-      return { data: Array.from(imgData.data), width: canvas.width, height: canvas.height };
+      return {
+        data: Array.from(imgData.data),
+        width: canvas.width,
+        height: canvas.height,
+        naturalWidth: img.naturalWidth,
+        imageRendering: getComputedStyle(img).imageRendering
+      };
     });
+    assert.ok(qrPixels.naturalWidth >= 440, `expected naturalWidth >= 440, got ${qrPixels.naturalWidth}`);
+    assert.equal(qrPixels.width, qrPixels.height);
+    assert.equal(qrPixels.imageRendering, 'pixelated');
+    console.log(`[round50] checkin-qr-image naturalWidth=${qrPixels.naturalWidth}, imageRendering=${qrPixels.imageRendering}`);
     const decoded = jsQR(new Uint8ClampedArray(qrPixels.data), qrPixels.width, qrPixels.height);
     assert.ok(decoded, 'jsQR must decode the normal-day check-in QR code');
     assert.equal(decoded.data, normalRef);

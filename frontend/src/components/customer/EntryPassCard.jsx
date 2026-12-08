@@ -192,21 +192,34 @@ export default function EntryPassCard({
     return () => clearInterval(timer);
   }, [entryData?.code_expires_at, entryData?.state, showQr]);
 
-  // 4. 繪製 QR Canvas（至少 200px 寬度，四周留白）
+  // 4. 繪製 QR Canvas（整數倍率高解析點陣，CSS 維持 220px 顯示）
   useEffect(() => {
     const isBarcodeVisible = entryData?.state === 'open' || (entryData?.state === 'in' && showQr);
     if (!canvasRef.current || !entryData?.code || !isBarcodeVisible) return;
 
-    QRCode.toCanvas(canvasRef.current, entryData.code, {
-      width: 220,
+    const canvas = canvasRef.current;
+    let cancelled = false;
+    QRCode.toCanvas(canvas, entryData.code, {
+      scale: 16,
       margin: 2,
       color: {
         dark: '#2E2620',
         light: '#FFFFFF'
       }
-    }).catch((err) => {
-      console.error('Failed to draw QR canvas:', err);
-    });
+    })
+      .then(() => {
+        if (!cancelled && canvas) {
+          canvas.style.width = '220px';
+          canvas.style.height = '220px';
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to draw QR canvas:', err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [entryData?.code, entryData?.state, showQr]);
 
   // 5. 螢幕防休眠（Wake Lock API）
@@ -280,7 +293,8 @@ export default function EntryPassCard({
           <canvas
             ref={canvasRef}
             data-testid="entry-pass-qr-canvas"
-            style={{ width: 220, height: 220 }}
+            className="[image-rendering:pixelated]"
+            style={{ width: 220, height: 220, imageRendering: 'pixelated' }}
           />
         </div>
 
@@ -396,7 +410,8 @@ export default function EntryPassCard({
               <canvas
                 ref={canvasRef}
                 data-testid="reentry-pass-qr-canvas"
-                style={{ width: 200, height: 200 }}
+                className="[image-rendering:pixelated]"
+                style={{ width: 220, height: 220, imageRendering: 'pixelated' }}
               />
             </div>
             <div className="text-[12px] font-num text-sg-muted">
