@@ -18,6 +18,7 @@ model User {
   last_login_at       DateTime?
   created_at          DateTime       @default(now())
   is_blacklisted      Boolean        @default(false)
+  is_staff_account    Boolean        @default(false)
   notes               String?
   merged_into_user_id Int?
   merged_at           DateTime?

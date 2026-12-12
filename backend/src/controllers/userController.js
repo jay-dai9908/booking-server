@@ -284,6 +284,7 @@ export const getUsers = async (req, res) => {
           last_login_at: true,
           created_at: true,
           is_blacklisted: true,
+          is_staff_account: true,
           notes: true,
           merged_into_user_id: true,
           merged_at: true,
@@ -368,6 +369,7 @@ export const getUserById = async (req, res) => {
         last_login_at: true,
         created_at: true,
         is_blacklisted: true,
+        is_staff_account: true,
         notes: true,
         merged_into_user_id: true,
         merged_at: true,
@@ -683,7 +685,7 @@ export const updateUser = async (req, res) => {
     const updatedUser = await prisma.$transaction(async (tx) => {
       const before = await tx.user.findUnique({
         where: { id: userId },
-        select: { id: true, name: true, phone: true, is_blacklisted: true, notes: true }
+        select: { id: true, name: true, phone: true, is_blacklisted: true, is_staff_account: true, notes: true }
       });
       if (!before) {
         const err = new Error('找不到該會員資料');
@@ -705,6 +707,7 @@ export const updateUser = async (req, res) => {
           last_login_at: true,
           created_at: true,
           is_blacklisted: true,
+          is_staff_account: true,
           notes: true,
           reservations: {
             select: {
@@ -957,6 +960,7 @@ const BIND_USER_SELECT = {
   line_picture_url: true,
   created_at: true,
   is_blacklisted: true,
+  is_staff_account: true,
   notes: true,
   merged_into_user_id: true
 };
@@ -1100,9 +1104,13 @@ export const approveBindRequest = async (req, res) => {
         one_time_pool_accounts: poolAccountsRes.count
       };
 
-      // Merge notes & blacklist onto newUser
+      // Merge staff_account, blacklist & notes onto newUser
       const newUserUpdate = {};
-      if (manualUser.is_blacklisted) {
+      const mergedIsStaff = Boolean(newUser.is_staff_account || manualUser.is_staff_account);
+      if (mergedIsStaff) {
+        if (!newUser.is_staff_account) newUserUpdate.is_staff_account = true;
+        if (newUser.is_blacklisted) newUserUpdate.is_blacklisted = false;
+      } else if (manualUser.is_blacklisted) {
         newUserUpdate.is_blacklisted = true;
       }
       if (manualUser.notes && manualUser.notes.trim()) {

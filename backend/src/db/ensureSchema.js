@@ -14,6 +14,7 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
     `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "line_status_msg" TEXT`,
     `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "last_login_at" TIMESTAMP(3)`,
     `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "is_blacklisted" BOOLEAN NOT NULL DEFAULT false`,
+    `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "is_staff_account" BOOLEAN NOT NULL DEFAULT false`,
     `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "notes" TEXT`,
     `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "merged_into_user_id" INTEGER`,
     `ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "merged_at" TIMESTAMP(3)`,
