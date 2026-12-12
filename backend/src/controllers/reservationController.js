@@ -499,16 +499,17 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
     const booking_ref = crypto.randomUUID();
 
     const result = await prisma.$transaction(async (tx) => {
-      // 0. Verify customer blacklist status
+      // 0. Verify customer blacklist status (O(1) staff-account exemption)
       const user = await tx.user.findUnique({ where: { id: userId } });
-      if (user?.is_blacklisted) {
+      const isStaffAccount = Boolean(user?.is_staff_account);
+      if (user?.is_blacklisted && !isStaffAccount) {
         throw new Error('BLACKLISTED_USER');
       }
 
       // 0b. Lock customer row inside transaction to serialize per-user limit checks
       await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
 
-      // 0c. Global booking limits (0 = unlimited)
+      // 0c. Global booking limits (0 = unlimited; staff/test accounts exempt from booking count & per-booking pax limits)
       const globalLimits = await tx.globalSetting.findUnique({
         where: { id: 1 },
         select: { max_pax_per_booking: true, max_active_bookings_per_user: true }
@@ -516,7 +517,7 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
       const maxPaxLimit = globalLimits?.max_pax_per_booking ?? 8;
       const maxActiveLimit = globalLimits?.max_active_bookings_per_user ?? 3;
 
-      if (maxPaxLimit > 0 && parsedPax > maxPaxLimit) {
+      if (!isStaffAccount && maxPaxLimit > 0 && parsedPax > maxPaxLimit) {
         throw {
           status: 400,
           code: 'PAX_LIMIT',
@@ -525,7 +526,7 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
         };
       }
 
-      if (maxActiveLimit > 0) {
+      if (!isStaffAccount && maxActiveLimit > 0) {
         const confirmedRows = await tx.reservation.findMany({
           where: { user_id: userId, status: 'confirmed' },
           select: {
@@ -739,30 +740,32 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
           // Serialize concurrent self-service bookings from the same member before counting unpaid orders
           await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
 
-          const maxUnpaid = kioskSetting.max_unpaid_self_bookings ?? 2;
-          const todayDateObj = new Date(`${toTaipeiDateString(new Date())}T00:00:00.000Z`);
-          const candidatePrepays = await tx.bookingPrepay.findMany({
-            where: {
-              user_id: userId,
-              status: { in: ['pending_payment', 'reported_pending_verify', 'mismatch'] }
-            },
-            select: { booking_ref: true }
-          });
-          let unpaidCount = 0;
-          if (candidatePrepays.length > 0) {
-            const activeUnpaidRefs = await tx.reservation.findMany({
+          if (!isStaffAccount) {
+            const maxUnpaid = kioskSetting.max_unpaid_self_bookings ?? 2;
+            const todayDateObj = new Date(`${toTaipeiDateString(new Date())}T00:00:00.000Z`);
+            const candidatePrepays = await tx.bookingPrepay.findMany({
               where: {
-                booking_ref: { in: candidatePrepays.map((p) => p.booking_ref) },
-                status: 'confirmed',
-                session: { session_date: { gte: todayDateObj } }
+                user_id: userId,
+                status: { in: ['pending_payment', 'reported_pending_verify', 'mismatch'] }
               },
-              distinct: ['booking_ref'],
               select: { booking_ref: true }
             });
-            unpaidCount = activeUnpaidRefs.length;
-          }
-          if (unpaidCount >= maxUnpaid) {
-            throw makePrepayError('TOO_MANY_UNPAID', `待付款或待對帳的半自助預約已達上限（${maxUnpaid} 筆）`, 409);
+            let unpaidCount = 0;
+            if (candidatePrepays.length > 0) {
+              const activeUnpaidRefs = await tx.reservation.findMany({
+                where: {
+                  booking_ref: { in: candidatePrepays.map((p) => p.booking_ref) },
+                  status: 'confirmed',
+                  session: { session_date: { gte: todayDateObj } }
+                },
+                distinct: ['booking_ref'],
+                select: { booking_ref: true }
+              });
+              unpaidCount = activeUnpaidRefs.length;
+            }
+            if (unpaidCount >= maxUnpaid) {
+              throw makePrepayError('TOO_MANY_UNPAID', `待付款或待對帳的半自助預約已達上限（${maxUnpaid} 筆）`, 409);
+            }
           }
 
           const transferInput = prepayPayload.transfer || {};
@@ -787,7 +790,7 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
               orderRef: booking_ref,
               paymentMethodCode: methodCfg.code,
               maxHolds: 2,
-              checkHoldLimit: true,
+              checkHoldLimit: !isStaffAccount,
               holdLimitMessage: '您目前已有 2 筆待付款並佔用專屬收款帳號的訂單／預約，請先完成匯款回報，或聯繫門市人員協助！'
             });
             if (!allocated) {

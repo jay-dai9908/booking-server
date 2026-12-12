@@ -625,7 +625,8 @@ export const me = async (req, res) => {
         name: true,
         phone: true,
         line_display_name: true,
-        line_picture_url: true
+        line_picture_url: true,
+        is_staff_account: true
       }
     });
 
@@ -644,7 +645,14 @@ export const me = async (req, res) => {
     };
     recordUserLoginLog(user.id, req, clientInfo, { throttleMinutes: 30 }).catch(() => {});
 
-    res.json({ role: 'customer', user, requireLineLoginEveryTime: requireEveryTime });
+    res.json({
+      role: 'customer',
+      user: {
+        ...user,
+        is_staff_account: Boolean(user.is_staff_account)
+      },
+      requireLineLoginEveryTime: requireEveryTime
+    });
   } catch (error) {
     res.status(500).json({ error: 'Failed to fetch profile' });
   }

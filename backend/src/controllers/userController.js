@@ -644,15 +644,69 @@ export const getUserLoginLogs = async (req, res) => {
   }
 };
 
+function makeUserHttpError(status, message, code = null) {
+  const err = new Error(message);
+  err.status = status;
+  if (code) err.code = code;
+  return err;
+}
+
+function assertStaffAccountEligible(user) {
+  if (user.merged_into_user_id !== null) {
+    throw makeUserHttpError(422, '已合併會員不可設為員工／測試帳號', 'MERGED_USER_NOT_ALLOWED');
+  }
+  if (!user.line_user_id || user.line_user_id.startsWith('manual_')) {
+    throw makeUserHttpError(422, '尚未綁定 LINE 之櫃檯建檔會員不可設為員工／測試帳號', 'UNBOUND_USER_NOT_ALLOWED');
+  }
+}
+
+async function logStaffAccountAndBlacklistAudit(tx, { before, row, staffName, staffId, deviceInfo }) {
+  const targetRef = String(row.id);
+  const displayName = row.name || `會員 #${row.id}`;
+  if (Boolean(before.is_blacklisted) !== Boolean(row.is_blacklisted)) {
+    await auditService.log(tx, {
+      event_type: row.is_blacklisted ? 'member_blacklisted' : 'member_unblacklisted',
+      category: 'member',
+      target_type: 'user',
+      target_ref: targetRef,
+      summary: `${row.is_blacklisted ? '將會員加入黑名單' : '將會員移出黑名單'}：${displayName}`,
+      before_json: { is_blacklisted: Boolean(before.is_blacklisted) },
+      after_json: { is_blacklisted: Boolean(row.is_blacklisted) },
+      staff_name: staffName,
+      staff_id: staffId,
+      device_id: deviceInfo.device_id,
+      device_label: deviceInfo.device_label
+    });
+  }
+  if (Boolean(before.is_staff_account) !== Boolean(row.is_staff_account)) {
+    await auditService.log(tx, {
+      event_type: row.is_staff_account ? 'member_staff_account_added' : 'member_staff_account_removed',
+      category: 'member',
+      target_type: 'user',
+      target_ref: targetRef,
+      summary: `${row.is_staff_account ? '將會員設為員工／測試帳號' : '移除會員員工／測試帳號標記'}：${displayName}`,
+      before_json: { is_staff_account: Boolean(before.is_staff_account) },
+      after_json: { is_staff_account: Boolean(row.is_staff_account) },
+      staff_name: staffName,
+      staff_id: staffId,
+      device_id: deviceInfo.device_id,
+      device_label: deviceInfo.device_label
+    });
+  }
+}
+
 export const updateUser = async (req, res) => {
   const { id } = req.params;
-  const { name, phone, is_blacklisted, notes } = req.body;
+  const { name, phone, is_blacklisted, is_staff_account, notes } = req.body || {};
   const staffName = req.user?.name || '管理員';
   const staffId = req.user?.id || null;
   const deviceInfo = getAdminDeviceInfo(req);
 
   try {
     const userId = parseInt(id, 10);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ error: '無效的會員 ID' });
+    }
     const dataToUpdate = {};
 
     if (name !== undefined) {
@@ -678,6 +732,20 @@ export const updateUser = async (req, res) => {
       dataToUpdate.is_blacklisted = Boolean(is_blacklisted);
     }
 
+    if (is_staff_account !== undefined) {
+      if (typeof is_staff_account !== 'boolean') {
+        return res.status(400).json({ error: 'is_staff_account 必須為布林值' });
+      }
+      dataToUpdate.is_staff_account = is_staff_account;
+    }
+
+    if (dataToUpdate.is_staff_account === true && dataToUpdate.is_blacklisted === true) {
+      return res.status(422).json({
+        code: 'STAFF_ACCOUNT_CANNOT_BLACKLIST',
+        error: '員工／測試帳號不可同時加入黑名單'
+      });
+    }
+
     if (notes !== undefined) {
       dataToUpdate.notes = notes;
     }
@@ -685,12 +753,32 @@ export const updateUser = async (req, res) => {
     const updatedUser = await prisma.$transaction(async (tx) => {
       const before = await tx.user.findUnique({
         where: { id: userId },
-        select: { id: true, name: true, phone: true, is_blacklisted: true, is_staff_account: true, notes: true }
+        select: {
+          id: true,
+          line_user_id: true,
+          name: true,
+          phone: true,
+          is_blacklisted: true,
+          is_staff_account: true,
+          notes: true,
+          merged_into_user_id: true
+        }
       });
       if (!before) {
-        const err = new Error('找不到該會員資料');
-        err.status = 404;
-        throw err;
+        throw makeUserHttpError(404, '找不到該會員資料');
+      }
+
+      if (dataToUpdate.is_staff_account === true) {
+        assertStaffAccountEligible(before);
+        if (before.is_blacklisted) {
+          dataToUpdate.is_blacklisted = false;
+        }
+      } else if (
+        dataToUpdate.is_blacklisted === true &&
+        before.is_staff_account &&
+        dataToUpdate.is_staff_account !== false
+      ) {
+        throw makeUserHttpError(422, '請先移除員工／測試帳號標記再加入黑名單', 'STAFF_ACCOUNT_CANNOT_BLACKLIST');
       }
 
       const row = await tx.user.update({
@@ -726,21 +814,7 @@ export const updateUser = async (req, res) => {
       });
 
       const targetRef = String(userId);
-      if (dataToUpdate.is_blacklisted !== undefined && Boolean(before.is_blacklisted) !== Boolean(row.is_blacklisted)) {
-        await auditService.log(tx, {
-          event_type: row.is_blacklisted ? 'member_blacklisted' : 'member_unblacklisted',
-          category: 'member',
-          target_type: 'user',
-          target_ref: targetRef,
-          summary: `${row.is_blacklisted ? '將會員加入黑名單' : '將會員移出黑名單'}：${row.name || `會員 #${userId}`}`,
-          before_json: { is_blacklisted: Boolean(before.is_blacklisted) },
-          after_json: { is_blacklisted: Boolean(row.is_blacklisted) },
-          staff_name: staffName,
-          staff_id: staffId,
-          device_id: deviceInfo.device_id,
-          device_label: deviceInfo.device_label
-        });
-      }
+      await logStaffAccountAndBlacklistAudit(tx, { before, row, staffName, staffId, deviceInfo });
 
       const profileUpdate = {};
       if (dataToUpdate.name !== undefined) profileUpdate.name = dataToUpdate.name;
@@ -778,8 +852,158 @@ export const updateUser = async (req, res) => {
     });
   } catch (error) {
     console.error('Error updating user:', error);
-    if (error.status) return res.status(error.status).json({ error: error.message });
+    if (error.status) {
+      return res.status(error.status).json({
+        error: error.message,
+        ...(error.code ? { code: error.code } : {})
+      });
+    }
     res.status(500).json({ error: 'Failed to update user' });
+  }
+};
+
+export const getStaffAccounts = async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const selectFields = {
+      id: true,
+      name: true,
+      phone: true,
+      line_display_name: true,
+      is_staff_account: true,
+      created_at: true
+    };
+
+    if (!q) {
+      const users = await prisma.user.findMany({
+        where: activeUserWhere({ is_staff_account: true }),
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+        select: selectFields
+      });
+      return res.json({ users, total: users.length });
+    }
+
+    const digits = q.replace(/\D/g, '');
+    const qLower = q.toLowerCase();
+    const orClauses = [
+      { phone: { contains: q, mode: 'insensitive' } },
+      { name: { contains: q, mode: 'insensitive' } },
+      { line_display_name: { contains: q, mode: 'insensitive' } }
+    ];
+    if (digits && digits !== q) {
+      orClauses.push({ phone: { contains: digits } });
+    }
+
+    const candidates = await prisma.user.findMany({
+      where: activeUserWhere({
+        AND: [
+          { line_user_id: { not: '' } },
+          { NOT: { line_user_id: { startsWith: 'manual_' } } },
+          { OR: orClauses }
+        ]
+      }),
+      orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+      take: 50,
+      select: selectFields
+    });
+
+    const scoreCandidate = (u) => {
+      const rawPhone = String(u.phone || '');
+      const cleanPhone = rawPhone.replace(/\D/g, '');
+      if (rawPhone === q || (digits && cleanPhone === digits)) return 0;
+      if (rawPhone.startsWith(q) || (digits && cleanPhone.startsWith(digits))) return 1;
+      if (rawPhone.toLowerCase().includes(qLower) || (digits && cleanPhone.includes(digits))) return 2;
+      if (String(u.name || '').toLowerCase().startsWith(qLower)) return 3;
+      return 4;
+    };
+
+    const sorted = [...candidates].sort((a, b) => {
+      const diff = scoreCandidate(a) - scoreCandidate(b);
+      if (diff !== 0) return diff;
+      return b.id - a.id;
+    });
+
+    const users = sorted.slice(0, 15);
+    res.json({ users, total: sorted.length });
+  } catch (error) {
+    console.error('Error fetching staff accounts:', error);
+    res.status(500).json({ error: '查詢員工／測試帳號名單失敗' });
+  }
+};
+
+export const updateUserStaffAccount = async (req, res) => {
+  const userId = parseInt(req.params.id, 10);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return res.status(400).json({ error: '無效的會員 ID' });
+  }
+
+  const nextVal = req.body?.is_staff_account;
+  if (typeof nextVal !== 'boolean') {
+    return res.status(400).json({ error: 'is_staff_account 必須為布林值' });
+  }
+
+  const staffName = req.user?.name || '管理員';
+  const staffId = req.user?.id || null;
+  const deviceInfo = getAdminDeviceInfo(req);
+
+  try {
+    const updated = await prisma.$transaction(async (tx) => {
+      const before = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          line_user_id: true,
+          name: true,
+          phone: true,
+          line_display_name: true,
+          is_blacklisted: true,
+          is_staff_account: true,
+          merged_into_user_id: true
+        }
+      });
+
+      if (!before) {
+        throw makeUserHttpError(404, '找不到該會員資料');
+      }
+
+      assertStaffAccountEligible(before);
+
+      const updateData = { is_staff_account: nextVal };
+      if (nextVal && before.is_blacklisted) {
+        updateData.is_blacklisted = false;
+      }
+
+      const row = await tx.user.update({
+        where: { id: userId },
+        data: updateData,
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          line_display_name: true,
+          is_blacklisted: true,
+          is_staff_account: true,
+          created_at: true
+        }
+      });
+
+      await logStaffAccountAndBlacklistAudit(tx, { before, row, staffName, staffId, deviceInfo });
+      return row;
+    });
+
+    res.json({
+      ok: true,
+      user: updated
+    });
+  } catch (error) {
+    if (error.status) {
+      return res.status(error.status).json({
+        error: error.message,
+        ...(error.code ? { code: error.code } : {})
+      });
+    }
+    console.error('updateUserStaffAccount error:', error);
+    res.status(500).json({ error: '更新員工／測試帳號設定失敗' });
   }
 };
 

@@ -119,7 +119,7 @@ export async function getPrepayOptions(txOrPrisma = prisma, { userId, dateStr, p
   const dateObj = new Date(`${ymd}T00:00:00.000Z`);
   const targetDateForPass = new Date(`${ymd}T00:00:00+08:00`);
 
-  const [kioskSetting, dailySetting, dayInfo, methods, ctbcPoolAvailableCount, rawPasses, unpaidCount] =
+  const [kioskSetting, dailySetting, dayInfo, methods, ctbcPoolAvailableCount, rawPasses, unpaidCount, userRow] =
     await Promise.all([
       ensureKioskSetting(client),
       client.dailySetting.findUnique({ where: { date: dateObj } }),
@@ -145,10 +145,16 @@ export async function getPrepayOptions(txOrPrisma = prisma, { userId, dateStr, p
       client.bookingPrepay.count({
         where: {
           user_id: Number(userId),
-          status: 'pending_payment'
+          status: { in: ['pending_payment', 'reported_pending_verify', 'mismatch'] }
         }
+      }),
+      client.user.findUnique({
+        where: { id: Number(userId) },
+        select: { is_staff_account: true }
       })
     ]);
+
+  const isStaffAccount = Boolean(userRow?.is_staff_account);
 
   const meta = buildSelfServiceMeta({
     dailySetting,
@@ -191,7 +197,11 @@ export async function getPrepayOptions(txOrPrisma = prisma, { userId, dateStr, p
     ctbc_pool_available_count: ctbcPoolAvailableCount,
     passes,
     max_unpaid: meta.max_unpaid,
-    unpaid_count: unpaidCount
+    unpaid_count: unpaidCount,
+    is_staff_account: isStaffAccount,
+    unpaid_limit_exempt: isStaffAccount,
+    unpaid_limit_reached: isStaffAccount ? false : (meta.max_unpaid > 0 && unpaidCount >= meta.max_unpaid),
+    pool_hold_limit_exempt: isStaffAccount
   };
 }
 

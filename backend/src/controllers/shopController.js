@@ -288,14 +288,19 @@ export const createProductOrder = async (req, res) => {
       let assignedPoolAccount = null;
       let assignedPoolUrl = null;
 
-      // 防洗單機制：若選擇專屬帳號池 (POOL_ACCOUNT)，在交易內鎖定檢查上限並取帳號
+      // 防洗單機制：若選擇專屬帳號池 (POOL_ACCOUNT)，在交易內鎖定檢查上限並取帳號（員工帳號豁免佔用上限，但池空仍阻擋）
       if (paymentMethod.method_type === 'POOL_ACCOUNT') {
+        const userRow = await tx.user.findUnique({
+          where: { id: userId },
+          select: { is_staff_account: true }
+        });
+        const isStaffAccount = Boolean(userRow?.is_staff_account);
         const allocated = await assignPoolAccount(tx, {
           userId,
           orderRef,
           paymentMethodCode: paymentMethod.code,
           maxHolds: 2,
-          checkHoldLimit: true,
+          checkHoldLimit: !isStaffAccount,
           holdLimitMessage: '您目前已有 2 筆待繳納訂金並佔用專屬收款帳號的訂單／預約，請先完成現有款項之匯款與回報，或聯繫門市人員協助！'
         });
 
