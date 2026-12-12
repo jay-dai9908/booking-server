@@ -319,6 +319,7 @@ export default function Booking() {
           onReloadPricing={reloadGlobalSettings}
           equipmentConfigs={equipmentConfigs}
           availBySession={availBySession}
+          isStaffAccount={Boolean(user?.is_staff_account)}
           onBack={() => navigate('/booking?step=1')}
           onNext={() => navigate('/booking?step=3')}
         />

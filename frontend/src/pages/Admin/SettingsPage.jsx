@@ -30,6 +30,7 @@ import {
 import api from '../../api/axios';
 import ConfirmPanel from '../../components/admin/ConfirmPanel';
 import AdminLoginGuardCard from '../../components/admin/AdminLoginGuardCard';
+import StaffAccountsCard from '../../components/admin/StaffAccountsCard';
 import { setPrintGloballyEnabled } from '../../utils/sunmiPrinter';
 import { useAdminPermissions } from '../../hooks/admin/useAdminPermissions';
 import { diffSettings } from '../../utils/admin/settingsDiff';
@@ -698,6 +699,7 @@ export default function SettingsPage() {
             { id: 'sec-notes', label: '備註選項' },
             { id: 'sec-pricing', label: '費率與規則' },
             { id: 'sec-hours', label: '營業時間' },
+            { id: 'sec-staff-accounts', label: '員工帳號' },
             { id: 'sec-line', label: 'LINE 推播' },
             { id: 'sec-checkout', label: '結帳計時' },
             { id: 'sec-print', label: '列印站' }
@@ -1708,6 +1710,9 @@ export default function SettingsPage() {
           </div>
         </div>
       </fieldset>
+
+      {/* Independent immediate-action card for staff/test customer whitelist */}
+      <StaffAccountsCard />
 
       {/* SECTION 5: LINE 官方帳號推播 (Messaging API) 與自動通知 */}
       <fieldset id="sec-line" disabled={!canSettings} className={`scroll-mt-24 bg-white rounded-2xl shadow-sm border border-[#E8DEC8] p-6 space-y-6 ${!canSettings ? 'opacity-65' : ''}`}>

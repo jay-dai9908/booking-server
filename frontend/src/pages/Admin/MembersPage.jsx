@@ -386,15 +386,25 @@ export default function MembersPage() {
 
                             {/* Status */}
                             <td className="px-6 py-4">
-                              {u.is_blacklisted ? (
-                                <span className="inline-flex items-center gap-1 text-red-600 text-xs font-bold bg-red-50 border border-red-200 px-2.5 py-1 rounded-lg">
-                                  <XCircle className="w-3.5 h-3.5" /> 黑名單
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-emerald-700 text-xs font-medium bg-emerald-50 px-2.5 py-1 rounded-lg">
-                                  正常
-                                </span>
-                              )}
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {u.is_staff_account && (
+                                  <span
+                                    data-testid={`member-staff-badge-${u.id}`}
+                                    className="inline-flex items-center text-blue-700 text-xs font-bold bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg"
+                                  >
+                                    員工帳號
+                                  </span>
+                                )}
+                                {u.is_blacklisted ? (
+                                  <span className="inline-flex items-center gap-1 text-red-600 text-xs font-bold bg-red-50 border border-red-200 px-2.5 py-1 rounded-lg">
+                                    <XCircle className="w-3.5 h-3.5" /> 黑名單
+                                  </span>
+                                ) : !u.is_staff_account ? (
+                                  <span className="inline-flex items-center gap-1 text-emerald-700 text-xs font-medium bg-emerald-50 px-2.5 py-1 rounded-lg">
+                                    正常
+                                  </span>
+                                ) : null}
+                              </div>
                             </td>
 
                             {/* Actions */}
@@ -470,11 +480,16 @@ export default function MembersPage() {
                                     待確認綁定
                                   </span>
                                 )}
+                                {u.is_staff_account && (
+                                  <span className="text-[12px] text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded font-bold">
+                                    員工帳號
+                                  </span>
+                                )}
                                 {u.is_blacklisted ? (
                                   <span className="text-[12px] text-red-700 bg-red-50 px-1.5 py-0.5 rounded font-bold">黑名單</span>
-                                ) : (
+                                ) : !u.is_staff_account ? (
                                   <span className="text-[12px] text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded font-medium">正常</span>
-                                )}
+                                ) : null}
                               </div>
                               <div className="text-xs text-gray-500 font-mono mt-0.5">{u.phone || '未提供電話'}</div>
                             </div>

@@ -46,6 +46,7 @@ export default function StepPeopleAddons({
   onReloadPricing,
   equipmentConfigs = [],
   availBySession = {},
+  isStaffAccount = false,
   onBack,
   onNext,
 }) {
@@ -67,13 +68,13 @@ export default function StepPeopleAddons({
   const maxPaxLimit = Number.isInteger(rawMaxPaxLimit) && rawMaxPaxLimit > 0 ? rawMaxPaxLimit : 0;
 
   const maxPax = useMemo(() => {
-    if (maxPaxLimit > 0) {
+    if (!isStaffAccount && maxPaxLimit > 0) {
       return Math.max(1, Math.min(remainingCap, maxPaxLimit));
     }
     return remainingCap;
-  }, [remainingCap, maxPaxLimit]);
+  }, [remainingCap, maxPaxLimit, isStaffAccount]);
 
-  const showPaxLimitHint = maxPaxLimit > 0 && pax >= maxPaxLimit && remainingCap >= maxPaxLimit;
+  const showPaxLimitHint = !isStaffAccount && maxPaxLimit > 0 && pax >= maxPaxLimit && remainingCap >= maxPaxLimit;
 
   const allowExceedPax = !!globalSettings?.allow_exceed_pax;
   const showLiveStock = globalSettings?.show_equipment_live_stock !== false;

@@ -395,12 +395,13 @@ export default function MemberDetailsModal({ member, onClose, onMemberUpdated, o
     setTimeout(() => setCopiedCode(null), 2000);
   };
 
-  const handleUpdateMember = async (id, data) => {
+  const handleUpdateMember = async (id, data, successMessage = null) => {
     setIsSavingNotes(true);
     try {
       const res = await api.put(`/users/${id}`, data);
       setLocalMember(res.data.user);
       if (onMemberUpdated) onMemberUpdated(res.data.user);
+      if (successMessage) showToast(successMessage);
     } catch (err) {
       console.error(err);
       showToast(err.response?.data?.error || '更新失敗', true);
@@ -546,6 +547,14 @@ export default function MemberDetailsModal({ member, onClose, onMemberUpdated, o
                               已併入 #{localMember.merged_into_user_id}
                             </button>
                           )}
+                          {localMember.is_staff_account && (
+                            <span
+                              data-testid="member-detail-staff-badge"
+                              className="inline-flex items-center text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200"
+                            >
+                              員工帳號
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -668,16 +677,58 @@ export default function MemberDetailsModal({ member, onClose, onMemberUpdated, o
                 <div className="flex items-center justify-between bg-white px-3.5 py-2.5 rounded-xl border border-gray-200">
                   <div>
                     <span className="text-sm font-bold text-gray-800 block">黑名單限制</span>
-                    <span className="text-[11px] text-gray-500">開啟後禁止該顧客線上預約</span>
+                    <span className="text-[11px] text-gray-500">
+                      {localMember.is_staff_account ? '已設為員工帳號，請先移除標記再加入黑名單' : '開啟後禁止該顧客線上預約'}
+                    </span>
                   </div>
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input
                       type="checkbox"
                       className="sr-only peer"
-                      checked={localMember.is_blacklisted}
-                      onChange={(e) => handleUpdateMember(localMember.id, { is_blacklisted: e.target.checked })}
+                      checked={Boolean(localMember.is_blacklisted)}
+                      onChange={(e) => {
+                        if (e.target.checked && localMember.is_staff_account) {
+                          showToast('請先移除員工／測試帳號標記再加入黑名單', true);
+                          return;
+                        }
+                        handleUpdateMember(localMember.id, { is_blacklisted: e.target.checked });
+                      }}
                     />
                     <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-red-500"></div>
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-between bg-white px-3.5 py-2.5 rounded-xl border border-gray-200">
+                  <div className="pr-2">
+                    <span className="text-sm font-bold text-gray-800 block">員工／測試帳號</span>
+                    <span className="text-[11px] text-gray-500">
+                      {isManualOnly || localMember.merged_into_user_id
+                        ? '僅已綁定 LINE 之有效會員可設定'
+                        : '豁免預約上限與黑名單（開啟將自動解除黑名單）'}
+                    </span>
+                  </div>
+                  <label
+                    className={`relative inline-flex items-center ${
+                      isManualOnly || localMember.merged_into_user_id ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid="member-staff-account-toggle"
+                      className="sr-only peer"
+                      disabled={isManualOnly || Boolean(localMember.merged_into_user_id)}
+                      checked={Boolean(localMember.is_staff_account)}
+                      onChange={(e) => {
+                        const nextVal = e.target.checked;
+                        const msg = nextVal
+                          ? (localMember.is_blacklisted
+                              ? '已設為員工／測試帳號，並自動解除黑名單限制'
+                              : '已設為員工／測試帳號')
+                          : '已移除員工／測試帳號標記';
+                        handleUpdateMember(localMember.id, { is_staff_account: nextVal }, msg);
+                      }}
+                    />
+                    <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
                   </label>
                 </div>
 
