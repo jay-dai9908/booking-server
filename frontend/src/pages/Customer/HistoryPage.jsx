@@ -34,7 +34,7 @@ import CancelPolicyNote from '../../components/customer/CancelPolicyNote';
 import BottomSheet from '../../components/customer/BottomSheet';
 import { useToast } from '../../components/customer/Toast';
 import { useGlobalSettings } from '../../hooks/customer/useGlobalSettings';
-import { useCustomerProfile } from '../../hooks/customer/useCustomerProfile';
+import { useCustomerProfile, invalidateAuthMeCache } from '../../hooks/customer/useCustomerProfile';
 import { useIsDesktop } from '../../hooks/useMediaQuery';
 import api from '../../api/axios';
 import { safeHttpUrl } from '@shared/safeUrl.js';
@@ -216,6 +216,7 @@ export default function HistoryPage() {
 
   // Logout handler
   const handleLogout = async () => {
+    invalidateAuthMeCache();
     try {
       await api.post('/auth/logout');
     } catch (e) {}

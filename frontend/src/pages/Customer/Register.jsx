@@ -12,6 +12,7 @@ import { getBrowserClientInfoAsync } from '../../utils/clientInfo';
 import { initiateLineOAuth } from '../../utils/lineAuth';
 import { safeNextPath } from '../../utils/customer/nextPath';
 import { useGlobalSettings } from '../../hooks/customer/useGlobalSettings';
+import { invalidateAuthMeCache } from '../../utils/customer/authMeCache';
 
 export const DEFAULT_PRIVACY_NOTICE =
   '拾光製所會蒐集你的稱呼、手機號碼和 LINE 帳號基本資料，用在預約與到店核對、聯繫預約相關事項、會員卡券與消費紀錄。資料只在本店預約系統使用，不提供給第三方（法律規定除外），保存到你要求刪除為止。你可以隨時用 LINE 聯絡我們查詢、更正或刪除資料。不提供手機號碼將無法完成線上預約。';
@@ -94,6 +95,7 @@ export default function Register({ setUserRole }) {
         clientInfo,
       });
 
+      invalidateAuthMeCache();
       let target = safeNext || '/booking';
       try {
         sessionStorage.setItem('shiguang_line_fresh_login', '1');

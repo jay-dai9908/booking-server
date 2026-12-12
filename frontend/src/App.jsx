@@ -4,6 +4,7 @@ import api from './api/axios';
 import { getBrowserClientInfo, getBrowserClientInfoAsync } from './utils/clientInfo';
 import { ToastProvider } from './components/customer/Toast';
 import { safeNextPath } from './utils/customer/nextPath';
+import { seedAuthMeCache, invalidateAuthMeCache } from './utils/customer/authMeCache';
 
 // Customer Entry Page (Eagerly loaded for instant LINE WebView startup)
 import Home from './pages/Customer/Home';
@@ -103,10 +104,16 @@ function App() {
           }
         });
         setUserRole(response.data.role);
+        if (response.data.role === 'customer') {
+          seedAuthMeCache(response.data);
+        } else {
+          invalidateAuthMeCache();
+        }
         if (response.data.role === 'admin') {
           setInitialAdminInfo(response.data);
         }
       } catch (error) {
+        invalidateAuthMeCache();
         try {
           sessionStorage.removeItem('shiguang_line_fresh_login');
           sessionStorage.removeItem('shiguang_auth_token');

@@ -17,6 +17,7 @@ import PriceInfoSheet from '../../components/customer/sheets/PriceInfoSheet';
 import api from '../../api/axios';
 import { getBrowserClientInfoAsync } from '../../utils/clientInfo';
 import { initiateLineOAuth } from '../../utils/lineAuth';
+import { invalidateAuthMeCache } from '../../utils/customer/authMeCache';
 import { useGlobalSettings } from '../../hooks/customer/useGlobalSettings';
 import { useDayPricing } from '../../hooks/customer/useDayPricing';
 import { useSessions } from '../../hooks/customer/useSessions';
@@ -141,6 +142,7 @@ export default function Home({ userRole }) {
       .then((clientInfo) => api.post('/auth/line/callback', { code, state: oauthState, clientInfo }))
       .then((res) => {
         clearTimeout(timeoutTimer);
+        invalidateAuthMeCache();
         try {
           sessionStorage.setItem('shiguang_line_fresh_login', '1');
           if (res.data?.token) {
