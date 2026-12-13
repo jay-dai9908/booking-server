@@ -73,7 +73,7 @@ export function findHereShape(shapes = [], hereElement = '') {
 }
 
 /**
- * Compute position for the "你在這裡" capsule next to the target fixture, toward the room interior.
+ * Compute position for the "顯示屏位置" capsule next to the target fixture, toward the room interior.
  */
 export function computeHereTagPosition(shapeBox, dims, roomW, roomH, u, pad = DISPLAY_PAD) {
   if (!shapeBox) return null;
@@ -90,7 +90,7 @@ export function computeHereTagPosition(shapeBox, dims, roomW, roomH, u, pad = DI
 }
 
 /**
- * Compute rotated map geometry + entrance capsule + optional "你在這裡" marker + fixture label placements.
+ * Compute rotated map geometry + entrance capsule + optional "顯示屏位置" marker + fixture label placements.
  */
 export function computeDisplayMapData({
   floor,
@@ -204,11 +204,11 @@ export function computeDisplayMapData({
     ? (floor.here_index >= 0 ? shapes[floor.here_index] || null : null)
     : findHereShape(shapes, hereElement);
   if (hereShape) {
-    const hereDims = tagDims('你在這裡', true);
+    const hereDims = tagDims('顯示屏位置', true);
     const pos = computeHereTagPosition(hereShape._box, hereDims, roomW, roomH, u, pad);
     if (pos) {
       hereTag = {
-        label: '你在這裡',
+        label: '顯示屏位置',
         icon: '__pin',
         color: '#C08C2E',
         cx: pos.cx,

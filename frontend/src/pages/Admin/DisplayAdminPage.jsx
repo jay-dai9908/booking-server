@@ -43,6 +43,14 @@ const VIEW_LABELS = {
   off: '熄滅'
 };
 
+const SELF_SERVICE_NOTICE_TEMPLATE = [
+  '1. 請依座位圖入座，加租的智能板已放置於座位桌上，使用後請留置桌面。',
+  '2. 請至自助區拿取傳統板與鑷子；色豆請至拼豆牆取用，用完務必倒回原本同色號格子。',
+  '3. 作品完成後請連同底板平放至燙豆區托盤，旁邊放上座位號碼牌等待熨燙。',
+  '4. 中途外出請按門旁開門鈕；返店或同行分開到請在報到機掃進場 QR 或輸入預約人手機。',
+  '5. 離場前請將椅子靠好、確認豆子已歸位，即可直接離場免再掃碼。'
+].join('\n');
+
 const MODE_OPTIONS = [
   { value: 'biz', label: '跟營業時段' },
   { value: 'fixed', label: '固定時間' },
@@ -1197,7 +1205,7 @@ export default function DisplayAdminPage() {
           </div>
 
           <label className="flex flex-col gap-1 text-xs text-sg-muted">
-            顯示屏放在哪裡（地圖上標「你在這裡」）
+            顯示屏放在哪裡（地圖上標「顯示屏位置」）
             <select
               data-testid="display-here-select"
               value={settings.here_element || ''}
@@ -1413,16 +1421,29 @@ export default function DisplayAdminPage() {
             />
           </label>
 
-          <label className="flex flex-col gap-1 text-xs text-sg-muted">
-            注意事項（一行一條，最多 5 條）
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="display-notices-textarea" className="text-xs text-sg-muted">
+                注意事項（一行一條，最多 5 條）
+              </label>
+              <button
+                type="button"
+                data-testid="display-notices-template-btn"
+                onClick={() => setNoticesText(SELF_SERVICE_NOTICE_TEMPLATE)}
+                className="px-2.5 py-1 rounded-lg border border-sg-line bg-sg-bg text-xs font-bold text-sg-brown hover:bg-sg-brown-soft/50 transition"
+              >
+                帶入半自助建議範本
+              </button>
+            </div>
             <textarea
+              id="display-notices-textarea"
               rows={5}
               data-testid="display-notices-textarea"
               value={noticesText}
               onChange={e => setNoticesText(e.target.value)}
               className="px-3 py-2 rounded-lg border border-sg-line bg-sg-paper text-sm text-sg-ink"
             />
-          </label>
+          </div>
 
           {renderSlideSection('self', selfSlides)}
         </section>

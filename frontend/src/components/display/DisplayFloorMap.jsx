@@ -35,7 +35,7 @@ function getIconInner(iconId) {
 
 /**
  * Floor map for /display (and mini rotation thumbnails in /admin/display).
- * Adapts FloorGuideMap + store-display-mock.html geometry, bead seat tiles, entrance capsule, and "你在這裡" marker.
+ * Adapts FloorGuideMap + store-display-mock.html geometry, bead seat tiles, entrance capsule, and "顯示屏位置" marker.
  */
 export default function DisplayFloorMap({
   floor,

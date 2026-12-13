@@ -307,7 +307,7 @@ export async function updateDisplaySettings(req, res) {
       } else {
         const clean = String(body.here_element).trim();
         if (clean.length > 128) {
-          return res.status(422).json({ error: '「你在這裡」設施識別值過長' });
+          return res.status(422).json({ error: '「顯示屏位置」設施識別值過長' });
         }
         dataToUpdate.here_element = clean || null;
       }

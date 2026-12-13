@@ -250,6 +250,7 @@ test('rotated floor map places entrance capsule inside room and here marker by f
     });
     assert.ok(data.doorTag, `doorTag present at ${deg}°`);
     assert.ok(data.hereTag, `hereTag present at ${deg}°`);
+    assert.equal(data.hereTag.label, '顯示屏位置');
 
     // Entrance capsule must be inside the room (strictly inside [0, roomW] x [0, roomH])
     assert.ok(data.doorTag.cx > 0 && data.doorTag.cx < data.roomW, `entrance cx inside room at ${deg}°`);
