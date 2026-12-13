@@ -276,8 +276,10 @@ export async function dispatchClosureLineNotice(
       { label: '原預約時段', value: timeRange || '-' },
       { label: '人數', value: `${pax} 位` }
     ],
-    buttonLabel: '查看預約紀錄',
-    buttonUrl: `${frontendUrl}/history`,
+    buttonLabel: '前往重新預約',
+    buttonUrl: `${frontendUrl}/booking`,
+    secondaryButtonLabel: '查看預約紀錄',
+    secondaryButtonUrl: `${frontendUrl}/history?tab=bookings`,
     tagText: '臨時公休'
   });
 

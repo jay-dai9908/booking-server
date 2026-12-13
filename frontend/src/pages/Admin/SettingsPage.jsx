@@ -39,7 +39,7 @@ import { DEFAULT_PRIVACY_NOTICE } from '../Customer/Register';
 import { DEFAULT_CANCEL_POLICY } from '../../components/customer/CancelPolicyNote';
 
 const DEFAULT_PREVIEW_DISABLED_TEXT = '系統維護中，請點擊下方按鈕使用 LINE 進行預約';
-const DEFAULT_ANNOUNCEMENT_TEXT = '歡迎來到拾光製所！線上預約享即時選位，智能拼豆板租借滿時數再享買送折抵優惠';
+const DEFAULT_ANNOUNCEMENT_TEXT = '歡迎來到拾光製所！線上預約享即時選位，智能板租借滿時數再享買送折抵優惠';
 const DEFAULT_PRICE_NOTICE_TEXT = '費用皆含基礎傳統拼豆板與豆子無限使用．預約現場保留 15 分鐘．離場前請預留 10 分鐘壓平作品';
 const DEFAULT_LINE_URL = 'https://lin.ee/vsZhRW5';
 const DEFAULT_BOOKING_NOTE_CHIPS = ['第一次玩', '有小孩同行', '生日慶祝', '希望坐一起'];

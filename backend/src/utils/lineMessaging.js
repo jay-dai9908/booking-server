@@ -106,6 +106,8 @@ export const buildBrandFlexMessage = ({
   infoRows = [],
   buttonLabel,
   buttonUrl,
+  secondaryButtonLabel,
+  secondaryButtonUrl,
   tagText,
   allowSeatRow = false
 }) => {
@@ -240,26 +242,42 @@ export const buildBrandFlexMessage = ({
     }
   };
 
-  if (buttonLabel && buttonUrl) {
+  if ((buttonLabel && buttonUrl) || (secondaryButtonLabel && secondaryButtonUrl)) {
+    const footerButtons = [];
+    if (buttonLabel && buttonUrl) {
+      footerButtons.push({
+        type: 'button',
+        style: 'primary',
+        color: '#8B5B43',
+        height: 'sm',
+        action: {
+          type: 'uri',
+          label: buttonLabel,
+          uri: buttonUrl
+        }
+      });
+    }
+    if (secondaryButtonLabel && secondaryButtonUrl) {
+      footerButtons.push({
+        type: 'button',
+        style: 'secondary',
+        color: '#EFE6DC',
+        height: 'sm',
+        action: {
+          type: 'uri',
+          label: secondaryButtonLabel,
+          uri: secondaryButtonUrl
+        }
+      });
+    }
     bubbleContents.footer = {
       type: 'box',
       layout: 'vertical',
       backgroundColor: '#FAF7F2',
       paddingAll: '14px',
       paddingTop: '0px',
-      contents: [
-        {
-          type: 'button',
-          style: 'primary',
-          color: '#8B5B43',
-          height: 'sm',
-          action: {
-            type: 'uri',
-            label: buttonLabel,
-            uri: buttonUrl
-          }
-        }
-      ]
+      spacing: 'sm',
+      contents: footerButtons
     };
   }
 
@@ -375,7 +393,7 @@ export const sendProductOrderDepositVerifiedNotification = async (order, user) =
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
 
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
-  const historyUrl = `${frontendUrl}/history`;
+  const historyUrl = `${frontendUrl}/history?tab=orders`;
 
   const itemsSummary = (order.items || [])
     .map(i => `${i.product_name_snapshot} x${i.quantity}`)
@@ -412,7 +430,20 @@ export const sendProductArrivalNotification = async (order, user) => {
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
 
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
-  const historyUrl = `${frontendUrl}/history`;
+  const historyUrl = `${frontendUrl}/history?tab=orders`;
+
+  let storeHoursText = order?.store_hours_text ? String(order.store_hours_text).trim() : '';
+  if (!storeHoursText) {
+    try {
+      const gs = await prisma.globalSetting.findUnique({
+        where: { id: 1 },
+        select: { store_hours_text: true }
+      });
+      storeHoursText = gs?.store_hours_text ? String(gs.store_hours_text).trim() : '';
+    } catch {
+      storeHoursText = '';
+    }
+  }
 
   const itemsSummary = (order.items || [])
     .map(i => `${i.product_name_snapshot} x${i.quantity}`)
@@ -424,6 +455,10 @@ export const sendProductArrivalNotification = async (order, user) => {
     { label: '取貨地點', value: '拾光製所 門市櫃檯' }
   ];
 
+  if (storeHoursText) {
+    infoRows.push({ label: '可取貨時段', value: storeHoursText });
+  }
+
   if (order.balance_amount > 0) {
     infoRows.push({
       label: '取貨待付尾款',
@@ -432,10 +467,14 @@ export const sendProductArrivalNotification = async (order, user) => {
     });
   }
 
+  const hoursReminder = storeHoursText
+    ? `可於門市營業時間（${storeHoursText}）內`
+    : '歡迎於門市營業時間內';
+
   const flexMessage = buildBrandFlexMessage({
     title: '商品已到貨取件通知',
     subtitle: '您預購的商品已送達門市囉！',
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您預購的拼豆商品已備妥抵達門市！歡迎於營業時間內攜帶手機前來門市櫃檯出示單號領取作品與套裝。`,
+    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您預購的拼豆商品已備妥抵達門市！${hoursReminder}攜帶手機至門市櫃檯出示預購單號取貨，如需確認取貨時段可直接在此 LINE 聯繫我們。`,
     infoRows,
     buttonLabel: '查看預購單號與取貨詳情',
     buttonUrl: historyUrl,
@@ -514,7 +553,7 @@ export const sendSelfServiceExpiredNotification = async (info, user) => {
   const flexMessage = buildBrandFlexMessage({
     title: '預約已取消（超過付款期限）',
     subtitle: '逾時未完成匯款，預約名額已釋出',
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您預約的半自助時段因超過付款期限未完成匯款，系統已自動取消。${info.pass_restored ? '\n\n先前扣除的計次不限時卡次數已退回您的帳戶。' : ''}`,
+    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您預約的半自助時段因超過付款期限未完成匯款，系統已自動取消。${info.pass_restored ? '\n\n先前扣除的計次不限時卡次數已退回您的帳戶。' : ''}\n如已匯款或有疑問，可直接在此 LINE 回傳轉帳截圖聯絡我們。`,
     infoRows,
     buttonLabel: '前往重新線上預約',
     buttonUrl: `${frontendUrl}/booking`,
@@ -534,7 +573,7 @@ export const sendSelfServiceVerifiedNotification = async (info, user) => {
   const flexMessage = buildBrandFlexMessage({
     title: '付款已確認，半自助預約成立',
     subtitle: `當天 ${info.open_at || ''} 起可進場`,
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您的半自助時段匯款已核對無誤！當天 ${info.open_at || ''} 起，請打開「我的預約」顯示進場 QR，在門口報到機掃碼（QR 每 5 分鐘更新，截圖無效），或在報到機輸入手機號碼報到。`,
+    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您的半自助時段款項已核對完成！\n• 進場方式：當天 ${info.open_at || ''} 起打開「我的預約」動態進場 QR 掃碼（每 5 分鐘換新，截圖無效），或在門口報到機輸入預約人手機號碼（同行友人分開抵達亦適用）。\n• 店內自助：色豆請至「拼豆牆」取用並倒回原格；作品完成後請連同底板放至「燙豆區」托盤，旁邊放上座位號碼牌。`,
     infoRows: [
       { label: '預約編號', value: formatBookingRef(info.booking_ref) },
       { label: '預約日期', value: toTaipeiDateString(info.session_date) || '' },
@@ -559,7 +598,7 @@ export const sendSelfServiceMismatchNotification = async (info, user) => {
   const flexMessage = buildBrandFlexMessage({
     title: '匯款金額核對異常通知',
     subtitle: '請確認匯款金額或聯繫拾光製所',
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您回報的半自助時段預約款項與應匯金額不符${info.note ? `（說明：${info.note}）` : ''}，請查看預約頁資訊或透過 LINE 與我們聯繫。`,
+    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您回報的半自助時段預約款項與應匯金額不符${info.note ? `（說明：${info.note}）` : ''}，請查看預約頁資訊，或可直接在此 LINE 回傳轉帳截圖聯絡我們。`,
     infoRows: [
       { label: '預約編號', value: formatBookingRef(info.booking_ref) },
       { label: '應匯金額', value: `NT$ ${(info.amount_due || 0).toLocaleString()}`, color: '#C65332' },
@@ -584,7 +623,7 @@ export const sendSelfServiceRemindNotification = async (info, user) => {
   const flexMessage = buildBrandFlexMessage({
     title: '半自助預約匯款提醒',
     subtitle: `請於 ${deadlineDisplay} 前完成匯款並回報末五碼`,
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n提醒您於【拾光製所】的半自助時段預約尚未完成匯款與末五碼回報，逾時系統將自動取消預約。`,
+    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n提醒您於【拾光製所】的半自助時段預約尚未完成匯款與末五碼回報，逾時系統將自動取消預約。若已完成匯款或有疑問，可直接在此 LINE 回傳轉帳截圖聯絡我們。`,
     infoRows: [
       { label: '預約編號', value: formatBookingRef(info.booking_ref) },
       { label: '預約日期', value: toTaipeiDateString(info.session_date) || '' },
@@ -606,25 +645,34 @@ export const sendSelfServiceFirstCheckinNotification = async (info, user) => {
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
 
-  const seatText = Array.isArray(info.seats) && info.seats.length > 0
+  const hasSeats = Array.isArray(info.seats) && info.seats.length > 0;
+  const seatText = hasSeats
     ? `${info.seats.join('、')}${info.zone ? `（${info.zone}）` : ''}`
     : '請自由選擇空位';
 
   const infoRows = [
     { label: '座位', value: seatText, color: '#8B5B43' },
-    { label: '可使用到', value: `今天 ${info.until || ''}` },
-    { label: '進出', value: '憑條碼或電話可自由進出' }
+    { label: '可使用到', value: `今天 ${info.until || ''}` }
   ];
 
   if (Array.isArray(info.boards) && info.boards.length > 0) {
     const boardSummary = info.boards.map((b) => `${b.name} ×${b.quantity}`).join('、');
-    infoRows.push({ label: '智能板', value: boardSummary });
+    infoRows.push({ label: '智能板', value: `${boardSummary}（已放置於座位桌上）` });
   }
+
+  infoRows.push({ label: '進出方式', value: '期間憑進場 QR 或輸入預約人手機可自由進出' });
+
+  const resolvedIronText = info.iron_text || '店員會在今天下午到店協助熨燙';
+  const stepLines = [
+    `1. ${hasSeats ? '請對照「我的預約」座位圖入座。' : '請先在店內自由選擇空位入座。'}`,
+    '2. 自助區拿取傳統板與鑷子；色豆請至「拼豆牆」取用，用完請務必倒回原本相同色號的格子。',
+    `3. 作品完成後，請連同底板放至「燙豆區」托盤，旁邊放上您的座位號碼牌（${resolvedIronText}）。`
+  ];
 
   const flexMessage = buildBrandFlexMessage({
     title: '報到成功',
     subtitle: `今天可使用到 ${info.until || ''}`,
-    bodyText: `${info.iron_text || '店員會在今天下午到店協助熨燙'}。作品完成後請放在燙豆區的托盤上。`,
+    bodyText: stepLines.join('\n'),
     infoRows,
     buttonLabel: '查看我的預約',
     buttonUrl: `${frontendUrl}/history?tab=bookings`,
