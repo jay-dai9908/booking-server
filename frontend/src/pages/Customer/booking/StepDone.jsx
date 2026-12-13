@@ -7,10 +7,12 @@ import BarcodeSheet from '../../../components/customer/sheets/BarcodeSheet';
 import PrepayTransferCard from '../../../components/customer/PrepayTransferCard';
 import SelfServiceInfoCard from '../../../components/customer/SelfServiceInfoCard';
 import StoreInfoCard from '../../../components/customer/StoreInfoCard';
+import StoreContactCard from '../../../components/customer/StoreContactCard';
 import { BeadLoader } from '../../../components/customer/Bead';
 import { useToast } from '../../../components/customer/Toast';
 import { useGlobalSettings } from '../../../hooks/customer/useGlobalSettings';
 import { formatBookingRef, formatDateShort, weekdayChar, formatYMD } from '../../../utils/customer/format';
+import { taipeiToday } from '../../../utils/customer/taipeiTime';
 import { shortBoardName, buildDiscountConfig } from '../../../utils/customer/pricing';
 import { boardDiscountNote } from '../../../utils/customer/discountText';
 import { getGoogleCalendarUrl, downloadIcsFile } from '../../../utils/calendarHelper';
@@ -287,18 +289,28 @@ export default function StepDone({ result }) {
         )}
 
         {isPrepayReported && (
-          <div
-            data-testid="self-reported-card"
-            className="rounded-[16px] border border-sg-honey bg-sg-honey-soft p-3.5 grid gap-1.5 text-sg-ink"
-          >
-            <div className="text-[15px] font-bold">已回報，等店員對帳</div>
-            <div className="text-[13.5px]">
-              帳號末五碼：<span className="font-num font-bold">{prepay?.remittance_last5 || '—'}</span>
+          <>
+            <div
+              data-testid="self-reported-card"
+              className="rounded-[16px] border border-sg-honey bg-sg-honey-soft p-3.5 grid gap-1.5 text-sg-ink"
+            >
+              <div className="text-[15px] font-bold">已回報，等店員對帳</div>
+              <div className="text-[13.5px]">
+                帳號末五碼：<span className="font-num font-bold">{prepay?.remittance_last5 || '—'}</span>
+              </div>
+              <div className="text-[12.5px] text-sg-muted">
+                對帳完成後，這裡會變成「已確認」，也會用 LINE 通知你。對帳沒完成前，報到機不會開門。
+              </div>
             </div>
-            <div className="text-[12.5px] text-sg-muted">
-              對帳完成後，這裡會變成「已確認」，也會用 LINE 通知你。對帳沒完成前，報到機不會開門。
-            </div>
-          </div>
+            {cleanDateStr === taipeiToday() && (
+              <StoreContactCard
+                urgent
+                title="若即將到進場時間仍未對帳"
+                message="對帳未完成前報到機不會開門，請先透過 LINE 或電話聯絡我們"
+                globalSettings={globalSettings}
+              />
+            )}
+          </>
         )}
 
         {isPrepayVerified && (

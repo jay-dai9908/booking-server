@@ -19,15 +19,18 @@ export const useToast = () => useContext(ToastContext);
 
 export function ToastProvider({ children }) {
   const [current, setCurrent] = useState(null);
+  const currentRef = useRef(null);
   const queueRef = useRef([]);
   const timerRef = useRef(null);
 
   const processQueue = useCallback(() => {
     if (queueRef.current.length === 0) {
+      currentRef.current = null;
       setCurrent(null);
       return;
     }
     const next = queueRef.current.shift();
+    currentRef.current = next;
     setCurrent(next);
 
     const duration = next.type === 'error' ? 5000 : 3000;
@@ -44,7 +47,8 @@ export function ToastProvider({ children }) {
         message,
         type: options.type || 'info',
       };
-      if (!current) {
+      if (!currentRef.current) {
+        currentRef.current = item;
         setCurrent(item);
         const duration = item.type === 'error' ? 5000 : 3000;
         if (timerRef.current) clearTimeout(timerRef.current);
@@ -55,7 +59,7 @@ export function ToastProvider({ children }) {
         queueRef.current.push(item);
       }
     },
-    [current, processQueue]
+    [processQueue]
   );
 
   const dismiss = () => {
@@ -67,9 +71,14 @@ export function ToastProvider({ children }) {
     globalCustomerToastHandler = show;
     return () => {
       globalCustomerToastHandler = null;
-      if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, [show]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
 
   return (
     <ToastContext.Provider value={{ show }}>

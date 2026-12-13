@@ -30,7 +30,7 @@ export function useSessions(dateStr, options = {}) {
       setLastUpdated(now);
       setError(null);
       if (onUpdatedRef.current) {
-        onUpdatedRef.current(data);
+        onUpdatedRef.current(data, { date: dateStr, isBackground });
       }
     } catch (err) {
       console.error('Failed to fetch sessions for date:', dateStr, err);

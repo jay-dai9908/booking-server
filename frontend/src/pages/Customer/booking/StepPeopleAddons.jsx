@@ -402,6 +402,9 @@ export default function StepPeopleAddons({
                       {allowExceedPax
                         ? '只有需要的人租就好，可以分段租不同尺寸'
                         : `只有需要的人租就好，同一時間最多 ${pax} 台；可以分段租不同尺寸`}
+                      {daily?.is_self_service && (
+                        <div>半自助日預約的智能板會先放在您的座位桌上。</div>
+                      )}
                     </div>
                   </div>
 

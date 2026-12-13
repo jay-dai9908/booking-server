@@ -14,6 +14,7 @@ import Skeleton from '../../components/customer/Skeleton';
 import EmptyState from '../../components/customer/EmptyState';
 import { AnnouncementBar } from '../../components/customer/Banners';
 import PriceInfoSheet from '../../components/customer/sheets/PriceInfoSheet';
+import SelfServiceInfoCard from '../../components/customer/SelfServiceInfoCard';
 import GuestLineLoginButton from '../../components/customer/GuestLineLoginButton';
 import { useGlobalSettings } from '../../hooks/customer/useGlobalSettings';
 import { useDayPricing } from '../../hooks/customer/useDayPricing';
@@ -51,7 +52,7 @@ export default function Preview() {
     hasPricing,
   } = useGlobalSettings();
 
-  const { dayPricing: selectedDayPricing } = useDayPricing(date, globalSettings);
+  const { daily: selectedDaily, dayPricing: selectedDayPricing } = useDayPricing(date, globalSettings);
   const { sessions, loading: sessionsLoading } = useSessions(date, { autoRefresh: true });
   const { sessionsByDate } = useSessionRange(todayStr, lookaheadEndStr);
   const { selfServiceDates, dayInfoByDate } = useSelfServiceRange(todayStr, lookaheadEndStr);
@@ -140,6 +141,19 @@ export default function Preview() {
       onOpenPriceInfo={() => setIsPriceInfoOpen(true)}
     />
   );
+
+  const isSelfServiceDate = Boolean(selfServiceDates?.[date] || selectedDaily?.is_self_service);
+  const selfServiceCardSection = isSelfServiceDate ? (
+    <SelfServiceInfoCard
+      ironText={selectedDaily?.self_service?.iron_text}
+      ironMode={selectedDaily?.iron_mode ?? dayInfoByDate?.[date]?.iron_mode}
+      ironDate={selectedDaily?.iron_date ?? dayInfoByDate?.[date]?.iron_date}
+      date={date}
+      earlyMinutes={selectedDaily?.self_service?.early_minutes ?? 30}
+      deadlineHour={selectedDaily?.self_service?.prepay_deadline_hour ?? 12}
+      showPaymentLine
+    />
+  ) : null;
 
   const sellPointsCard = (
     <Card gap={12}>
@@ -280,6 +294,7 @@ export default function Preview() {
           {/* Desktop Left Column: Calendar + Selected Date Price + Login CTA */}
           <div className="col-span-5 sticky top-24 flex flex-col gap-3 min-w-0">
             {renderDatePickerBlock()}
+            {selfServiceCardSection}
             {priceCardSection}
             {sellPointsCard}
             <Card gap={8}>
@@ -377,6 +392,7 @@ export default function Preview() {
               data-testid="preview-date-section"
             >
               {renderDatePickerBlock()}
+              {selfServiceCardSection}
               {renderSlotListBlock()}
             </div>
           </div>

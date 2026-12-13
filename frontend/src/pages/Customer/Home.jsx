@@ -319,7 +319,7 @@ export default function Home({ userRole }) {
         <div className="rounded-xl bg-sg-bg/70 border border-sg-line/80 p-3 space-y-1">
           <div className="font-bold text-sg-brown">半自助日（預付掃碼入場）</div>
           <p className="text-sg-muted">
-            預約後須先線上匯款並回報末五碼，對帳完成後持 QR Code 於門口報到機自助入場。
+            預約後須於期限前匯款或使用計次不限時卡，對帳完成後憑進場 QR（或輸入手機號碼）於門口報到機自助進場。部分時段無店員在場，無現場教學，僅限已經會玩拼豆的朋友預約。
           </p>
         </div>
       </div>
@@ -401,7 +401,7 @@ export default function Home({ userRole }) {
                     拾光製所
                   </h1>
                   <p className="text-[14px] text-sg-muted">
-                    拼豆時段預約 · 預約、智能拼豆板與周邊預購
+                    拼豆時段預約 · 預約、智能板與周邊預購
                   </p>
                 </div>
               </div>

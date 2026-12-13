@@ -110,9 +110,31 @@ export default function Booking() {
     sessions,
     loading: sessionsLoading,
     updateText,
+    reload: reloadSessions,
   } = useSessions(date, {
     autoRefresh: true,
-    onUpdated: (newSessions) => {
+    onUpdated: (newSessions, meta = {}) => {
+      // Only detect closed/removed sessions when background-polling the SAME date
+      const targetDate = meta.date || date;
+      const isSameDateSelection =
+        bookingSessions.length > 0 &&
+        bookingSessions.every((ps) => String(ps.session_date || '').slice(0, 10) === targetDate);
+
+      if (meta.isBackground && isSameDateSelection) {
+        const byStart = new Map(newSessions.map((s) => [s.start_time, s]));
+        const hasClosedSelected = bookingSessions.some((ps) => {
+          const latest = byStart.get(ps.start_time);
+          return !latest || Boolean(latest.closed_at);
+        });
+        if (hasClosedSelected) {
+          setSel(null);
+          setArrival(null);
+          setLeave(null);
+          toast.show('部分已選時段已關閉，請重新選擇時段', { type: 'info' });
+          return;
+        }
+      }
+
       // Auto-adjust if selected slot became full or past
       if (sel) {
         const sorted = [...newSessions].sort((a, b) => a.start_time.localeCompare(b.start_time));
@@ -120,7 +142,7 @@ export default function Booking() {
         let newEnd = sel.end;
         for (let i = sel.start; i <= sel.end; i++) {
           const s = sorted[i];
-          if (!s || s.remaining_capacity <= 0) {
+          if (!s || s.closed_at || s.remaining_capacity <= 0) {
             if (i === sel.start) {
               setSel(null);
               toast.show(`${s?.start_time || ''} 的時段剛剛額滿，已幫你調整選取`, { type: 'info' });
@@ -352,7 +374,10 @@ export default function Booking() {
           equipmentConfigs={equipmentConfigs}
           onBack={() => navigate('/booking?step=2')}
           onBookingSuccess={handleBookingSuccess}
-          onGoBackToSelectTime={() => navigate('/booking?step=1')}
+          onGoBackToSelectTime={() => {
+            reloadSessions();
+            navigate('/booking?step=1');
+          }}
         />
       )}
 

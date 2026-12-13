@@ -1342,7 +1342,7 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
       return res.status(400).json({ error: '預約之智能板總數不得超過同行人數上限。' });
     }
     if (error.message && error.message.startsWith('PROMO_ERROR:')) {
-      return res.status(400).json({ error: error.message.replace('PROMO_ERROR:', '') });
+      return res.status(400).json({ error: error.message.replace('PROMO_ERROR:', ''), code: 'PROMO_ERROR' });
     }
     if (error.message === 'SOME_SESSIONS_NOT_FOUND') {
       return res.status(404).json({ error: '找不到選擇的時段，請重新整理後再試', code: 'SESSION_NOT_FOUND' });

@@ -32,13 +32,15 @@ export default function SelfServiceInfoCard({
           <span className="min-w-0 break-words">當天部分時段沒有店員，無法現場教學</span>
         </li>
         <li className="grid grid-cols-[3.6em_minmax(0,1fr)] gap-2">
-          <b className="text-sg-honey-ink font-bold">熨燙</b>
-          <span className="min-w-0 break-words">{resolvedIronText}</span>
+          <b className="text-sg-honey-ink font-bold">燙豆區</b>
+          <span className="min-w-0 break-words">
+            {resolvedIronText}。作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌
+          </span>
         </li>
         <li className="grid grid-cols-[3.6em_minmax(0,1fr)] gap-2">
           <b className="text-sg-honey-ink font-bold">進場</b>
           <span className="min-w-0 break-words">
-            當天在「我的預約」打開進場 QR，或輸入手機號碼，在門口報到機報到；最早可提前 {earlyMinutes ?? 30} 分鐘進場
+            當天在「我的預約」打開進場 QR，或輸入預約人手機號碼，在門口報到機報到；最早可提前 {earlyMinutes ?? 30} 分鐘進場
           </span>
         </li>
         {showPaymentLine && (

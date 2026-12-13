@@ -17,6 +17,7 @@ import { useToast } from '../../../components/customer/Toast';
 import { useIsDesktop } from '../../../hooks/useMediaQuery';
 import api from '../../../api/axios';
 import { earliestEntry, ironText as buildIronText } from '../../../../../shared/selfService.js';
+import { taipeiAddDays } from '../../../utils/customer/taipeiTime';
 import {
   formatDateShort,
   weekdayChar,
@@ -69,6 +70,7 @@ export default function StepConfirm({
   const isSelfService = Boolean(daily?.is_self_service);
   const [submitting, setSubmitting] = useState(false);
   const [bookingLimitError, setBookingLimitError] = useState('');
+  const [sessionClosedError, setSessionClosedError] = useState('');
   const [showSplitSheet, setShowSplitSheet] = useState(false);
   const [splitContext, setSplitContext] = useState({ split_kind: 'split', pax, is_self_service: isSelfService });
   const [prepayOptions, setPrepayOptions] = useState(null);
@@ -79,6 +81,7 @@ export default function StepConfirm({
   const [quoteNonce, setQuoteNonce] = useState(0);
   const [ackFlash, setAckFlash] = useState(false);
   const quoteSeqRef = React.useRef(0);
+  const deadlineTriggeredDateRef = React.useRef(null);
   const ackRef = React.useRef(null);
   const transferSectionRef = React.useRef(null);
   const deadlineNoticeRef = React.useRef(null);
@@ -228,7 +231,11 @@ export default function StepConfirm({
     return () => {
       cancelled = true;
     };
-  }, [isSelfService, date, pax]);
+  }, [isSelfService, date, pax, quoteNonce]);
+
+  useEffect(() => {
+    setSessionClosedError('');
+  }, [date, bookingSessions]);
 
   // Fetch server prepay quote on self-service days
   useEffect(() => {
@@ -268,7 +275,20 @@ export default function StepConfirm({
       })
       .catch((err) => {
         if (cancelled || seq !== quoteSeqRef.current) return;
-        const msg = err.response?.data?.error || err.response?.data?.message || '試算金額失敗';
+        const errData = err.response?.data;
+        const msg = errData?.error || errData?.message || '試算金額失敗';
+        if (errData?.code === 'SESSION_CLOSED' || msg.includes('已關閉')) {
+          setSessionClosedError(msg);
+          setQuoteError('');
+          return;
+        }
+        if ((errData?.code === 'PROMO_ERROR' || msg.includes('優惠碼') || msg.includes('折扣碼')) && promo) {
+          onChangePromo(null);
+          setPromoError(msg);
+          setQuoteError('');
+          toast.show(`${msg}，已自動移除折扣碼並重算金額`, { type: 'info' });
+          return;
+        }
         setQuoteError(msg);
       })
       .finally(() => {
@@ -357,6 +377,7 @@ export default function StepConfirm({
   const executeBooking = async (forceSplit = false) => {
     setSubmitting(true);
     setBookingLimitError('');
+    setSessionClosedError('');
     try {
       const sessionIds = bookingSessions.map((s) => s.id || s.session_id).filter(Boolean);
       const payloadEquipments = units.map((u) => {
@@ -401,6 +422,22 @@ export default function StepConfirm({
       if (status === 400 && (data?.code === 'SESSION_STARTED' || data?.code === 'SESSIONS_NOT_CONTIGUOUS')) {
         toast.show(errorMsg || '選的時段無法預約，請重新選擇', { type: 'error' });
         onGoBackToSelectTime();
+      } else if (data?.code === 'SESSION_CLOSED' || errorMsg.includes('已關閉')) {
+        const msg = errorMsg || '您選的時段已關閉，請返回重新選擇時段';
+        setSessionClosedError(msg);
+        toast.show(msg, { type: 'error' });
+      } else if (
+        data?.code === 'PROMO_ERROR' ||
+        (status === 400 && promo && (errorMsg.includes('優惠碼') || errorMsg.includes('折扣碼')))
+      ) {
+        onChangePromo(null);
+        const msg = errorMsg || '折扣碼已失效，已自動移除並重新計算金額';
+        setPromoError(msg);
+        setQuoteNonce((n) => n + 1);
+        toast.show(`${msg}，已自動移除並重算`, { type: 'info' });
+      } else if (data?.code === 'TRANSFER_CLOSED' || data?.code === 'DEADLINE_PASSED' || errorMsg.includes('付款期限')) {
+        setQuoteNonce((n) => n + 1);
+        toast.show(errorMsg || '已超過線上匯款期限，請確認最新付款選項', { type: 'info' });
       } else if ((status === 409 && data?.code === 'TOO_MANY_ACTIVE_BOOKINGS') || (status === 400 && data?.code === 'PAX_LIMIT')) {
         setBookingLimitError(errorMsg || '已超過線上預約上限，請用 LINE 聯繫我們');
       } else if (status === 429 || data?.code === 'RATE_LIMITED') {
@@ -459,6 +496,44 @@ export default function StepConfirm({
     daily?.self_service?.iron_text ||
     buildIronText({ iron_mode: daily?.iron_mode, iron_date: daily?.iron_date, date });
   const selfEarliestTime = earliestEntry(startTime, daily?.self_service?.early_minutes ?? 30);
+
+  // Auto re-fetch quote/options when crossing the pre-day remittance deadline (e.g. 12:00)
+  useEffect(() => {
+    if (!isSelfService || !date || !selfTransferOpen) return;
+    const hour = Number(daily?.self_service?.prepay_deadline_hour ?? 12);
+    const prevDay = taipeiAddDays(date, -1);
+    const fallbackDeadlineMs = Date.parse(`${prevDay}T${String(hour).padStart(2, '0')}:00:00+08:00`);
+    const quoteDeadlineMs = prepayQuote?.deadline_at ? Date.parse(prepayQuote.deadline_at) : NaN;
+    const deadlineMs = !Number.isNaN(quoteDeadlineMs) ? quoteDeadlineMs : fallbackDeadlineMs;
+    if (Number.isNaN(deadlineMs)) return;
+
+    const triggerRefresh = () => {
+      deadlineTriggeredDateRef.current = date;
+      setQuoteNonce((n) => n + 1);
+    };
+
+    const diff = deadlineMs - Date.now();
+    let timerId = null;
+    if (diff <= 0) {
+      if (deadlineTriggeredDateRef.current !== date) {
+        timerId = setTimeout(triggerRefresh, 0);
+      }
+    } else if (diff <= 24 * 60 * 60 * 1000) {
+      timerId = setTimeout(triggerRefresh, diff + 1000);
+    }
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible' && Date.now() >= deadlineMs) {
+        triggerRefresh();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      if (timerId) clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isSelfService, date, selfTransferOpen, daily?.self_service?.prepay_deadline_hour, prepayQuote?.deadline_at]);
 
   const summaryNode = isSelfService ? (
     <div className="flex items-center gap-1">
@@ -550,7 +625,7 @@ export default function StepConfirm({
             {isSelfService && (
               <>
                 <KV label="最早進場" value={<b className="font-num">{selfEarliestTime}</b>} />
-                <KV label="熨燙" value={<span className="font-medium text-right">{selfIronText}</span>} />
+                <KV label="燙豆區" value={<span className="font-medium text-right">{selfIronText}</span>} />
               </>
             )}
 
@@ -945,6 +1020,26 @@ export default function StepConfirm({
               </div>
             </div>
 
+            {sessionClosedError && (
+              <div
+                data-testid="session-closed-error-box"
+                className="rounded-[14px] border border-sg-danger/40 bg-sg-danger-soft/70 px-3.5 py-3 grid gap-2"
+              >
+                <div className="text-[13.5px] font-bold text-sg-danger leading-snug">
+                  {sessionClosedError}
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid="session-closed-back-btn"
+                  onClick={onGoBackToSelectTime}
+                  className="w-full"
+                >
+                  返回重選時段
+                </Button>
+              </div>
+            )}
+
             {bookingLimitError && (
               <div
                 data-testid="booking-limit-error-box"
@@ -989,6 +1084,26 @@ export default function StepConfirm({
               ? `前一日 ${deadlineHourStr} 前未完成匯款，預約將自動取消。`
               : '座位保留 15 分鐘，遲到請先傳 LINE 告訴我們；費用在現場報到後付款。'}
           </div>
+
+          {sessionClosedError && (
+            <div
+              data-testid="session-closed-error-box"
+              className="rounded-[14px] border border-sg-danger/40 bg-sg-danger-soft/70 px-3.5 py-3 grid gap-2"
+            >
+              <div className="text-[13.5px] font-bold text-sg-danger leading-snug">
+                {sessionClosedError}
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid="session-closed-back-btn"
+                onClick={onGoBackToSelectTime}
+                className="w-full"
+              >
+                返回重選時段
+              </Button>
+            </div>
+          )}
 
           {bookingLimitError && (
             <div
