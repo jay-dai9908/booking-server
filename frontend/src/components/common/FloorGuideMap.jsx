@@ -169,7 +169,7 @@ export default function FloorGuideMap({
       <svg
         viewBox={`${-PAD} ${-PAD} ${vbW} ${vbH}`}
         role="img"
-        aria-label="店內地圖，標出你的座位"
+        aria-label={mineSeats.length > 0 ? '店內地圖，標出你的座位' : '店內空間導覽平面圖'}
         className="block w-full h-auto select-none"
         style={{ maxHeight: '60vh' }}
       >

@@ -153,9 +153,9 @@ export default function HistoryPage() {
   const [passes, setPasses] = useState([]);
   const [loadingPasses, setLoadingPasses] = useState(false);
 
-  const fetchReservations = async () => {
+  const fetchReservations = async ({ silent = false } = {}) => {
     try {
-      setLoadingReservations(true);
+      if (!silent) setLoadingReservations(true);
       const res = await api.get('/reservations/my');
       const list = Object.values(res.data || {});
       const refItem = list.find((x) => x && x.server_now);
@@ -169,31 +169,31 @@ export default function HistoryPage() {
     } catch (err) {
       console.error('Failed to fetch reservations', err);
     } finally {
-      setLoadingReservations(false);
+      if (!silent) setLoadingReservations(false);
     }
   };
 
-  const fetchOrders = async () => {
+  const fetchOrders = async ({ silent = false } = {}) => {
     try {
-      setLoadingOrders(true);
+      if (!silent) setLoadingOrders(true);
       const res = await api.get('/shop/my-orders');
       setOrders(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       console.error('Failed to fetch orders', err);
     } finally {
-      setLoadingOrders(false);
+      if (!silent) setLoadingOrders(false);
     }
   };
 
-  const fetchPasses = async () => {
+  const fetchPasses = async ({ silent = false } = {}) => {
     try {
-      setLoadingPasses(true);
+      if (!silent) setLoadingPasses(true);
       const res = await api.get('/passes/my');
       setPasses(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       console.error('Failed to fetch passes', err);
     } finally {
-      setLoadingPasses(false);
+      if (!silent) setLoadingPasses(false);
     }
   };
 
@@ -207,6 +207,22 @@ export default function HistoryPage() {
     } else if (activeTab === 'passes' && passes.length === 0) {
       fetchPasses();
     }
+  }, [activeTab]);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+      fetchReservations({ silent: true });
+      if (activeTab === 'orders') {
+        fetchOrders({ silent: true });
+      } else if (activeTab === 'passes') {
+        fetchPasses({ silent: true });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [activeTab]);
 
   // Tab switch
@@ -309,18 +325,26 @@ export default function HistoryPage() {
     const cleanDate = formatYMD(r.session_date || r.session?.session_date);
     const dateText = cleanDate ? formatDateShort(cleanDate) : cleanDate;
     const addressText = globalSettings?.store_address || '請依預約頁面門市資訊前往';
+    const mapUrl = safeHttpUrl(globalSettings?.store_map_url);
+    const phoneText = globalSettings?.store_phone ? String(globalSettings.store_phone).trim() : '';
     const arrivalNote = r.is_self_service
-      ? `半自助日：最早可於 ${r.self_info?.open_at || r.start_time} 持預約 QR 至門口報到機掃碼入場（請確認已完成預付對帳）`
+      ? `半自助日：最早可於 ${r.self_info?.open_at || r.start_time} 入場。同行友人分開抵達時，請在門口報到機點「輸入手機」，輸入預約人手機號碼即可開門（動態進場 QR 僅限預約人手機使用，截圖會失效；請確認已完成預付對帳）`
       : '一般營業日：到店後向櫃檯報到即可（座位保留 15 分鐘）';
 
-    const guideText = [
+    const guideLines = [
       '【拾光製所｜同行友人進場指南】',
       `日期：${dateText}`,
       `時段：${r.start_time} 到 ${r.end_time}${r.is_unlimited ? '（不限時）' : ''} · ${r.pax} 位`,
       `預約編號：${formatBookingRef(r.booking_ref)}`,
       `門市地址：${addressText}`,
+      ...(mapUrl ? [`門市地圖：${mapUrl}`] : []),
+      ...(phoneText ? [`門市電話：${phoneText}`] : []),
       `報到說明：${arrivalNote}`,
-    ].join('\n');
+      ...(r.is_self_service
+        ? ['店內提醒：豆子請至拼豆牆拿取並倒回原格；作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌。']
+        : []),
+    ];
+    const guideText = guideLines.join('\n');
 
     try {
       await navigator.clipboard.writeText(guideText);
@@ -632,6 +656,7 @@ export default function HistoryPage() {
                     reservation={r}
                     customerPhone={user?.phone || r.customer_phone}
                     onCheckInSuccess={fetchReservations}
+                    onRefreshParent={() => fetchReservations({ silent: true })}
                   />
                 ) : (
                   <Card data-testid="history-prepay-verified" className="bg-sg-sage-soft border border-sg-sage/50" gap={6}>
@@ -1165,6 +1190,7 @@ export default function HistoryPage() {
                                   reservation={r}
                                   customerPhone={user?.phone || r.customer_phone}
                                   onCheckInSuccess={fetchReservations}
+                                  onRefreshParent={() => fetchReservations({ silent: true })}
                                 />
                               )}
                             </div>
@@ -1431,6 +1457,7 @@ export default function HistoryPage() {
                               reservation={r}
                               customerPhone={user?.phone || r.customer_phone}
                               onCheckInSuccess={fetchReservations}
+                              onRefreshParent={() => fetchReservations({ silent: true })}
                             />
                           )}
                         </div>
@@ -1841,7 +1868,7 @@ export default function HistoryPage() {
                     )}
 
                     {/* 5. Estimated Arrival */}
-                    {o.estimated_arrival && (
+                    {!isCancelledOrder && o.estimated_arrival && (
                       <div className="flex items-center gap-[6px] sg-small">
                         <Clock className="w-[15px] h-[15px] text-sg-muted shrink-0" />
                         <span>{o.estimated_arrival}</span>

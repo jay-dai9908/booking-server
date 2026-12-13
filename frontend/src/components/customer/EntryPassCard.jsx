@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import QRCode from 'qrcode';
-import { CheckCircle2, QrCode as QrIcon } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, QrCode as QrIcon } from 'lucide-react';
 import Button from './Button';
 import { showCustomerToast } from './Toast';
 import { formatPhone } from '../../utils/customer/format';
@@ -39,9 +39,9 @@ function SelfServiceReminderList({ ironText, earlyMinutes = 30 }) {
       <div className="font-bold text-sg-ink text-[13px] mb-0.5">半自助時段提醒</div>
       <div>• <b>對象：</b>僅限已經會玩拼豆的朋友</div>
       <div>• <b>教學：</b>當天部分時段沒有店員，無法現場教學</div>
-      <div>• <b>燙豆區／取豆：</b>{ironText || '店員會在今天下午到店協助熨燙'}。完成後請放在燙豆區托盤上</div>
-      <div>• <b>進場：</b>當天在「我的預約」打開進場 QR，或輸入手機號碼，在門口報到機報到；最早可提前 {earlyMinutes ?? 30} 分鐘進場</div>
-      <div>• <b>同行進門：</b>同行的人分開到時，請用預約人的手機號碼在報到機報到。</div>
+      <div>• <b>燙豆區：</b>{ironText || '店員會在今天下午到店協助熨燙'}。作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌</div>
+      <div>• <b>進場：</b>當天在「我的預約」打開進場 QR，或輸入預約人手機號碼，在門口報到機報到；最早可提前 {earlyMinutes ?? 30} 分鐘進場</div>
+      <div>• <b>同行進門：</b>同行友人分開抵達時，請在門口報到機點「輸入手機」，輸入預約人手機號碼即可開門。</div>
     </div>
   );
 }
@@ -58,17 +58,20 @@ export default function EntryPassCard({
   bookingRef,
   reservation,
   customerPhone,
-  onCheckInSuccess
+  onCheckInSuccess,
+  onRefreshParent
 }) {
   const [entryData, setEntryData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showQr, setShowQr] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(true);
   const [countdownSec, setCountdownSec] = useState(300);
   const [floorMapData, setFloorMapData] = useState(null);
 
   const canvasRef = useRef(null);
   const isMountedRef = useRef(true);
   const prevStateRef = useRef(null);
+  const prevSnapshotRef = useRef(null);
   const refreshingRef = useRef(false);
 
   // 地圖資料依版本快取在記憶體，避免 60 秒輪詢時重複下載
@@ -108,12 +111,24 @@ export default function EntryPassCard({
       const data = res.data;
       if (!isMountedRef.current) return;
 
+      const snapshot = JSON.stringify({
+        state: data.state,
+        seats: data.seats || [],
+        zone: data.zone || '',
+        until: data.until || '',
+        iron_text: data.iron_text || '',
+        boards: data.boards || []
+      });
+
       // 偵測狀態由非 in 轉為 in 時切換畫面並顯示提示
       if (prevStateRef.current && prevStateRef.current !== 'in' && data.state === 'in') {
         showCustomerToast('報到成功，歡迎光臨', { type: 'success' });
         onCheckInSuccess?.();
+      } else if (prevSnapshotRef.current && prevSnapshotRef.current !== snapshot) {
+        onRefreshParent?.();
       }
       prevStateRef.current = data.state;
+      prevSnapshotRef.current = snapshot;
       setEntryData(data);
 
       if (data.code_expires_at) {
@@ -325,6 +340,10 @@ export default function EntryPassCard({
     const hasSeats = Array.isArray(entryData.seats) && entryData.seats.length > 0;
     const seatText = hasSeats ? entryData.seats.join('、') : '請自由選擇空位';
     const zoneText = entryData.zone ? `你的座位 · ${entryData.zone}` : '你的座位';
+    const boardList = Array.isArray(entryData.boards) && entryData.boards.length > 0
+      ? entryData.boards.map((b) => `${b.name} ×${b.quantity}`).join('、')
+      : '';
+    const resolvedIronText = entryData.iron_text || '店員會在今天下午到店協助熨燙';
 
     return (
       <div
@@ -348,30 +367,34 @@ export default function EntryPassCard({
           </div>
         </div>
 
-        {hasSeats && floorMapData && (
+        {floorMapData && (
           <div
             data-testid="entry-pass-floor-map"
             className="rounded-[12px] bg-white/75 border border-sg-sage/40 p-3.5 grid gap-2"
           >
-            <div className="flex items-center justify-between text-[13px] font-bold text-sg-ink">
-              <span>你的座位在這裡</span>
-              <span className="text-[12px] text-sg-muted font-normal">綠色閃動的是你的座位</span>
+            <div className="flex items-center justify-between gap-2 text-[13px] font-bold text-sg-ink">
+              <span>{hasSeats ? '你的座位在這裡' : '店內空間導覽（請自由選擇空位）'}</span>
+              <span className="text-[12px] text-sg-muted font-normal">
+                {hasSeats ? '綠色閃動的是你的座位' : '可對照下方圖示找尋拼豆牆與燙豆區'}
+              </span>
             </div>
             <div className="rounded-[10px] bg-sg-bg p-2 overflow-hidden flex items-center justify-center">
-              <FloorGuideMap floor={floorMapData} seatCodes={entryData.seats} />
+              <FloorGuideMap floor={floorMapData} seatCodes={hasSeats ? entryData.seats : []} />
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-sg-muted pt-1 border-t border-sg-sage/20">
-              <span className="inline-flex items-center gap-1.5">
-                <i className="w-2.5 h-2.5 rounded-full bg-[#5F7A55] inline-block" />
-                你的座位
-              </span>
+              {hasSeats && (
+                <span className="inline-flex items-center gap-1.5">
+                  <i className="w-2.5 h-2.5 rounded-full bg-[#5F7A55] inline-block" />
+                  你的座位
+                </span>
+              )}
               <span className="inline-flex items-center gap-1.5">
                 <i className="w-2.5 h-2.5 rounded-full bg-[#8B5B43] inline-block" />
                 入口
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <i className="w-2.5 h-2.5 rounded-full bg-[#D3CAC0] inline-block" />
-                其他座位
+                {hasSeats ? '其他座位' : '座位'}
               </span>
             </div>
           </div>
@@ -391,14 +414,80 @@ export default function EntryPassCard({
             <b>同行進門：</b>同行的人分開到時，請用預約人的手機號碼在報到機報到。
           </div>
           <div className="text-[12.5px] text-sg-muted leading-relaxed">
-            <b>熨燙：</b>{entryData.iron_text || '店員會在今天下午到店協助熨燙'}。完成後請放在燙豆區的托盤上
+            <b>燙豆區／取件：</b>{resolvedIronText}。作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌
           </div>
-          {Array.isArray(entryData.boards) && entryData.boards.length > 0 && (
+          {boardList && (
             <div className="text-[12.5px] text-sg-muted">
               <b>智能板：</b>
-              <span className="font-bold text-sg-ink">
-                {entryData.boards.map((b) => `${b.name} ×${b.quantity}`).join('、')}
-              </span>
+              <span className="font-bold text-sg-ink">{boardList}</span>
+            </div>
+          )}
+        </div>
+
+        {/* 4 步驟淺底輔助卡（預設展開、右上角可收合） */}
+        <div
+          data-testid="entry-pass-in-guide"
+          className="rounded-[12px] bg-white/80 border border-sg-sage/35 p-3.5 grid gap-2 text-[12.5px] text-sg-muted"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[13.5px] font-bold text-sg-ink">進門後跟著這樣做</div>
+            <button
+              type="button"
+              data-testid="entry-pass-in-guide-toggle"
+              onClick={(e) => {
+                e.stopPropagation();
+                setGuideOpen((prev) => !prev);
+              }}
+              className="inline-flex items-center gap-1 text-[12px] font-bold text-sg-brown px-1.5 py-0.5 rounded hover:bg-sg-brown-soft/50"
+            >
+              {guideOpen ? (
+                <>
+                  收合
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </>
+              ) : (
+                <>
+                  展開
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </>
+              )}
+            </button>
+          </div>
+          {guideOpen && (
+            <div className="grid gap-2 leading-relaxed pt-1 border-t border-sg-sage/20">
+              <div>
+                <div className="font-bold text-sg-ink">步驟 1｜找到座位</div>
+                <div>
+                  {hasSeats
+                    ? `請對照上方平面圖入座 ${entryData.seats.join('、')}${entryData.zone ? `（${entryData.zone}）` : ''}。`
+                    : '請先在店內尋找空位入座，對照上方平面圖可確認各區位置。'}
+                </div>
+              </div>
+              <div>
+                <div className="font-bold text-sg-ink">步驟 2｜拿傳統板與拼豆牆色豆</div>
+                <div>
+                  請至自助區拿取傳統拼豆板、鑷子與豆盤；色豆請至「拼豆牆」取用，使用後請務必倒回原本相同色號的格子。
+                </div>
+                {boardList && (
+                  <div className="mt-0.5 text-sg-brown font-medium">
+                    您加租的智能板（{boardList}）已先放置於座位桌上，使用完畢請留置桌面歸位。
+                  </div>
+                )}
+              </div>
+              <div>
+                <div className="font-bold text-sg-ink">步驟 3｜作品完成放燙豆區</div>
+                <div>
+                  作品完成後，請連同底板平放在「燙豆區」托盤上，並在旁邊放上您的座位號碼牌（{resolvedIronText}）。
+                </div>
+              </div>
+              <div>
+                <div className="font-bold text-sg-ink">步驟 4｜中途外出與離場收尾</div>
+                <ul className="list-disc pl-4 grid gap-0.5 mt-0.5">
+                  <li>中途外出：請按門旁開門鈕開門；回店時點擊下方「要再進門？顯示進場條碼」掃碼，或在報到機輸入預約人手機號碼。</li>
+                  <li>同行分開到：後到的朋友在報到機輸入預約人手機號碼即可進場。</li>
+                  <li>離場前：請將色豆倒回原格、椅子靠好，可直接離開免再掃碼。</li>
+                </ul>
+              </div>
             </div>
           )}
         </div>
@@ -436,11 +525,6 @@ export default function EntryPassCard({
         >
           {showQr ? '收起條碼' : '要再進門？顯示進場條碼'}
         </Button>
-
-        {/* 第 27 輪座位地圖預留位置 */}
-        <div className="text-center text-[11px] text-sg-muted/70">
-          {/* 座位地圖（第 27 輪） */}
-        </div>
       </div>
     );
   }
@@ -456,6 +540,23 @@ export default function EntryPassCard({
     );
   }
 
-  // 尚未付款或未付清狀態回退
-  return null;
+  if (entryData.state === 'cancelled') {
+    return (
+      <div
+        data-testid={`entry-pass-cancelled-${bookingRef}`}
+        className="rounded-[16px] border border-sg-line bg-sg-bg p-4 text-center text-sg-muted text-[13.5px]"
+      >
+        這筆預約已取消，進場憑證已失效
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-testid={`entry-pass-unpaid-${bookingRef}`}
+      className="rounded-[16px] border border-sg-honey bg-sg-honey-soft p-4 text-center text-sg-ink text-[13.5px]"
+    >
+      款項尚未完成對帳確認，對帳完成後才能使用進場 QR 與報到機開門
+    </div>
+  );
 }
