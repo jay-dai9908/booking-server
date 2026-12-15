@@ -13,6 +13,7 @@ import {
   MessageCircle,
   ChevronDown,
   ChevronUp,
+  Share2,
 } from 'lucide-react';
 import CustomerLayout from '../../components/customer/CustomerLayout';
 import AppBar from '../../components/customer/AppBar';
@@ -25,6 +26,7 @@ import StepIndicator from '../../components/customer/StepIndicator';
 import EmptyState from '../../components/customer/EmptyState';
 import { BeadLoader } from '../../components/customer/Bead';
 import BarcodeSheet from '../../components/customer/sheets/BarcodeSheet';
+import CopyFallbackSheet from '../../components/customer/sheets/CopyFallbackSheet';
 import EquipmentAddonSheet from '../../components/customer/sheets/EquipmentAddonSheet';
 import ConfirmSheet from '../../components/customer/sheets/ConfirmSheet';
 import PrepayTransferCard from '../../components/customer/PrepayTransferCard';
@@ -38,6 +40,11 @@ import { useCustomerProfile, invalidateAuthMeCache } from '../../hooks/customer/
 import { useIsDesktop } from '../../hooks/useMediaQuery';
 import api from '../../api/axios';
 import { safeHttpUrl } from '@shared/safeUrl.js';
+import {
+  copyTextReliable,
+  buildLineShareUrl,
+  buildCompanionGuideText,
+} from '../../utils/customer/clipboard';
 import {
   formatDateShort,
   formatDateTime,
@@ -141,6 +148,7 @@ export default function HistoryPage() {
   // Sheet states
   const [activeBarcodeData, setActiveBarcodeData] = useState(null);
   const [activeAddonRes, setActiveAddonRes] = useState(null);
+  const [copyFallbackState, setCopyFallbackState] = useState(null);
 
   // Orders state
   const [orders, setOrders] = useState([]);
@@ -322,38 +330,16 @@ export default function HistoryPage() {
 
   const handleCopyCompanionGuide = async (r) => {
     if (!r) return;
-    const cleanDate = formatYMD(r.session_date || r.session?.session_date);
-    const dateText = cleanDate ? formatDateShort(cleanDate) : cleanDate;
-    const addressText = globalSettings?.store_address || '請依預約頁面門市資訊前往';
-    const mapUrl = safeHttpUrl(globalSettings?.store_map_url);
-    const phoneText = globalSettings?.store_phone ? String(globalSettings.store_phone).trim() : '';
-    const arrivalNote = r.is_self_service
-      ? `半自助日：最早可於 ${r.self_info?.open_at || r.start_time} 入場。同行友人分開抵達時，請在門口報到機點「輸入手機」，輸入預約人手機號碼即可開門（動態進場 QR 僅限預約人手機使用，截圖會失效；請確認已完成預付對帳）`
-      : '一般營業日：到店後向櫃檯報到即可（座位保留 15 分鐘）';
-
-    const guideLines = [
-      '【拾光製所｜同行友人進場指南】',
-      `日期：${dateText}`,
-      `時段：${r.start_time} 到 ${r.end_time}${r.is_unlimited ? '（不限時）' : ''} · ${r.pax} 位`,
-      `預約編號：${formatBookingRef(r.booking_ref)}`,
-      `門市地址：${addressText}`,
-      ...(mapUrl ? [`門市地圖：${mapUrl}`] : []),
-      ...(phoneText ? [`門市電話：${phoneText}`] : []),
-      `報到說明：${arrivalNote}`,
-      ...(r.is_self_service
-        ? [
-            '店內提醒：豆子請至拼豆牆拿取並倒回原格；作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌。',
-            `免登入進店指南：${window.location.origin}/guide/self-service`
-          ]
-        : []),
-    ];
-    const guideText = guideLines.join('\n');
-
-    try {
-      await navigator.clipboard.writeText(guideText);
+    const guideText = buildCompanionGuideText(r, globalSettings);
+    const res = await copyTextReliable(guideText);
+    if (res.ok) {
       toast.show('已複製給同行友人的進場指南', { type: 'success' });
-    } catch (e) {
-      toast.show('無法自動複製，請手動截圖分享進場資訊', { type: 'info' });
+    } else {
+      setCopyFallbackState({
+        title: '同行友人進場指南',
+        text: guideText,
+        lineShareText: guideText,
+      });
     }
   };
 
@@ -468,12 +454,16 @@ export default function HistoryPage() {
 
   // Copy account number
   const handleCopyAccount = async (account) => {
-    const unspaced = account.replace(/\s+/g, '');
-    try {
-      await navigator.clipboard.writeText(unspaced);
+    const unspaced = String(account || '').replace(/\s+/g, '');
+    const res = await copyTextReliable(unspaced);
+    if (res.ok) {
       toast.show('已複製帳號', { type: 'success' });
-    } catch (e) {
-      toast.show(unspaced, { type: 'info' });
+    } else {
+      setCopyFallbackState({
+        title: '複製匯款帳號',
+        text: unspaced,
+        lineShareText: '',
+      });
     }
   };
 
@@ -764,16 +754,28 @@ export default function HistoryPage() {
 
           {/* 3. Companion Guide & Addon Smart Board Button */}
           {r.status !== 'cancelled' && (
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="copy-companion-guide-btn"
-              icon={<Copy className="w-4 h-4" />}
-              onClick={() => handleCopyCompanionGuide(r)}
-              className="w-full"
-            >
-              複製給同行友人的進場指南
-            </Button>
+            <div className="grid gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid="copy-companion-guide-btn"
+                icon={<Copy className="w-4 h-4" />}
+                onClick={() => handleCopyCompanionGuide(r)}
+                className="w-full"
+              >
+                複製給同行友人的進場指南
+              </Button>
+              <a
+                href={buildLineShareUrl(buildCompanionGuideText(r, globalSettings))}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="companion-line-share-btn"
+                className="w-full min-h-[42px] rounded-[12px] bg-[#085E2B] hover:bg-[#054921] text-white text-[13.5px] font-bold px-3 py-2 inline-flex items-center justify-center gap-1.5 no-underline"
+              >
+                <Share2 className="w-4 h-4 shrink-0" />
+                <span>用 LINE 傳給同行友人</span>
+              </a>
+            </div>
           )}
 
           {canModifyAddon && (
@@ -878,6 +880,15 @@ export default function HistoryPage() {
           onClose={() => setActiveAddonRes(null)}
           reservation={activeAddonRes}
           onSuccess={fetchReservations}
+        />
+
+        {/* Copy Fallback Sheet */}
+        <CopyFallbackSheet
+          isOpen={!!copyFallbackState}
+          onClose={() => setCopyFallbackState(null)}
+          title={copyFallbackState?.title}
+          text={copyFallbackState?.text || ''}
+          lineShareText={copyFallbackState?.lineShareText || ''}
         />
       </CustomerLayout>
     );
@@ -1281,15 +1292,27 @@ export default function HistoryPage() {
 
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-sg-line">
                           {r.status !== 'cancelled' && (
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              data-testid="copy-companion-guide-btn"
-                              icon={<Copy className="w-4 h-4" />}
-                              onClick={() => handleCopyCompanionGuide(r)}
-                            >
-                              複製給同行友人的進場指南
-                            </Button>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                data-testid="copy-companion-guide-btn"
+                                icon={<Copy className="w-4 h-4" />}
+                                onClick={() => handleCopyCompanionGuide(r)}
+                              >
+                                複製給同行友人的進場指南
+                              </Button>
+                              <a
+                                href={buildLineShareUrl(buildCompanionGuideText(r, globalSettings))}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                data-testid="companion-line-share-btn"
+                                className="min-h-[38px] rounded-[12px] bg-[#085E2B] hover:bg-[#054921] text-white text-[13px] font-bold px-3.5 py-1.5 inline-flex items-center justify-center gap-1.5 no-underline"
+                              >
+                                <Share2 className="w-4 h-4 shrink-0" />
+                                <span>用 LINE 傳給同行友人</span>
+                              </a>
+                            </div>
                           )}
                           <Button
                             variant="text"
@@ -2152,6 +2175,15 @@ export default function HistoryPage() {
         onClose={() => setActiveAddonRes(null)}
         reservation={activeAddonRes}
         onSuccess={fetchReservations}
+      />
+
+      {/* Copy Fallback Sheet */}
+      <CopyFallbackSheet
+        isOpen={!!copyFallbackState}
+        onClose={() => setCopyFallbackState(null)}
+        title={copyFallbackState?.title}
+        text={copyFallbackState?.text || ''}
+        lineShareText={copyFallbackState?.lineShareText || ''}
       />
     </CustomerLayout>
   );

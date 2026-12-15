@@ -7,10 +7,12 @@ import {
   LayoutGrid,
   MessageCircle,
   Phone,
+  Share2,
   ZoomIn
 } from 'lucide-react';
 import { showCustomerToast } from './Toast';
 import { formatPhone } from '../../utils/customer/format';
+import { buildLineShareUrl, buildCompanionGuideText } from '../../utils/customer/clipboard';
 import api from '../../api/axios';
 import FloorGuideMap from '../common/FloorGuideMap';
 import { toTaipeiDateString } from '../../../../shared/time.js';
@@ -669,18 +671,31 @@ export default function EntryPassCard({
             </div>
 
             {onCopyCompanionGuide && reservation && (
-              <button
-                type="button"
-                data-testid="entry-pass-copy-companion-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onCopyCompanionGuide(reservation);
-                }}
-                className="w-full min-h-[42px] rounded-[10px] border border-[#C8C4BC] bg-white hover:bg-[#F6EFEA] hover:border-[#7D4226] text-[#5D2E18] text-[13.5px] font-bold px-3 py-2 inline-flex items-center justify-center gap-1.5"
-              >
-                <Copy className="w-4 h-4 shrink-0" />
-                <span>複製給同行友人的進場指南（含免登入指南頁）</span>
-              </button>
+              <div className="grid gap-2">
+                <button
+                  type="button"
+                  data-testid="entry-pass-copy-companion-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCopyCompanionGuide(reservation);
+                  }}
+                  className="w-full min-h-[42px] rounded-[10px] border border-[#C8C4BC] bg-white hover:bg-[#F6EFEA] hover:border-[#7D4226] text-[#5D2E18] text-[13.5px] font-bold px-3 py-2 inline-flex items-center justify-center gap-1.5"
+                >
+                  <Copy className="w-4 h-4 shrink-0" />
+                  <span>複製給同行友人的進場指南（含免登入指南頁）</span>
+                </button>
+                <a
+                  href={buildLineShareUrl(buildCompanionGuideText(reservation, globalSettings))}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="entry-pass-line-share-btn"
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full min-h-[42px] rounded-[10px] bg-[#085E2B] hover:bg-[#054921] text-white text-[13.5px] font-bold px-3 py-2 inline-flex items-center justify-center gap-1.5 no-underline"
+                >
+                  <Share2 className="w-4 h-4 shrink-0" />
+                  <span>用 LINE 傳給同行友人</span>
+                </a>
+              </div>
             )}
           </div>
         </section>

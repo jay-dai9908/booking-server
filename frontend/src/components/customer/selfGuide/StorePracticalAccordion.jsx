@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ChevronRight, Copy } from 'lucide-react';
 import { showCustomerToast } from '../Toast';
+import { copyTextReliable } from '../../../utils/customer/clipboard';
 import { DEFAULT_GUIDE_CONFIG } from '../../../utils/customer/selfGuideDefaults';
+import CopyFallbackSheet from '../sheets/CopyFallbackSheet';
 import External5fGuideSection from './External5fGuideSection';
 
 export default function StorePracticalAccordion({
@@ -11,14 +13,16 @@ export default function StorePracticalAccordion({
 }) {
   const cfg = { ...DEFAULT_GUIDE_CONFIG, ...(guideConfig || {}) };
   const hasWifiPassword = Boolean(typeof cfg.wifi_password === 'string' && cfg.wifi_password.trim());
+  const [copyFallbackText, setCopyFallbackText] = useState('');
 
   const handleCopyWifiPassword = async () => {
     if (!hasWifiPassword) return;
-    try {
-      await navigator.clipboard.writeText(cfg.wifi_password.trim());
+    const pwd = cfg.wifi_password.trim();
+    const res = await copyTextReliable(pwd);
+    if (res.ok) {
       showCustomerToast('已複製 Wi-Fi 密碼', { type: 'success' });
-    } catch {
-      showCustomerToast(cfg.wifi_password.trim(), { type: 'info' });
+    } else {
+      setCopyFallbackText(pwd);
     }
   };
 
@@ -86,6 +90,12 @@ export default function StorePracticalAccordion({
           </details>
         )}
       </div>
+      <CopyFallbackSheet
+        isOpen={Boolean(copyFallbackText)}
+        onClose={() => setCopyFallbackText('')}
+        title="複製 Wi-Fi 密碼"
+        text={copyFallbackText}
+      />
     </section>
   );
 }

@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { Sun, Copy } from 'lucide-react';
+import { Sun, Copy, CheckSquare } from 'lucide-react';
 import BottomSheet from '../BottomSheet';
 import Button from '../Button';
 import { useToast } from '../Toast';
 import { generateCode128Svg } from '../../../utils/barcodeHelper';
 import { formatBookingRef } from '../../../utils/customer/format';
+import { copyTextReliable } from '../../../utils/customer/clipboard';
 
 /**
  * BarcodeSheet (Section 6.14 / Round 50 Item 3)
@@ -24,6 +25,8 @@ export default function BarcodeSheet({
 }) {
   const toast = useToast();
   const [qrDataUrl, setQrDataUrl] = useState('');
+  const [manualCopyMode, setManualCopyMode] = useState(false);
+  const manualTextareaRef = useRef(null);
 
   const bookingRef = data?.ref || data?.bookingRef || bookingRefProp;
   const summaryText = data?.summary || data?.summaryText || summaryTextProp;
@@ -39,6 +42,9 @@ export default function BarcodeSheet({
   const copySuccessToast = isPass ? '已複製卡券編號' : '已複製預約編號';
 
   useEffect(() => {
+    if (!isOpen) {
+      setManualCopyMode(false);
+    }
     if (!isOpen || isPass || !rawCode) {
       setQrDataUrl('');
       return;
@@ -81,11 +87,24 @@ export default function BarcodeSheet({
 
   const handleCopy = async () => {
     if (!formattedCode) return;
-    try {
-      await navigator.clipboard.writeText(formattedCode);
+    const res = await copyTextReliable(formattedCode);
+    if (res.ok) {
+      setManualCopyMode(false);
       toast.show(copySuccessToast, { type: 'success' });
-    } catch (e) {
-      toast.show(formattedCode, { type: 'info' });
+    } else {
+      setManualCopyMode(true);
+    }
+  };
+
+  const handleSelectManualCode = () => {
+    const el = manualTextareaRef.current;
+    if (!el) return;
+    try {
+      el.focus({ preventScroll: true });
+      el.select();
+      el.setSelectionRange(0, String(formattedCode || '').length);
+    } catch {
+      // Ignore selection error
     }
   };
 
@@ -151,6 +170,35 @@ export default function BarcodeSheet({
         >
           {copyBtnText}
         </Button>
+
+        {manualCopyMode && (
+          <div className="w-full grid gap-2 rounded-[12px] border border-sg-line bg-sg-bg p-3 text-left">
+            <div className="text-[12.5px] text-sg-muted">
+              目前瀏覽器阻擋自動複製，請點一下方框全選並長按複製
+            </div>
+            <textarea
+              ref={manualTextareaRef}
+              data-testid="copy-fallback-textarea"
+              readOnly
+              value={formattedCode}
+              rows={2}
+              onClick={handleSelectManualCode}
+              onFocus={handleSelectManualCode}
+              aria-label={copyBtnText}
+              className="w-full rounded-[10px] border border-sg-line bg-white px-3 py-2 text-[16px] font-num font-bold text-sg-ink resize-none focus:border-sg-brown focus:outline-none"
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="copy-fallback-select-btn"
+              icon={<CheckSquare className="w-4 h-4" />}
+              onClick={handleSelectManualCode}
+              className="w-full"
+            >
+              一鍵全選
+            </Button>
+          </div>
+        )}
       </div>
     </BottomSheet>
   );

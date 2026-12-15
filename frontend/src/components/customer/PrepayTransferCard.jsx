@@ -3,8 +3,10 @@ import { Copy } from 'lucide-react';
 import Button from './Button';
 import { useToast } from './Toast';
 import CancelPolicyNote from './CancelPolicyNote';
+import CopyFallbackSheet from './sheets/CopyFallbackSheet';
 import { useGlobalSettings } from '../../hooks/customer/useGlobalSettings';
 import { formatDateTime, formatMoneyBig, weekdayChar } from '../../utils/customer/format';
+import { copyTextReliable } from '../../utils/customer/clipboard';
 import api from '../../api/axios';
 import { safeHttpUrl } from '@shared/safeUrl.js';
 
@@ -26,6 +28,7 @@ export default function PrepayTransferCard({ reservation, onReported, mode = 'cr
   const bookingRef = reservation?.booking_ref;
   const [last5, setLast5] = useState(prepay?.remittance_last5 || '');
   const [submitting, setSubmitting] = useState(false);
+  const [copyFallbackText, setCopyFallbackText] = useState('');
 
   if (!prepay) return null;
 
@@ -48,11 +51,11 @@ export default function PrepayTransferCard({ reservation, onReported, mode = 'cr
 
   const handleCopyAccount = async () => {
     const clean = String(accountNumber).replace(/\s+/g, '');
-    try {
-      await navigator.clipboard.writeText(clean);
+    const res = await copyTextReliable(clean);
+    if (res.ok) {
       toast.show('已複製帳號', { type: 'success' });
-    } catch (e) {
-      toast.show(clean, { type: 'info' });
+    } else {
+      setCopyFallbackText(clean);
     }
   };
 
@@ -182,6 +185,12 @@ export default function PrepayTransferCard({ reservation, onReported, mode = 'cr
         )}
       </div>
       <CancelPolicyNote globalSettings={globalSettings} showHeading={false} />
+      <CopyFallbackSheet
+        isOpen={Boolean(copyFallbackText)}
+        onClose={() => setCopyFallbackText('')}
+        title="複製匯款帳號"
+        text={copyFallbackText}
+      />
     </div>
   );
 }

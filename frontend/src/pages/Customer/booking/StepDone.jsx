@@ -4,6 +4,7 @@ import { Check, Clock, Copy, QrCode } from 'lucide-react';
 import { Card, Divider } from '../../../components/customer/Card';
 import Button from '../../../components/customer/Button';
 import BarcodeSheet from '../../../components/customer/sheets/BarcodeSheet';
+import CopyFallbackSheet from '../../../components/customer/sheets/CopyFallbackSheet';
 import PrepayTransferCard from '../../../components/customer/PrepayTransferCard';
 import SelfServiceInfoCard from '../../../components/customer/SelfServiceInfoCard';
 import StoreInfoCard from '../../../components/customer/StoreInfoCard';
@@ -12,6 +13,7 @@ import { BeadLoader } from '../../../components/customer/Bead';
 import { useToast } from '../../../components/customer/Toast';
 import { useGlobalSettings } from '../../../hooks/customer/useGlobalSettings';
 import { formatBookingRef, formatDateShort, weekdayChar, formatYMD } from '../../../utils/customer/format';
+import { copyTextReliable } from '../../../utils/customer/clipboard';
 import { taipeiToday } from '../../../utils/customer/taipeiTime';
 import { shortBoardName, buildDiscountConfig } from '../../../utils/customer/pricing';
 import { boardDiscountNote } from '../../../utils/customer/discountText';
@@ -26,6 +28,7 @@ export default function StepDone({ result }) {
   const { settings: globalSettings } = useGlobalSettings();
   const discountConfig = useMemo(() => buildDiscountConfig(globalSettings || {}), [globalSettings]);
   const [showBarcode, setShowBarcode] = useState(false);
+  const [copyFallbackText, setCopyFallbackText] = useState('');
 
   const refParam = searchParams.get('ref') || result?.reservation?.booking_ref || result?.booking_ref || '';
   const initialRes = useMemo(() => {
@@ -178,11 +181,11 @@ export default function StepDone({ result }) {
 
   const handleCopyRef = async () => {
     const formatted = formatBookingRef(bookingRef);
-    try {
-      await navigator.clipboard.writeText(formatted);
+    const res = await copyTextReliable(formatted);
+    if (res.ok) {
       toast.show('已複製預約編號', { type: 'success' });
-    } catch (e) {
-      toast.show(formatted, { type: 'info' });
+    } else {
+      setCopyFallbackText(formatted);
     }
   };
 
@@ -412,6 +415,13 @@ export default function StepDone({ result }) {
           summaryText={barcodeSummaryText}
         />
       )}
+
+      <CopyFallbackSheet
+        isOpen={Boolean(copyFallbackText)}
+        onClose={() => setCopyFallbackText('')}
+        title="複製預約編號"
+        text={copyFallbackText}
+      />
     </div>
   );
 }

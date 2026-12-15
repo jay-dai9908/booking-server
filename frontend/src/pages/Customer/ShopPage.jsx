@@ -23,6 +23,7 @@ import EmptyState from '../../components/customer/EmptyState';
 import { BeadLoader, BeadRow } from '../../components/customer/Bead';
 import { SoftBox, ErrorBanner } from '../../components/customer/Banners';
 import BeadPickerSheet from '../../components/customer/sheets/BeadPickerSheet';
+import CopyFallbackSheet from '../../components/customer/sheets/CopyFallbackSheet';
 import GuestLineLoginButton from '../../components/customer/GuestLineLoginButton';
 import { useToast } from '../../components/customer/Toast';
 import { useGlobalSettings } from '../../hooks/customer/useGlobalSettings';
@@ -30,6 +31,7 @@ import { useCustomerProfile } from '../../hooks/customer/useCustomerProfile';
 import { useIsDesktop } from '../../hooks/useMediaQuery';
 import api from '../../api/axios';
 import { initiateLineOAuth, getGuestLineAction } from '../../utils/lineAuth';
+import { copyTextReliable } from '../../utils/customer/clipboard';
 import { safeHttpUrl } from '@shared/safeUrl.js';
 import {
   formatMoney,
@@ -110,6 +112,7 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
 
   // Sheet state
   const [activeBeadsProductId, setActiveBeadsProductId] = useState(null);
+  const [copyFallbackText, setCopyFallbackText] = useState('');
 
   // Checkout form state
   const [deliveryMethod, setDeliveryMethod] = useState('store_pickup'); // 'store_pickup' | 'delivery'
@@ -541,12 +544,12 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
 
   // Copy bank account on Done page
   const handleCopyAccount = async (account) => {
-    const unspaced = account.replace(/\s+/g, '');
-    try {
-      await navigator.clipboard.writeText(unspaced);
+    const unspaced = String(account || '').replace(/\s+/g, '');
+    const res = await copyTextReliable(unspaced);
+    if (res.ok) {
       toast.show('已複製帳號', { type: 'success' });
-    } catch (e) {
-      toast.show(unspaced, { type: 'info' });
+    } else {
+      setCopyFallbackText(unspaced);
     }
   };
 
@@ -741,6 +744,12 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
             </Button>
           </div>
         </div>
+        <CopyFallbackSheet
+          isOpen={Boolean(copyFallbackText)}
+          onClose={() => setCopyFallbackText('')}
+          title="複製匯款帳號"
+          text={copyFallbackText}
+        />
       </CustomerLayout>
     );
   }
