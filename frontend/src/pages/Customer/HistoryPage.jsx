@@ -341,7 +341,10 @@ export default function HistoryPage() {
       ...(phoneText ? [`門市電話：${phoneText}`] : []),
       `報到說明：${arrivalNote}`,
       ...(r.is_self_service
-        ? ['店內提醒：豆子請至拼豆牆拿取並倒回原格；作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌。']
+        ? [
+            '店內提醒：豆子請至拼豆牆拿取並倒回原格；作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌。',
+            `免登入進店指南：${window.location.origin}/guide/self-service`
+          ]
         : []),
     ];
     const guideText = guideLines.join('\n');
@@ -655,8 +658,10 @@ export default function HistoryPage() {
                     bookingRef={r.booking_ref}
                     reservation={r}
                     customerPhone={user?.phone || r.customer_phone}
+                    globalSettings={globalSettings}
                     onCheckInSuccess={fetchReservations}
                     onRefreshParent={() => fetchReservations({ silent: true })}
+                    onCopyCompanionGuide={handleCopyCompanionGuide}
                   />
                 ) : (
                   <Card data-testid="history-prepay-verified" className="bg-sg-sage-soft border border-sg-sage/50" gap={6}>
@@ -1189,8 +1194,10 @@ export default function HistoryPage() {
                                   bookingRef={r.booking_ref}
                                   reservation={r}
                                   customerPhone={user?.phone || r.customer_phone}
+                                  globalSettings={globalSettings}
                                   onCheckInSuccess={fetchReservations}
                                   onRefreshParent={() => fetchReservations({ silent: true })}
+                                  onCopyCompanionGuide={handleCopyCompanionGuide}
                                 />
                               )}
                             </div>
@@ -1456,8 +1463,10 @@ export default function HistoryPage() {
                               bookingRef={r.booking_ref}
                               reservation={r}
                               customerPhone={user?.phone || r.customer_phone}
+                              globalSettings={globalSettings}
                               onCheckInSuccess={fetchReservations}
                               onRefreshParent={() => fetchReservations({ silent: true })}
+                              onCopyCompanionGuide={handleCopyCompanionGuide}
                             />
                           )}
                         </div>

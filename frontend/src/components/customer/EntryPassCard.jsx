@@ -1,11 +1,31 @@
 import React, { useState, useEffect, useRef } from 'react';
 import QRCode from 'qrcode';
-import { CheckCircle2, ChevronDown, ChevronUp, QrCode as QrIcon } from 'lucide-react';
-import Button from './Button';
+import {
+  CheckCircle2,
+  Clock,
+  Copy,
+  LayoutGrid,
+  MessageCircle,
+  Phone,
+  ZoomIn
+} from 'lucide-react';
 import { showCustomerToast } from './Toast';
 import { formatPhone } from '../../utils/customer/format';
 import api from '../../api/axios';
 import FloorGuideMap from '../common/FloorGuideMap';
+import { toTaipeiDateString } from '../../../../shared/time.js';
+import { safeHttpUrl } from '../../../../shared/safeUrl.js';
+import {
+  DEFAULT_GUIDE_CONFIG,
+  SELF_GUIDE_SLOT_MAP,
+  buildEmptyPublicSelfGuide,
+  fetchPublicSelfGuide,
+  resolveSelfGuideAssetUrl
+} from '../../utils/customer/selfGuideDefaults';
+import SelfGuidePhotoCarousel from './selfGuide/SelfGuidePhotoCarousel';
+import StorePracticalAccordion from './selfGuide/StorePracticalAccordion';
+import DepartureChecklist from './selfGuide/DepartureChecklist';
+import SelfGuideLightbox from './selfGuide/SelfGuideLightbox';
 
 const floorMapCache = new Map();
 
@@ -20,23 +40,50 @@ function formatCheckinTime(isoStr) {
   if (!isoStr) return '';
   try {
     const dt = new Date(isoStr);
-    // 台北時間顯示
-    const timeStr = dt.toLocaleTimeString('zh-TW', {
+    return dt.toLocaleTimeString('zh-TW', {
       timeZone: 'Asia/Taipei',
       hour: '2-digit',
       minute: '2-digit',
       hour12: false
     });
-    return timeStr;
   } catch {
     return '';
   }
 }
 
+function computeTimeLeftInfo(untilStr, nowMs) {
+  if (!untilStr || !/^\d{2}:\d{2}$/.test(String(untilStr).trim())) {
+    return { label: '', remainingMins: null, isClosingSoon: false };
+  }
+  const cleanUntil = String(untilStr).trim();
+  const todayTaipei = toTaipeiDateString(new Date(nowMs));
+  const untilMs = new Date(`${todayTaipei}T${cleanUntil}:00+08:00`).getTime();
+  if (!Number.isFinite(untilMs)) {
+    return { label: `可使用到 ${cleanUntil}`, remainingMins: null, isClosingSoon: false };
+  }
+  const diffMins = Math.ceil((untilMs - nowMs) / 60000);
+  if (diffMins <= 0) {
+    return { label: `可使用到 ${cleanUntil}`, remainingMins: 0, isClosingSoon: false };
+  }
+  const hrs = Math.floor(diffMins / 60);
+  const mins = diffMins % 60;
+  const remainPart =
+    hrs > 0
+      ? mins > 0
+        ? `剩 ${hrs} 小時 ${mins} 分`
+        : `剩 ${hrs} 小時`
+      : `剩 ${mins} 分`;
+  return {
+    label: `可使用到 ${cleanUntil} · ${remainPart}`,
+    remainingMins: diffMins,
+    isClosingSoon: diffMins <= 30
+  };
+}
+
 function SelfServiceReminderList({ ironText, earlyMinutes = 30 }) {
   return (
-    <div className="rounded-[12px] bg-white/60 border border-sg-line/60 p-3 text-[12.5px] text-sg-muted grid gap-1">
-      <div className="font-bold text-sg-ink text-[13px] mb-0.5">半自助時段提醒</div>
+    <div className="rounded-[12px] bg-white/75 border border-[#DFDDD7] p-3 text-[12.5px] text-[#524D48] grid gap-1 text-left">
+      <div className="font-bold text-[#1C1A18] text-[13px] mb-0.5">半自助時段提醒</div>
       <div>• <b>對象：</b>僅限已經會玩拼豆的朋友</div>
       <div>• <b>教學：</b>當天部分時段沒有店員，無法現場教學</div>
       <div>• <b>燙豆區：</b>{ironText || '店員會在今天下午到店協助熨燙'}。作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌</div>
@@ -47,32 +94,50 @@ function SelfServiceReminderList({ ironText, earlyMinutes = 30 }) {
 }
 
 /**
- * EntryPassCard (Round 26 Item 4)
- * 顧客手機進場條碼卡片：
- * confirmed: 付款已確認，倒數/說明進場時間
- * open: 顯示動態條碼、倒數 5 分鐘自動刷新、防休眠、電話備援
- * in: 顯示已進場時間、座位、營業結束時間、LINE/熨燙資訊、再次進門條碼切換
- * ended: 今天的使用時間已結束
+ * EntryPassCard (Round 26 -> Round 61 Upgrade)
+ * 顧客手機進場憑證卡片：
+ * confirmed: 付款已確認，說明最早進場時間
+ * open: 顯示動態 QR、倒數 5 分鐘刷新、報到機掃碼口實景（IMG-06）、電話備援
+ * in: 已進場整合剩餘時間與「要再進門」QR、座位平面圖、5步實景輪播 + PixDotDot 教學、實用小抄 + 5F 路線圖、離場確認清單與聯絡區
+ * ended / cancelled / unpaid: 對應提示卡片
  */
 export default function EntryPassCard({
   bookingRef,
   reservation,
   customerPhone,
+  globalSettings,
   onCheckInSuccess,
-  onRefreshParent
+  onRefreshParent,
+  onCopyCompanionGuide
 }) {
   const [entryData, setEntryData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showQr, setShowQr] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(true);
   const [countdownSec, setCountdownSec] = useState(300);
   const [floorMapData, setFloorMapData] = useState(null);
+  const [selfGuide, setSelfGuide] = useState(() => buildEmptyPublicSelfGuide());
+  const [lightboxItem, setLightboxItem] = useState(null);
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [nowTickMs, setNowTickMs] = useState(() => Date.now());
 
   const canvasRef = useRef(null);
   const isMountedRef = useRef(true);
   const prevStateRef = useRef(null);
   const prevSnapshotRef = useRef(null);
   const refreshingRef = useRef(false);
+
+  // 載入公開半自助引導設定與圖片 URL（模組級快取避免多卡重複打 API）
+  useEffect(() => {
+    let cancelled = false;
+    fetchPublicSelfGuide().then((data) => {
+      if (!cancelled && data) {
+        setSelfGuide(data);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // 地圖資料依版本快取在記憶體，避免 60 秒輪詢時重複下載
   useEffect(() => {
@@ -111,6 +176,13 @@ export default function EntryPassCard({
       const data = res.data;
       if (!isMountedRef.current) return;
 
+      if (data?.server_now) {
+        const srvMs = new Date(data.server_now).getTime();
+        if (Number.isFinite(srvMs)) {
+          setClockOffsetMs(srvMs - Date.now());
+        }
+      }
+
       const snapshot = JSON.stringify({
         state: data.state,
         seats: data.seats || [],
@@ -120,7 +192,6 @@ export default function EntryPassCard({
         boards: data.boards || []
       });
 
-      // 偵測狀態由非 in 轉為 in 時切換畫面並顯示提示
       if (prevStateRef.current && prevStateRef.current !== 'in' && data.state === 'in') {
         showCustomerToast('報到成功，歡迎光臨', { type: 'success' });
         onCheckInSuccess?.();
@@ -145,7 +216,6 @@ export default function EntryPassCard({
     }
   };
 
-  // 初始載入
   useEffect(() => {
     isMountedRef.current = true;
     fetchPass();
@@ -154,7 +224,7 @@ export default function EntryPassCard({
     };
   }, [bookingRef]);
 
-  // 2. 輪詢邏輯：confirmed 或 open 每 5 秒查一次；in 改為每 60 秒查一次；切到背景時暫停
+  // 2. 輪詢邏輯：confirmed / open 每 5 秒；in 每 60 秒；切到背景暫停
   useEffect(() => {
     if (!entryData?.state) return;
     const currentState = entryData.state;
@@ -162,22 +232,17 @@ export default function EntryPassCard({
     if (!shouldPoll) return;
 
     const intervalMs = currentState === 'in' ? 60000 : 5000;
-    let pollTimer = null;
-
     const tick = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       fetchPass({ silent: true });
     };
 
-    pollTimer = setInterval(tick, intervalMs);
-
+    const pollTimer = setInterval(tick, intervalMs);
     const handleVisibility = () => {
-      if (typeof document === 'undefined') return;
-      if (document.visibilityState === 'visible') {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         tick();
       }
     };
-
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
@@ -186,18 +251,24 @@ export default function EntryPassCard({
     };
   }, [entryData?.state]);
 
-  // 3. 倒數計時器與到期前 5 秒向伺服器換新
+  // 已進場剩餘時間刷新（每 30 秒）
+  useEffect(() => {
+    if (entryData?.state !== 'in') return undefined;
+    setNowTickMs(Date.now());
+    const t = setInterval(() => setNowTickMs(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, [entryData?.state]);
+
+  // 3. QR 倒數計時與到期前 5 秒向伺服器換新
   useEffect(() => {
     if (!entryData?.code_expires_at) return;
-    const isBarcodeVisible = entryData.state === 'open' || (entryData.state === 'in' && showQr);
+    const isBarcodeVisible = entryData?.state === 'open' || (entryData?.state === 'in' && showQr);
     if (!isBarcodeVisible) return;
 
     const timer = setInterval(() => {
       const nowSec = Math.floor(Date.now() / 1000);
       const remaining = Math.max(0, entryData.code_expires_at - nowSec);
       setCountdownSec(remaining);
-
-      // 到期前 5 秒向伺服器換新的一組
       if (remaining <= 5 && !refreshingRef.current) {
         refreshingRef.current = true;
         fetchPass({ silent: true });
@@ -207,7 +278,7 @@ export default function EntryPassCard({
     return () => clearInterval(timer);
   }, [entryData?.code_expires_at, entryData?.state, showQr]);
 
-  // 4. 繪製 QR Canvas（整數倍率高解析點陣，CSS 維持 220px 顯示）
+  // 4. 繪製高解析 QR Canvas
   useEffect(() => {
     const isBarcodeVisible = entryData?.state === 'open' || (entryData?.state === 'in' && showQr);
     if (!canvasRef.current || !entryData?.code || !isBarcodeVisible) return;
@@ -260,7 +331,7 @@ export default function EntryPassCard({
 
   if (loading && !entryData) {
     return (
-      <div className="rounded-[16px] border border-sg-line bg-sg-paper p-4 text-center text-sg-muted text-[13px] animate-pulse">
+      <div className="rounded-[14px] border border-[#DFDDD7] bg-white p-4 text-center text-[#524D48] text-[13px] animate-pulse">
         載入進場資訊中...
       </div>
     );
@@ -270,23 +341,26 @@ export default function EntryPassCard({
 
   const rawPhone = customerPhone || reservation?.customer_phone || reservation?.user?.phone || '';
   const phoneDisplay = rawPhone ? formatPhone(rawPhone) : '';
+  const guideAssets = selfGuide?.assets || {};
+  const guideConfig = { ...DEFAULT_GUIDE_CONFIG, ...(selfGuide?.guide_config || {}) };
+  const kioskScannerUrl = resolveSelfGuideAssetUrl(guideAssets['IMG-06']);
+  const kioskSpec = SELF_GUIDE_SLOT_MAP['IMG-06'];
 
-  // 狀態渲染
   if (entryData.state === 'confirmed') {
     const earlyMins = entryData.early_minutes ?? 30;
     return (
       <div
         data-testid={`entry-pass-confirmed-${bookingRef}`}
-        className="rounded-[16px] border border-sg-sage bg-sg-sage-soft p-4 grid gap-3 text-sg-ink"
+        className="rounded-[14px] border border-[#8FB295] bg-[#EAF2EC] p-4 grid gap-3 text-[#1C4223]"
       >
-        <div className="flex items-center gap-1.5 font-bold text-[17px] text-sg-sage-ink">
+        <div className="flex items-center gap-1.5 font-bold text-[17px] text-[#1C4223]">
           付款已確認
         </div>
         <div>
-          <div className="text-[20px] font-bold font-num text-sg-ink">
+          <div className="text-[20px] font-bold font-num text-[#1C4223]">
             當天 {entryData.open_at || '—'} 起可進場
           </div>
-          <div className="text-[13px] text-sg-muted mt-1 leading-relaxed">
+          <div className="text-[13px] text-[#285230] mt-1 leading-relaxed">
             預約 {entryData.start || reservation?.start_time} 開始，最早可提前 {earlyMins} 分鐘。進場 QR 到時候會出現在這裡。
           </div>
         </div>
@@ -300,11 +374,11 @@ export default function EntryPassCard({
     return (
       <div
         data-testid={`entry-pass-open-${bookingRef}`}
-        className="rounded-[16px] border border-sg-line bg-white p-5 grid gap-3.5 text-center justify-items-center text-sg-ink shadow-sm"
+        className="rounded-[14px] border border-[#DFDDD7] bg-white p-5 grid gap-3.5 text-center justify-items-center text-[#1C1A18]"
       >
-        <div className="text-[18px] font-bold tracking-wide text-sg-ink">進場 QR</div>
+        <div className="text-[18px] font-bold tracking-wide text-[#1C1A18]">進場 QR</div>
 
-        <div className="p-2.5 bg-white rounded-[14px] border border-sg-line shadow-inner flex flex-col items-center">
+        <div className="p-2.5 bg-white rounded-[12px] border border-[#DFDDD7] flex flex-col items-center">
           <canvas
             ref={canvasRef}
             data-testid="entry-pass-qr-canvas"
@@ -313,25 +387,65 @@ export default function EntryPassCard({
           />
         </div>
 
-        <div className="text-[14px] font-num text-sg-muted flex items-center justify-center gap-1.5">
-          <span className="font-extrabold text-sg-brown" data-testid="entry-pass-countdown">
+        <div className="text-[14px] font-num text-[#524D48] flex items-center justify-center gap-1.5">
+          <span className="font-extrabold text-[#7D4226]" data-testid="entry-pass-countdown">
             {formatCountdown(countdownSec)}
           </span>{' '}
           後自動更新
         </div>
 
-        <div className="text-[13px] text-sg-muted leading-relaxed max-w-[320px]">
+        <div className="text-[13px] text-[#524D48] leading-relaxed max-w-[320px]">
           把進場 QR 對準門口報到機下方的掃碼口。QR 每 5 分鐘換一組，截圖會失效。
         </div>
 
         {phoneDisplay && (
-          <div className="text-[12.5px] text-sg-muted">
+          <div className="text-[12.5px] text-[#524D48]">
             沒辦法掃碼？在報到機按「電話報到」，輸入{' '}
-            <span className="font-num font-bold text-sg-ink">{phoneDisplay}</span>
+            <span className="font-num font-bold text-[#1C1A18]">{phoneDisplay}</span>
+          </div>
+        )}
+
+        {kioskScannerUrl && (
+          <div className="w-full pt-3 border-t border-[#DFDDD7] grid gap-2 text-left">
+            <div className="text-[13.5px] font-bold text-[#1C1A18]">報到機掃碼口長這樣</div>
+            <button
+              type="button"
+              onClick={() =>
+                setLightboxItem({
+                  title: kioskSpec.shortTitle,
+                  imageUrl: kioskScannerUrl,
+                  imageAlt: kioskSpec.title,
+                  caption: kioskSpec.customerCaption
+                })
+              }
+              aria-label="放大檢視門口報到機掃碼口位置"
+              className="relative aspect-video w-full rounded-[10px] overflow-hidden border border-[#DFDDD7] bg-[#211F1D] block p-0"
+            >
+              <img
+                src={kioskScannerUrl}
+                alt={kioskSpec.title}
+                loading="lazy"
+                className="w-full h-full object-cover block"
+              />
+              <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-[8px] border border-[#C8C4BC] bg-white/95 px-2.5 py-1 text-[11.5px] font-bold text-[#1C1A18]">
+                <ZoomIn className="w-3.5 h-3.5" />
+                <span>放大看圖</span>
+              </span>
+            </button>
+            <div className="text-[12.5px] text-[#524D48]">{kioskSpec.customerCaption}</div>
           </div>
         )}
 
         <SelfServiceReminderList ironText={entryData.iron_text} earlyMinutes={earlyMins} />
+
+        <SelfGuideLightbox
+          open={Boolean(lightboxItem)}
+          title={lightboxItem?.title || ''}
+          imageUrl={lightboxItem?.imageUrl || ''}
+          imageAlt={lightboxItem?.imageAlt || ''}
+          caption={lightboxItem?.caption || ''}
+          onClose={() => setLightboxItem(null)}
+        />
       </div>
     );
   }
@@ -340,191 +454,236 @@ export default function EntryPassCard({
     const hasSeats = Array.isArray(entryData.seats) && entryData.seats.length > 0;
     const seatText = hasSeats ? entryData.seats.join('、') : '請自由選擇空位';
     const zoneText = entryData.zone ? `你的座位 · ${entryData.zone}` : '你的座位';
-    const boardList = Array.isArray(entryData.boards) && entryData.boards.length > 0
-      ? entryData.boards.map((b) => `${b.name} ×${b.quantity}`).join('、')
-      : '';
-    const resolvedIronText = entryData.iron_text || '店員會在今天下午到店協助熨燙';
+    const boardList =
+      Array.isArray(entryData.boards) && entryData.boards.length > 0
+        ? entryData.boards.map((b) => `${b.name} ×${b.quantity}`).join('、')
+        : '';
+
+    const timeInfo = computeTimeLeftInfo(entryData.until, nowTickMs + clockOffsetMs);
+    const resolvedLineUrl = safeHttpUrl(
+      globalSettings?.official_line_url || globalSettings?.line_button_url || selfGuide?.store?.line_url || ''
+    );
+    const resolvedPhone = String(globalSettings?.store_phone || selfGuide?.store?.phone || '').trim();
 
     return (
       <div
         data-testid={`entry-pass-in-${bookingRef}`}
-        className="rounded-[16px] border border-sg-sage bg-sg-sage-soft p-5 grid gap-4 text-sg-ink shadow-sm"
+        className="grid gap-3 text-[#1C1A18] min-w-0 max-w-full overflow-x-clip"
       >
-        <div className="flex items-center justify-between">
-          <div className="font-bold text-[18px] text-sg-sage-ink flex items-center gap-1.5">
-            <CheckCircle2 className="w-5 h-5 text-sg-sage-ink" />
-            已進場 {formatCheckinTime(entryData.first_checkin_at)}
-          </div>
-        </div>
-
-        <div className="rounded-[12px] bg-white/75 border border-sg-sage/40 p-3.5 grid gap-1">
-          <div className="text-[13px] text-sg-muted">{zoneText}</div>
-          <div
-            data-testid="entry-pass-assigned-seats"
-            className="font-num font-black text-[26px] text-sg-ink tracking-tight"
-          >
-            {seatText}
-          </div>
-        </div>
-
-        {floorMapData && (
-          <div
-            data-testid="entry-pass-floor-map"
-            className="rounded-[12px] bg-white/75 border border-sg-sage/40 p-3.5 grid gap-2"
-          >
-            <div className="flex items-center justify-between gap-2 text-[13px] font-bold text-sg-ink">
-              <span>{hasSeats ? '你的座位在這裡' : '店內空間導覽（請自由選擇空位）'}</span>
-              <span className="text-[12px] text-sg-muted font-normal">
-                {hasSeats ? '綠色閃動的是你的座位' : '可對照下方圖示找尋拼豆牆與燙豆區'}
-              </span>
-            </div>
-            <div className="rounded-[10px] bg-sg-bg p-2 overflow-hidden flex items-center justify-center">
-              <FloorGuideMap floor={floorMapData} seatCodes={hasSeats ? entryData.seats : []} />
-            </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-sg-muted pt-1 border-t border-sg-sage/20">
-              {hasSeats && (
-                <span className="inline-flex items-center gap-1.5">
-                  <i className="w-2.5 h-2.5 rounded-full bg-[#5F7A55] inline-block" />
-                  你的座位
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1.5">
-                <i className="w-2.5 h-2.5 rounded-full bg-[#8B5B43] inline-block" />
-                入口
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <i className="w-2.5 h-2.5 rounded-full bg-[#D3CAC0] inline-block" />
-                {hasSeats ? '其他座位' : '座位'}
-              </span>
-            </div>
-          </div>
-        )}
-
-        <div className="grid gap-2 text-[13.5px]">
-          <div className="flex items-baseline gap-2">
-            <span className="text-sg-muted">今天可使用到</span>
-            <span className="font-num font-bold text-[18px] text-sg-ink">
-              {entryData.until || '—'}
-            </span>
-          </div>
-          <div className="text-[12.5px] text-sg-muted leading-relaxed">
-            <b>進出：</b>期間憑進場 QR{phoneDisplay ? ' 或電話' : ''}可自由進出
-          </div>
-          <div className="text-[12.5px] text-sg-muted leading-relaxed">
-            <b>同行進門：</b>同行的人分開到時，請用預約人的手機號碼在報到機報到。
-          </div>
-          <div className="text-[12.5px] text-sg-muted leading-relaxed">
-            <b>燙豆區／取件：</b>{resolvedIronText}。作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌
-          </div>
-          {boardList && (
-            <div className="text-[12.5px] text-sg-muted">
-              <b>智能板：</b>
-              <span className="font-bold text-sg-ink">{boardList}</span>
-            </div>
-          )}
-        </div>
-
-        {/* 4 步驟淺底輔助卡（預設展開、右上角可收合） */}
-        <div
-          data-testid="entry-pass-in-guide"
-          className="rounded-[12px] bg-white/80 border border-sg-sage/35 p-3.5 grid gap-2 text-[12.5px] text-sg-muted"
+        {/* 1. 頂部已進場整合狀態區（高對比深森綠 + 剩餘時間 + 再次進門條碼） */}
+        <section
+          aria-label="報到進場狀態"
+          className="rounded-[14px] border border-[#8FB295] bg-[#EAF2EC] p-4 text-[#1C4223]"
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-[13.5px] font-bold text-sg-ink">進門後跟著這樣做</div>
-            <button
-              type="button"
-              data-testid="entry-pass-in-guide-toggle"
-              onClick={(e) => {
-                e.stopPropagation();
-                setGuideOpen((prev) => !prev);
-              }}
-              className="inline-flex items-center gap-1 text-[12px] font-bold text-sg-brown px-1.5 py-0.5 rounded hover:bg-sg-brown-soft/50"
-            >
-              {guideOpen ? (
-                <>
-                  收合
-                  <ChevronUp className="w-3.5 h-3.5" />
-                </>
-              ) : (
-                <>
-                  展開
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </>
-              )}
-            </button>
-          </div>
-          {guideOpen && (
-            <div className="grid gap-2 leading-relaxed pt-1 border-t border-sg-sage/20">
-              <div>
-                <div className="font-bold text-sg-ink">步驟 1｜找到座位</div>
-                <div>
-                  {hasSeats
-                    ? `請對照上方平面圖入座 ${entryData.seats.join('、')}${entryData.zone ? `（${entryData.zone}）` : ''}。`
-                    : '請先在店內尋找空位入座，對照上方平面圖可確認各區位置。'}
-                </div>
-              </div>
-              <div>
-                <div className="font-bold text-sg-ink">步驟 2｜拿傳統板與拼豆牆色豆</div>
-                <div>
-                  請至自助區拿取傳統拼豆板、鑷子與豆盤；色豆請至「拼豆牆」取用，使用後請務必倒回原本相同色號的格子。
-                </div>
-                {boardList && (
-                  <div className="mt-0.5 text-sg-brown font-medium">
-                    您加租的智能板（{boardList}）已先放置於座位桌上，使用完畢請留置桌面歸位。
-                  </div>
-                )}
-              </div>
-              <div>
-                <div className="font-bold text-sg-ink">步驟 3｜作品完成放燙豆區</div>
-                <div>
-                  作品完成後，請連同底板平放在「燙豆區」托盤上，並在旁邊放上您的座位號碼牌（{resolvedIronText}）。
-                </div>
-              </div>
-              <div>
-                <div className="font-bold text-sg-ink">步驟 4｜中途外出與離場收尾</div>
-                <ul className="list-disc pl-4 grid gap-0.5 mt-0.5">
-                  <li>中途外出：請按門旁開門鈕開門；回店時點擊下方「要再進門？顯示進場條碼」掃碼，或在報到機輸入預約人手機號碼。</li>
-                  <li>同行分開到：後到的朋友在報到機輸入預約人手機號碼即可進場。</li>
-                  <li>離場前：請將色豆倒回原格、椅子靠好，可直接離開免再掃碼。</li>
-                </ul>
-              </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-bold text-[19px] text-[#1C4223] flex items-center gap-1.5">
+              <CheckCircle2 className="w-5 h-5 text-[#1C4223] shrink-0" />
+              <span>已進場 {formatCheckinTime(entryData.first_checkin_at)}</span>
             </div>
-          )}
-        </div>
 
-        {showQr && (
-          <div className="pt-3 border-t border-sg-sage/40 grid gap-3 text-center justify-items-center">
-            <div className="text-[14px] font-bold text-sg-ink">再次進門的 QR</div>
-            <div className="p-2.5 bg-white rounded-[14px] border border-sg-line flex flex-col items-center">
-              <canvas
-                ref={canvasRef}
-                data-testid="reentry-pass-qr-canvas"
-                className="[image-rendering:pixelated]"
-                style={{ width: 220, height: 220, imageRendering: 'pixelated' }}
-              />
-            </div>
-            <div className="text-[12px] font-num text-sg-muted">
-              <span className="font-bold text-sg-brown">{formatCountdown(countdownSec)}</span> 後自動更新
-            </div>
-            {phoneDisplay && (
-              <div className="text-[12px] text-sg-muted">
-                在報到機也可以用電話報到：{phoneDisplay}
+            {timeInfo.label && (
+              <div
+                data-testid="entry-pass-time-left"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12px] font-bold font-num border ${
+                  timeInfo.isClosingSoon
+                    ? 'bg-[#FDF4E0] text-[#6B3F09] border-[#C9963B]'
+                    : 'bg-white text-[#1C4223] border-[#8FB295]'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>{timeInfo.label}</span>
               </div>
             )}
           </div>
-        )}
 
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={(e) => {
-            e.stopPropagation();
-            setShowQr(!showQr);
-          }}
-          className="w-full mt-1 font-bold"
+          {timeInfo.isClosingSoon && (
+            <div
+              data-testid="entry-pass-closing-banner"
+              className="mt-2.5 pt-2.5 border-t border-[#8FB295]/55 text-[13px] font-bold text-[#6B3F09] leading-relaxed"
+            >
+              距離今日結束剩下 {timeInfo.remainingMins} 分鐘：請準備將剩餘豆子倒回「拼豆牆」原格，並把作品連同底板放至「燙豆區」托盤。
+            </div>
+          )}
+
+          <div className="mt-3 pt-3 border-t border-[#8FB295]/60">
+            {showQr && (
+              <div className="pb-3 grid gap-2.5 text-center justify-items-center">
+                <div className="text-[14px] font-bold text-[#1C4223]">再次進門的動態 QR</div>
+                <div className="p-2.5 bg-white rounded-[12px] border border-[#DFDDD7] flex flex-col items-center">
+                  <canvas
+                    ref={canvasRef}
+                    data-testid="reentry-pass-qr-canvas"
+                    className="[image-rendering:pixelated]"
+                    style={{ width: 220, height: 220, imageRendering: 'pixelated' }}
+                  />
+                </div>
+                <div className="text-[12.5px] font-num text-[#285230]">
+                  <span className="font-bold text-[#1C4223]">{formatCountdown(countdownSec)}</span>{' '}
+                  後自動更新（截圖無效）
+                </div>
+                {phoneDisplay && (
+                  <div className="text-[12.5px] text-[#285230]">
+                    或於報到機點「輸入手機」輸入：
+                    <span className="font-num font-bold text-[#1C4223] ml-1">{phoneDisplay}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              data-testid="entry-pass-reentry-toggle"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowQr(!showQr);
+              }}
+              className="w-full min-h-[42px] rounded-[10px] border-[1.5px] border-[#8FB295] bg-white hover:bg-[#F6FAF7] hover:border-[#1C4223] text-[#1C4223] text-[13.5px] font-bold transition flex items-center justify-center"
+            >
+              {showQr ? '收起條碼' : '要再進門？顯示進場條碼'}
+            </button>
+          </div>
+        </section>
+
+        {/* 2. 扁平單層統一資訊面板（1px 細線分隔，零卡片套卡片） */}
+        <section
+          aria-label="座位與店內導覽"
+          className="rounded-[14px] border border-[#DFDDD7] bg-white divide-y divide-[#DFDDD7] overflow-hidden min-w-0 max-w-full"
         >
-          {showQr ? '收起條碼' : '要再進門？顯示進場條碼'}
-        </Button>
+          {/* Band 1: 座位與智能板 */}
+          <div className="p-4 min-w-0">
+            <div className="text-[13px] font-bold text-[#524D48]">{zoneText}</div>
+            <div
+              data-testid="entry-pass-assigned-seats"
+              className="font-num font-black text-[28px] leading-tight text-[#1C1A18] tracking-tight mt-0.5"
+            >
+              {seatText}
+            </div>
+            {boardList && (
+              <div className="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] bg-[#F6EFEA] text-[#5D2E18] text-[12.5px] font-bold">
+                <LayoutGrid className="w-4 h-4 shrink-0" />
+                <span>智能板：{boardList}（已放置於座位桌上）</span>
+              </div>
+            )}
+          </div>
+
+          {/* Band 2: 店內空間平面圖 */}
+          {floorMapData && (
+            <div data-testid="entry-pass-floor-map" className="p-4 grid gap-2 min-w-0">
+              <div className="flex items-center justify-between gap-2 flex-wrap text-[13.5px] font-bold text-[#1C1A18]">
+                <span>{hasSeats ? '你的座位在這裡' : '店內空間導覽（請自由選擇空位）'}</span>
+                <span className="text-[12px] text-[#524D48] font-normal">
+                  {hasSeats ? '綠色閃動的是你的座位' : '可對照下方圖示找尋拼豆牆與燙豆區'}
+                </span>
+              </div>
+              <div className="rounded-[10px] bg-[#F7F7F5] p-2 overflow-hidden flex items-center justify-center">
+                <FloorGuideMap floor={floorMapData} seatCodes={hasSeats ? entryData.seats : []} />
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-[#524D48] pt-1">
+                {hasSeats && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <i className="w-2.5 h-2.5 rounded-full bg-[#1C4223] inline-block" />
+                    你的座位
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1.5">
+                  <i className="w-2.5 h-2.5 rounded-full bg-[#7D4226] inline-block" />
+                  入口
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <i className="w-2.5 h-2.5 rounded-full bg-[#C8C4BC] inline-block" />
+                  {hasSeats ? '其他座位' : '座位'}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Band 3: 5 步驟實景輪播（步驟 3 內嵌 PixDotDot 教學） */}
+          <div className="p-4 min-w-0">
+            <SelfGuidePhotoCarousel
+              assets={guideAssets}
+              smartBoardGuideEnabled={guideConfig.smart_board_guide_enabled}
+            />
+          </div>
+
+          {/* Band 4: 店內實用小抄（Wi-Fi / 燙豆取件 / 5F 外部路線圖） */}
+          <div className="p-4 min-w-0">
+            <StorePracticalAccordion
+              guideConfig={guideConfig}
+              assets={guideAssets}
+              ironText={entryData.iron_text}
+            />
+          </div>
+
+          {/* Band 5: 離場前 3 件事確認 */}
+          <div className="p-4 min-w-0">
+            <DepartureChecklist bookingRef={bookingRef} />
+          </div>
+
+          {/* Band 6: 門市協助與同行友人指南 */}
+          <div className="p-4 grid gap-2.5 min-w-0">
+            <h2 className="m-0 text-[16px] font-bold text-[#1C1A18]">需要協助或有人晚到？</h2>
+            <div className="grid grid-cols-2 gap-2">
+              {resolvedLineUrl ? (
+                <a
+                  href={resolvedLineUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="entry-pass-line-btn"
+                  className="min-h-[42px] rounded-[10px] bg-[#085E2B] hover:bg-[#054921] text-white text-[13.5px] font-bold px-3 py-2 inline-flex items-center justify-center gap-1.5 no-underline"
+                >
+                  <MessageCircle className="w-4 h-4 shrink-0" />
+                  <span>官方 LINE 求助</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="entry-pass-line-btn"
+                  onClick={() => showCustomerToast('請由官方 LINE 帳號聯絡門市人員', { type: 'info' })}
+                  className="min-h-[42px] rounded-[10px] bg-[#085E2B] hover:bg-[#054921] text-white text-[13.5px] font-bold px-3 py-2 inline-flex items-center justify-center gap-1.5"
+                >
+                  <MessageCircle className="w-4 h-4 shrink-0" />
+                  <span>官方 LINE 求助</span>
+                </button>
+              )}
+
+              {resolvedPhone ? (
+                <a
+                  href={`tel:${resolvedPhone.replace(/[^0-9+]/g, '')}`}
+                  data-testid="entry-pass-phone-btn"
+                  className="min-h-[42px] rounded-[10px] border border-[#C8C4BC] bg-white hover:bg-[#F6EFEA] hover:border-[#7D4226] text-[#5D2E18] text-[13.5px] font-bold px-3 py-2 inline-flex items-center justify-center gap-1.5 no-underline"
+                >
+                  <Phone className="w-4 h-4 shrink-0" />
+                  <span>撥打門市電話</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="entry-pass-phone-btn"
+                  onClick={() => showCustomerToast('門市尚未設定聯絡電話，請使用官方 LINE 聯絡', { type: 'info' })}
+                  className="min-h-[42px] rounded-[10px] border border-[#C8C4BC] bg-white hover:bg-[#F6EFEA] hover:border-[#7D4226] text-[#5D2E18] text-[13.5px] font-bold px-3 py-2 inline-flex items-center justify-center gap-1.5"
+                >
+                  <Phone className="w-4 h-4 shrink-0" />
+                  <span>撥打門市電話</span>
+                </button>
+              )}
+            </div>
+
+            {onCopyCompanionGuide && reservation && (
+              <button
+                type="button"
+                data-testid="entry-pass-copy-companion-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCopyCompanionGuide(reservation);
+                }}
+                className="w-full min-h-[42px] rounded-[10px] border border-[#C8C4BC] bg-white hover:bg-[#F6EFEA] hover:border-[#7D4226] text-[#5D2E18] text-[13.5px] font-bold px-3 py-2 inline-flex items-center justify-center gap-1.5"
+              >
+                <Copy className="w-4 h-4 shrink-0" />
+                <span>複製給同行友人的進場指南（含免登入指南頁）</span>
+              </button>
+            )}
+          </div>
+        </section>
       </div>
     );
   }
@@ -533,7 +692,7 @@ export default function EntryPassCard({
     return (
       <div
         data-testid={`entry-pass-ended-${bookingRef}`}
-        className="rounded-[16px] border border-sg-line bg-sg-bg p-4 text-center text-sg-muted text-[14px]"
+        className="rounded-[14px] border border-[#DFDDD7] bg-[#F7F7F5] p-4 text-center text-[#524D48] text-[14px]"
       >
         今天的使用時間已結束
       </div>
@@ -544,7 +703,7 @@ export default function EntryPassCard({
     return (
       <div
         data-testid={`entry-pass-cancelled-${bookingRef}`}
-        className="rounded-[16px] border border-sg-line bg-sg-bg p-4 text-center text-sg-muted text-[13.5px]"
+        className="rounded-[14px] border border-[#DFDDD7] bg-[#F7F7F5] p-4 text-center text-[#524D48] text-[13.5px]"
       >
         這筆預約已取消，進場憑證已失效
       </div>
@@ -554,7 +713,7 @@ export default function EntryPassCard({
   return (
     <div
       data-testid={`entry-pass-unpaid-${bookingRef}`}
-      className="rounded-[16px] border border-sg-honey bg-sg-honey-soft p-4 text-center text-sg-ink text-[13.5px]"
+      className="rounded-[14px] border border-[#C9963B] bg-[#FDF4E0] p-4 text-center text-[#6B3F09] text-[13.5px]"
     >
       款項尚未完成對帳確認，對帳完成後才能使用進場 QR 與報到機開門
     </div>
