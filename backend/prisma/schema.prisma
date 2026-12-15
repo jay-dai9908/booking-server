@@ -153,11 +153,15 @@ model DailySetting {
 }
 
 model GlobalSetting {
-  id                          Int      @id @default(1)
-  weekday_hourly_price        Int      @default(100)
-  weekday_unlimited_price     Int      @default(550)
-  weekend_hourly_price        Int      @default(150)
-  weekend_unlimited_price     Int      @default(800)
+  id                           Int      @id @default(1)
+  weekday_hourly_price         Int      @default(100)
+  weekday_unlimited_price      Int      @default(550)
+  weekend_hourly_price         Int      @default(150)
+  weekend_unlimited_price      Int      @default(800)
+  self_weekday_hourly_price    Int?
+  self_weekday_unlimited_price Int?
+  self_weekend_hourly_price    Int?
+  self_weekend_unlimited_price Int?
   is_lockdown_mode            Boolean  @default(false)
   allow_equipment_exceed_pax  Boolean  @default(false)
   show_equipment_live_stock   Boolean  @default(true)

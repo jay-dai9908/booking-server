@@ -35,7 +35,7 @@ import {
   makePrepayError,
   lockPrepay
 } from '../services/selfService/prepayService.js';
-import { earliestEntry, ironText } from '../../../shared/selfService.js';
+import { earliestEntry, ironText, resolveEffectiveDailyRates } from '../../../shared/selfService.js';
 import { getAdminDeviceInfo } from '../utils/deviceParser.js';
 import { dateOnly, toTaipeiDateString } from '../../../shared/time.js';
 import { getDayInfo } from '../services/calendar/dayType.js';
@@ -324,34 +324,17 @@ export const formatSessionsToTimeRange = (sessions = []) => {
 // Helper to resolve daily pricing rates
 export const getEffectiveDailyRates = async (tx, sessionDate) => {
   const dOnly = dateOnly(sessionDate);
-  const [dailySetting, dayInfo] = await Promise.all([
+  const [dailySetting, dayInfo, globalSetting] = await Promise.all([
     tx.dailySetting.findUnique({
       where: { date: dOnly }
     }),
-    getDayInfo(tx, dOnly)
+    getDayInfo(tx, dOnly),
+    tx.globalSetting.findUnique({
+      where: { id: 1 }
+    })
   ]);
 
-  let hourly_price = dailySetting?.hourly_price;
-  let unlimited_price = dailySetting?.unlimited_price;
-  const allow_unlimited = dailySetting?.allow_unlimited ?? true;
-
-  const isWeekend = dayInfo.price_type === 'holiday';
-
-  if (hourly_price == null || unlimited_price == null) {
-    const globalSetting = await tx.globalSetting.findUnique({
-      where: { id: 1 }
-    });
-
-    if (!globalSetting) {
-      hourly_price = hourly_price ?? (isWeekend ? 180 : 150);
-      unlimited_price = unlimited_price ?? (isWeekend ? 1100 : 750);
-    } else {
-      hourly_price = hourly_price ?? (isWeekend ? globalSetting.weekend_hourly_price : globalSetting.weekday_hourly_price);
-      unlimited_price = unlimited_price ?? (isWeekend ? globalSetting.weekend_unlimited_price : globalSetting.weekday_unlimited_price);
-    }
-  }
-
-  return { hourly_price, unlimited_price, allow_unlimited, is_weekend: isWeekend };
+  return resolveEffectiveDailyRates({ globalSetting, dailySetting, dayInfo });
 };
 
 function computeBookedHours(sortedSessions = [], fallbackCount = 1) {

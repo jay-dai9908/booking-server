@@ -1017,7 +1017,11 @@ export const getGlobalSetting = async (req, res) => {
       cancel_policy_text: setting.cancel_policy_text ?? null,
       privacy_notice_text: setting.privacy_notice_text ?? null,
       max_active_bookings_per_user: setting.max_active_bookings_per_user ?? 3,
-      max_pax_per_booking: setting.max_pax_per_booking ?? 8
+      max_pax_per_booking: setting.max_pax_per_booking ?? 8,
+      self_weekday_hourly_price: setting.self_weekday_hourly_price ?? null,
+      self_weekday_unlimited_price: setting.self_weekday_unlimited_price ?? null,
+      self_weekend_hourly_price: setting.self_weekend_hourly_price ?? null,
+      self_weekend_unlimited_price: setting.self_weekend_unlimited_price ?? null
     };
 
     res.json(safeSetting);
@@ -1076,6 +1080,13 @@ const GLOBAL_INT_FIELDS = new Set([
   'billing_block_minutes',
   'board_swap_grace_minutes',
   'cash_float_amount',
+]);
+
+const GLOBAL_NULLABLE_PRICE_FIELDS = new Set([
+  'self_weekday_hourly_price',
+  'self_weekday_unlimited_price',
+  'self_weekend_hourly_price',
+  'self_weekend_unlimited_price',
 ]);
 
 const HH_MM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -1143,6 +1154,10 @@ function getEffectiveOldSetting(oldSetting) {
     weekday_unlimited_price: oldSetting?.weekday_unlimited_price ?? 550,
     weekend_hourly_price: oldSetting?.weekend_hourly_price ?? 150,
     weekend_unlimited_price: oldSetting?.weekend_unlimited_price ?? 800,
+    self_weekday_hourly_price: oldSetting?.self_weekday_hourly_price ?? null,
+    self_weekday_unlimited_price: oldSetting?.self_weekday_unlimited_price ?? null,
+    self_weekend_hourly_price: oldSetting?.self_weekend_hourly_price ?? null,
+    self_weekend_unlimited_price: oldSetting?.self_weekend_unlimited_price ?? null,
     show_price_cards: oldSetting?.show_price_cards ?? true,
     price_notice_text: oldSetting?.price_notice_text ?? '費用皆含基礎傳統拼豆板與豆子無限使用．預約現場保留 15 分鐘．離場前請預留 10 分鐘壓平作品',
     show_announcement: oldSetting?.show_announcement ?? true,
@@ -1244,6 +1259,15 @@ function didGlobalSettingFieldChange(field, incoming, oldSetting, effectiveOld) 
     if (parsed === null) return true;
     return parsed !== effectiveOld[field];
   }
+  if (GLOBAL_NULLABLE_PRICE_FIELDS.has(field)) {
+    const prevVal = effectiveOld[field] ?? null;
+    if (incoming === null || (typeof incoming === 'string' && incoming.trim() === '')) {
+      return prevVal !== null;
+    }
+    const parsed = parseStrictInt(incoming);
+    if (parsed === null) return true;
+    return parsed !== prevVal;
+  }
   if (field === 'receipt_footer_text') {
     const normalizedIn = typeof incoming === 'string' ? (incoming.trim() || null) : null;
     const normalizedOld = typeof effectiveOld.receipt_footer_text === 'string'
@@ -1273,6 +1297,10 @@ export const updateGlobalSetting = async (req, res) => {
     weekday_unlimited_price, 
     weekend_hourly_price, 
     weekend_unlimited_price,
+    self_weekday_hourly_price,
+    self_weekday_unlimited_price,
+    self_weekend_hourly_price,
+    self_weekend_unlimited_price,
     show_price_cards,
     price_notice_text,
     show_announcement,
@@ -1441,6 +1469,26 @@ export const updateGlobalSetting = async (req, res) => {
           return res.status(422).json({ field: pKey, error: `${pLabel}必須為 0 至 10000 的整數` });
         }
         dataToUpdate[pKey] = parsed;
+      }
+    }
+
+    const nullablePriceFields = [
+      ['self_weekday_hourly_price', self_weekday_hourly_price, '半自助平日每小時價格'],
+      ['self_weekday_unlimited_price', self_weekday_unlimited_price, '半自助平日不限時價格'],
+      ['self_weekend_hourly_price', self_weekend_hourly_price, '半自助假日每小時價格'],
+      ['self_weekend_unlimited_price', self_weekend_unlimited_price, '半自助假日不限時價格']
+    ];
+    for (const [pKey, pVal, pLabel] of nullablePriceFields) {
+      if (pVal !== undefined) {
+        if (pVal === null || (typeof pVal === 'string' && pVal.trim() === '')) {
+          dataToUpdate[pKey] = null;
+        } else {
+          const parsed = parseStrictInt(pVal);
+          if (parsed === null || parsed < 0 || parsed > 10000) {
+            return res.status(422).json({ field: pKey, error: `${pLabel}必須為 0 至 10000 的整數` });
+          }
+          dataToUpdate[pKey] = parsed;
+        }
       }
     }
 
@@ -1722,6 +1770,10 @@ export const updateGlobalSetting = async (req, res) => {
           weekday_unlimited_price: dataToUpdate.weekday_unlimited_price ?? 550,
           weekend_hourly_price: dataToUpdate.weekend_hourly_price ?? 150,
           weekend_unlimited_price: dataToUpdate.weekend_unlimited_price ?? 800,
+          self_weekday_hourly_price: dataToUpdate.self_weekday_hourly_price ?? null,
+          self_weekday_unlimited_price: dataToUpdate.self_weekday_unlimited_price ?? null,
+          self_weekend_hourly_price: dataToUpdate.self_weekend_hourly_price ?? null,
+          self_weekend_unlimited_price: dataToUpdate.self_weekend_unlimited_price ?? null,
           show_price_cards: dataToUpdate.show_price_cards ?? true,
           price_notice_text: dataToUpdate.price_notice_text ?? "費用皆含基礎傳統拼豆板與豆子無限使用．預約現場保留 15 分鐘．離場前請預留 10 分鐘壓平作品",
           show_announcement: dataToUpdate.show_announcement ?? true,

@@ -5,7 +5,8 @@ import {
   prepayDeadline,
   earliestEntry,
   ironText,
-  selfEquipmentTerms
+  selfEquipmentTerms,
+  resolveEffectiveDailyRates
 } from '../selfService.js';
 
 test('prepayDeadline computes previous day in Asia/Taipei including month and year boundaries', () => {
@@ -83,4 +84,110 @@ test('selfEquipmentTerms falls back to regular terms and caps stock to total_sto
     self_stock: 2
   });
   assert.deepEqual(smallerTerms, { hourly_rate: 100, daily_cap: 500, stock: 2 });
+});
+
+test('resolveEffectiveDailyRates follows daily override > self global > normal global > fallback and preserves 0', () => {
+  const globalCfg = {
+    weekday_hourly_price: 100,
+    weekday_unlimited_price: 550,
+    weekend_hourly_price: 150,
+    weekend_unlimited_price: 800,
+    self_weekday_hourly_price: 80,
+    self_weekday_unlimited_price: 450,
+    self_weekend_hourly_price: null,
+    self_weekend_unlimited_price: 700
+  };
+
+  // Normal weekday ignores self prices
+  assert.deepEqual(
+    resolveEffectiveDailyRates({
+      globalSetting: globalCfg,
+      dailySetting: { is_self_service: false, allow_unlimited: true },
+      dayInfo: { type: 'weekday', price_type: 'weekday' }
+    }),
+    {
+      hourly_price: 100,
+      unlimited_price: 550,
+      base_hourly_price: 100,
+      base_unlimited_price: 550,
+      allow_unlimited: true,
+      is_weekend: false,
+      is_self_service: false
+    }
+  );
+
+  // Self weekday uses self defaults
+  assert.deepEqual(
+    resolveEffectiveDailyRates({
+      globalSetting: globalCfg,
+      dailySetting: { is_self_service: true, allow_unlimited: true },
+      dayInfo: { type: 'self', price_type: 'weekday' }
+    }),
+    {
+      hourly_price: 80,
+      unlimited_price: 450,
+      base_hourly_price: 80,
+      base_unlimited_price: 450,
+      allow_unlimited: true,
+      is_weekend: false,
+      is_self_service: true
+    }
+  );
+
+  // Self weekend falls back to normal weekend when self_weekend_hourly_price is null
+  assert.deepEqual(
+    resolveEffectiveDailyRates({
+      globalSetting: globalCfg,
+      dailySetting: { is_self_service: true, allow_unlimited: true },
+      dayInfo: { type: 'self', price_type: 'holiday' }
+    }),
+    {
+      hourly_price: 150,
+      unlimited_price: 700,
+      base_hourly_price: 150,
+      base_unlimited_price: 700,
+      allow_unlimited: true,
+      is_weekend: true,
+      is_self_service: true
+    }
+  );
+
+  // Daily override beats self defaults & preserves 0
+  assert.deepEqual(
+    resolveEffectiveDailyRates({
+      globalSetting: {
+        ...globalCfg,
+        self_weekday_unlimited_price: 0
+      },
+      dailySetting: { is_self_service: true, hourly_price: 0, unlimited_price: null, allow_unlimited: true },
+      dayInfo: { type: 'self', price_type: 'weekday' }
+    }),
+    {
+      hourly_price: 0,
+      unlimited_price: 0,
+      base_hourly_price: 80,
+      base_unlimited_price: 0,
+      allow_unlimited: true,
+      is_weekend: false,
+      is_self_service: true
+    }
+  );
+
+  // Missing globalSetting falls back safely
+  assert.deepEqual(
+    resolveEffectiveDailyRates({
+      globalSetting: null,
+      dailySetting: null,
+      dayInfo: { type: 'holiday', price_type: 'holiday' }
+    }),
+    {
+      hourly_price: 180,
+      unlimited_price: 1100,
+      base_hourly_price: 180,
+      base_unlimited_price: 1100,
+      allow_unlimited: true,
+      is_weekend: true,
+      is_self_service: false
+    }
+  );
 });

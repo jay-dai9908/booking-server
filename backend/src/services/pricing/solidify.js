@@ -1,5 +1,6 @@
 import prisma from '../../prismaClient.js';
 import { dateOnly, toTaipeiDateString } from '../../../../shared/time.js';
+import { resolveEffectiveDailyRates } from '../../../../shared/selfService.js';
 import { getDayInfoRange } from '../calendar/dayType.js';
 
 /**
@@ -53,16 +54,14 @@ export async function solidifyDailyPrices({ through, txOrPrisma = prisma } = {})
       continue;
     }
 
-    const isWeekend = dayInfoMap.get(dStr)?.price_type === 'holiday';
-    const defaultHourly = isWeekend
-      ? globalSetting.weekend_hourly_price
-      : globalSetting.weekday_hourly_price;
-    const defaultUnlimited = isWeekend
-      ? globalSetting.weekend_unlimited_price
-      : globalSetting.weekday_unlimited_price;
+    const resolvedRates = resolveEffectiveDailyRates({
+      globalSetting,
+      dailySetting: existing,
+      dayInfo: dayInfoMap.get(dStr)
+    });
 
-    const nextHourly = existing?.hourly_price ?? defaultHourly;
-    const nextUnlimited = existing?.unlimited_price ?? defaultUnlimited;
+    const nextHourly = resolvedRates.hourly_price;
+    const nextUnlimited = resolvedRates.unlimited_price;
 
     if (existing) {
       await client.dailySetting.update({

@@ -49,6 +49,10 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
     `ALTER TABLE "Reservation" ADD COLUMN IF NOT EXISTS "customer_note" TEXT`,
     `ALTER TABLE "Reservation" ADD COLUMN IF NOT EXISTS "admin_note" TEXT`,
 
+    `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "self_weekday_hourly_price" INTEGER`,
+    `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "self_weekday_unlimited_price" INTEGER`,
+    `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "self_weekend_hourly_price" INTEGER`,
+    `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "self_weekend_unlimited_price" INTEGER`,
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "allow_equipment_exceed_pax" BOOLEAN NOT NULL DEFAULT false`,
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "show_equipment_live_stock" BOOLEAN NOT NULL DEFAULT true`,
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "equipment_discount_enabled" BOOLEAN NOT NULL DEFAULT true`,

@@ -110,3 +110,48 @@ export function selfEquipmentTerms(config = {}) {
 
   return { hourly_rate, daily_cap, stock };
 }
+
+/**
+ * 統一解析單日有效入場費率（前後端與固化共用）
+ * 優先序：單日覆蓋 (DailySetting) > 半自助全店預設（僅半自助日）> 一般平假日全店預設 > 預設退回值
+ * 一律使用 ?? 確保 0 元設定不被當成空值。
+ *
+ * @param {{ globalSetting?: object|null, dailySetting?: object|null, dayInfo?: object|null }} [options]
+ * @returns {{ hourly_price: number, unlimited_price: number, base_hourly_price: number, base_unlimited_price: number, allow_unlimited: boolean, is_weekend: boolean, is_self_service: boolean }}
+ */
+export function resolveEffectiveDailyRates({ globalSetting = null, dailySetting = null, dayInfo = null } = {}) {
+  const isSelf = Boolean(dailySetting?.is_self_service) || dayInfo?.type === 'self';
+  const isWeekend = (dayInfo?.price_type ?? 'weekday') === 'holiday';
+
+  const normalHourly = isWeekend
+    ? (globalSetting?.weekend_hourly_price ?? 180)
+    : (globalSetting?.weekday_hourly_price ?? 150);
+  const normalUnlimited = isWeekend
+    ? (globalSetting?.weekend_unlimited_price ?? 1100)
+    : (globalSetting?.weekday_unlimited_price ?? 750);
+
+  const baseHourly = isSelf
+    ? (isWeekend
+        ? (globalSetting?.self_weekend_hourly_price ?? normalHourly)
+        : (globalSetting?.self_weekday_hourly_price ?? normalHourly))
+    : normalHourly;
+
+  const baseUnlimited = isSelf
+    ? (isWeekend
+        ? (globalSetting?.self_weekend_unlimited_price ?? normalUnlimited)
+        : (globalSetting?.self_weekday_unlimited_price ?? normalUnlimited))
+    : normalUnlimited;
+
+  const hourly_price = dailySetting?.hourly_price ?? baseHourly;
+  const unlimited_price = dailySetting?.unlimited_price ?? baseUnlimited;
+
+  return {
+    hourly_price,
+    unlimited_price,
+    base_hourly_price: baseHourly,
+    base_unlimited_price: baseUnlimited,
+    allow_unlimited: dailySetting?.allow_unlimited ?? true,
+    is_weekend: isWeekend,
+    is_self_service: isSelf
+  };
+}

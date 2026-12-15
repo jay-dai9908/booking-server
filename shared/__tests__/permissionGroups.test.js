@@ -56,6 +56,10 @@ test('Round 33 Item 1: GLOBAL_SETTING_FIELD_GROUPS & findSettingGroupForField ca
   }
 
   assert.equal(findSettingGroupForField('weekday_hourly_price'), 'sessions');
+  assert.equal(findSettingGroupForField('self_weekday_hourly_price'), 'sessions');
+  assert.equal(findSettingGroupForField('self_weekday_unlimited_price'), 'sessions');
+  assert.equal(findSettingGroupForField('self_weekend_hourly_price'), 'sessions');
+  assert.equal(findSettingGroupForField('self_weekend_unlimited_price'), 'sessions');
   assert.equal(findSettingGroupForField('announcement_text'), 'sessions');
   assert.equal(findSettingGroupForField('equipment_discount_buy_hours'), 'equipment');
   assert.equal(findSettingGroupForField('line_messaging_token'), 'settings');
