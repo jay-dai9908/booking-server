@@ -29,12 +29,17 @@ export default function PriceCard({
   if (variant === 'compact') {
     const isWeekend = selectedDayPricing?.isWeekend;
     const isSpecial = selectedDayPricing?.dayType === 'special';
+    const isSelf = Boolean(selectedDayPricing?.isSelfService);
     const dayLabel = selectedDateStr ? formatDateShort(selectedDateStr) : '';
     const typeLabel = DAY_TYPE_LABEL[selectedDayPricing?.dayType || 'weekday'] || '平日';
+    const headerTitle = isSelf
+      ? `${dayLabel ? `${dayLabel} · ` : ''}半自助日（${isWeekend ? '假日' : '平日'}）${isSpecial ? ' · 特別價' : ''}`
+      : `${dayLabel} · ${typeLabel}`;
 
     const hourly = selectedDayPricing?.hourly ?? globalSettings?.weekday_hourly_price;
     const unlimited = selectedDayPricing?.cap ?? globalSettings?.weekday_unlimited_price;
     const allowUnlimited = selectedDayPricing?.allowUnlimited !== false;
+    const allowHourly = selectedDayPricing?.allowHourly !== false;
 
     return (
       <div
@@ -50,7 +55,7 @@ export default function PriceCard({
               isWeekend || isSpecial ? 'text-sg-peach-ink' : 'text-sg-brown'
             }`}
           >
-            {dayLabel} · {typeLabel}
+            {headerTitle}
           </span>
           {handleOpenInfo && (
             <button
@@ -71,10 +76,16 @@ export default function PriceCard({
               <Clock className="w-[14px] h-[14px]" strokeWidth={2} />
               計時
             </span>
-            <span className="font-num font-extrabold text-[26px] leading-[1.15] text-sg-brown mt-[2px]">
-              {hourly != null ? formatMoney(hourly) : <Skeleton className="h-7 w-20 inline-block my-1 rounded" />}
+            <span
+              className={`font-num font-extrabold text-[26px] leading-[1.15] mt-[2px] ${
+                !allowHourly ? 'text-sg-full' : 'text-sg-brown'
+              }`}
+            >
+              {!allowHourly ? '—' : hourly != null ? formatMoney(hourly) : <Skeleton className="h-7 w-20 inline-block my-1 rounded" />}
             </span>
-            <span className="text-[12px] text-sg-muted">每小時</span>
+            <span className="text-[12px] text-sg-muted">
+              {!allowHourly ? '半自助日僅開放不限時' : '每小時'}
+            </span>
           </div>
 
           {/* 當日不限時暢玩 */}
@@ -102,16 +113,20 @@ export default function PriceCard({
   // variant === 'full' (Home page)
   const isTodayWeekend = todayPricing?.isWeekend;
   const isTodaySpecial = todayPricing?.dayType === 'special';
+  const isTodaySelf = Boolean(todayPricing?.isSelfService);
   const todayLabel = todayStr ? formatDateShort(todayStr) : '';
   const todayType = DAY_TYPE_LABEL[todayPricing?.dayType || 'weekday'] || '平日';
 
-  let titleText = `今天 ${todayLabel} · ${todayType}`;
+  let titleText = isTodaySelf
+    ? `${todayLabel ? `${todayLabel} · ` : ''}半自助日（${isTodayWeekend ? '假日' : '平日'}）${isTodaySpecial ? ' · 特別價' : ''}`
+    : `今天 ${todayLabel} · ${todayType}`;
   let toggleText = isTodayWeekend ? '看平日價格' : '看假日價格';
   let isPinkHeader = isTodayWeekend || isTodaySpecial;
 
   let hourly = todayPricing?.hourly ?? globalSettings?.weekday_hourly_price;
   let unlimited = todayPricing?.cap ?? globalSettings?.weekday_unlimited_price;
   let allowUnlimited = todayPricing?.allowUnlimited !== false;
+  let allowHourly = todayPricing?.allowHourly !== false;
 
   if (viewOverride === 'weekend') {
     titleText = '假日（六、日）';
@@ -120,6 +135,7 @@ export default function PriceCard({
     hourly = globalSettings?.weekend_hourly_price;
     unlimited = globalSettings?.weekend_unlimited_price;
     allowUnlimited = true;
+    allowHourly = true;
   } else if (viewOverride === 'weekday') {
     titleText = '平日（一到五）';
     toggleText = '看今天價格';
@@ -127,7 +143,18 @@ export default function PriceCard({
     hourly = globalSettings?.weekday_hourly_price;
     unlimited = globalSettings?.weekday_unlimited_price;
     allowUnlimited = true;
+    allowHourly = true;
   }
+
+  const g = globalSettings || {};
+  const hasSelfPricing = [
+    g.self_weekday_hourly_price,
+    g.self_weekday_unlimited_price,
+    g.self_weekend_hourly_price,
+    g.self_weekend_unlimited_price
+  ].some((v) => v !== null && v !== undefined);
+  const selfWdCap = g.self_weekday_unlimited_price ?? g.weekday_unlimited_price;
+  const selfWeCap = g.self_weekend_unlimited_price ?? g.weekend_unlimited_price;
 
   const handleToggle = () => {
     if (viewOverride !== null) {
@@ -172,10 +199,16 @@ export default function PriceCard({
             <Clock className="w-[14px] h-[14px]" strokeWidth={2} />
             計時
           </span>
-          <span className="font-num font-extrabold text-[26px] leading-[1.15] text-sg-brown mt-[2px]">
-            {hourly != null ? formatMoney(hourly) : <Skeleton className="h-7 w-20 inline-block my-1 rounded" />}
+          <span
+            className={`font-num font-extrabold text-[26px] leading-[1.15] mt-[2px] ${
+              !allowHourly ? 'text-sg-full' : 'text-sg-brown'
+            }`}
+          >
+            {!allowHourly ? '—' : hourly != null ? formatMoney(hourly) : <Skeleton className="h-7 w-20 inline-block my-1 rounded" />}
           </span>
-          <span className="text-[12px] text-sg-muted">每小時</span>
+          <span className="text-[12px] text-sg-muted">
+            {!allowHourly ? '半自助日僅開放不限時' : '每小時'}
+          </span>
         </div>
 
         {/* 當日不限時暢玩 */}
@@ -197,8 +230,24 @@ export default function PriceCard({
         </div>
       </div>
 
-      <div className="text-[12px] text-sg-muted px-[14px] pt-2 pb-[10px] border-t border-dashed border-sg-line">
-        每位都附傳統拼豆板、豆子無限使用
+      <div className="text-[12px] text-sg-muted px-[14px] pt-2 pb-[10px] border-t border-dashed border-sg-line grid gap-1">
+        <div>每位都附傳統拼豆板、豆子無限使用</div>
+        {hasSelfPricing && (
+          <div data-testid="price-card-self-note" className="flex items-center justify-between gap-2 text-[12px]">
+            <span>
+              半自助日不限時：平日 {selfWdCap != null ? formatMoney(selfWdCap) : '—'} · 假日 {selfWeCap != null ? formatMoney(selfWeCap) : '—'}
+            </span>
+            {handleOpenInfo && (
+              <button
+                type="button"
+                onClick={handleOpenInfo}
+                className="text-sg-brown font-bold underline shrink-0"
+              >
+                價格說明
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

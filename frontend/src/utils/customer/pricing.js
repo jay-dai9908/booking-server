@@ -2,6 +2,7 @@ import { calculateEquipmentChargeableHours } from '../equipmentPricing.js';
 import { boardDiscountTexts } from './discountText.js';
 import { toDateObj, formatMoney } from './format.js';
 import { computeDayInfo } from '../../../../shared/dayType.js';
+import { resolveEffectiveDailyRates } from '../../../../shared/selfService.js';
 
 export function parseYMD(dateStr) {
   if (!dateStr) return new Date();
@@ -11,22 +12,30 @@ export function parseYMD(dateStr) {
 
 
 export function getDayPricing(dateStr, global, daily) {
+  const dayInfo = computeDayInfo({ date: dateStr, dailySetting: daily, bookableSessionCount: 1 });
   const resolvedPriceType =
     daily?.price_type === 'holiday' || daily?.price_type === 'weekday'
       ? daily.price_type
-      : computeDayInfo({ date: dateStr, dailySetting: daily, bookableSessionCount: 1 }).price_type;
-  const isWeekend = resolvedPriceType === 'holiday';
-  const baseHourly = isWeekend ? global?.weekend_hourly_price : global?.weekday_hourly_price;
-  const baseCap = isWeekend ? global?.weekend_unlimited_price : global?.weekday_unlimited_price;
-  const hourly = daily?.hourly_price ?? baseHourly ?? 0;
-  const cap = daily?.unlimited_price ?? baseCap ?? 0;
-  const isSpecial = hourly !== baseHourly || cap !== baseCap;
+      : dayInfo.price_type;
+  const rates = resolveEffectiveDailyRates({
+    globalSetting: global,
+    dailySetting: daily,
+    dayInfo: { ...dayInfo, price_type: resolvedPriceType }
+  });
+  const isSpecial =
+    rates.hourly_price !== rates.base_hourly_price ||
+    rates.unlimited_price !== rates.base_unlimited_price;
+  const isSelfService = rates.is_self_service;
   return {
-    isWeekend,
-    dayType: isSpecial ? 'special' : isWeekend ? 'weekend' : 'weekday',
-    hourly,
-    cap,
-    allowUnlimited: daily?.allow_unlimited ?? true,
+    isWeekend: rates.is_weekend,
+    isSelfService,
+    dayType: isSpecial ? 'special' : rates.is_weekend ? 'weekend' : 'weekday',
+    hourly: rates.hourly_price,
+    cap: rates.unlimited_price,
+    base_hourly_price: rates.base_hourly_price,
+    base_unlimited_price: rates.base_unlimited_price,
+    allowUnlimited: rates.allow_unlimited,
+    allowHourly: isSelfService ? Boolean(daily?.self_allow_hourly) : true,
   };
 }
 

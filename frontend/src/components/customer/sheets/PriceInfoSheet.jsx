@@ -42,6 +42,17 @@ export default function PriceInfoSheet({
   const weekendCap = g.weekend_unlimited_price;
   const hasPricing = weekdayHourly != null;
 
+  const hasSelfDefaults = [
+    g.self_weekday_hourly_price,
+    g.self_weekday_unlimited_price,
+    g.self_weekend_hourly_price,
+    g.self_weekend_unlimited_price
+  ].some((v) => v !== null && v !== undefined);
+  const selfWeekdayHourly = g.self_weekday_hourly_price;
+  const selfWeekdayCap = g.self_weekday_unlimited_price ?? weekdayCap;
+  const selfWeekendHourly = g.self_weekend_hourly_price;
+  const selfWeekendCap = g.self_weekend_unlimited_price ?? weekendCap;
+
   const discountCfg = buildDiscountConfig(g);
   const discountTexts = hasPricing ? boardDiscountTexts(discountCfg) : null;
 
@@ -67,7 +78,10 @@ export default function PriceInfoSheet({
   }
 
   const isSpecial = dayPricing?.dayType === 'special';
-  const specialTitle = dateStr ? `${formatDateShort(dateStr)}特別價` : (dayPricing?.specialLabel || '特別價');
+  const isSpecialSelf = Boolean(isSpecial && dayPricing?.isSelfService);
+  const specialTitle = dateStr
+    ? `${formatDateShort(dateStr)}${isSpecialSelf ? '半自助特別價' : '特別價'}`
+    : (dayPricing?.specialLabel || (isSpecialSelf ? '半自助特別價' : '特別價'));
 
   return (
     <BottomSheet isOpen={isOpen} onClose={onClose} title="價格說明">
@@ -85,15 +99,31 @@ export default function PriceInfoSheet({
                 <div className="text-[13px] font-bold text-sg-brown">
                   {specialTitle}
                 </div>
-                <div className="flex items-baseline">
-                  <span className="font-num font-extrabold text-[18px] text-sg-brown">
-                    {formatMoney(dayPricing.hourly)}
-                  </span>
-                  <span className="text-[12px] font-bold text-sg-brown"> / 小時</span>
-                </div>
-                <div className="sg-small">
-                  不限時封頂 {formatMoney(dayPricing.cap)} / 人
-                </div>
+                {(!isSpecialSelf || dayPricing?.allowHourly !== false) ? (
+                  <>
+                    <div className="flex items-baseline">
+                      <span className="font-num font-extrabold text-[18px] text-sg-brown">
+                        {formatMoney(dayPricing.hourly)}
+                      </span>
+                      <span className="text-[12px] font-bold text-sg-brown"> / 小時</span>
+                    </div>
+                    <div className="sg-small">
+                      不限時封頂 {formatMoney(dayPricing.cap)} / 人
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-baseline">
+                      <span className="font-num font-extrabold text-[18px] text-sg-brown">
+                        {formatMoney(dayPricing.cap)}
+                      </span>
+                      <span className="text-[12px] font-bold text-sg-brown"> / 人（當日不限時）</span>
+                    </div>
+                    <div className="sg-small">
+                      半自助日僅開放不限時暢玩
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
@@ -103,35 +133,78 @@ export default function PriceInfoSheet({
                 <Skeleton className="h-[84px] rounded-[12px]" />
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2">
-                {/* Weekday */}
-                <div className="grid gap-[2px] rounded-[12px] bg-sg-bg p-[10px]">
-                  <div className="text-[13px] font-bold">平日（一到五）</div>
-                  <div className="flex items-baseline">
-                    <span className="font-num font-extrabold text-[18px] text-sg-brown">
-                      {formatMoney(weekdayHourly)}
-                    </span>
-                    <span className="text-[12px] font-bold"> / 小時</span>
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  {/* Weekday */}
+                  <div className="grid gap-[2px] rounded-[12px] bg-sg-bg p-[10px]">
+                    <div className="text-[13px] font-bold">平日（一到五）</div>
+                    <div className="flex items-baseline">
+                      <span className="font-num font-extrabold text-[18px] text-sg-brown">
+                        {formatMoney(weekdayHourly)}
+                      </span>
+                      <span className="text-[12px] font-bold"> / 小時</span>
+                    </div>
+                    <div className="sg-small">
+                      不限時封頂 {formatMoney(weekdayCap)} / 人
+                    </div>
                   </div>
-                  <div className="sg-small">
-                    不限時封頂 {formatMoney(weekdayCap)} / 人
+
+                  {/* Weekend */}
+                  <div className="grid gap-[2px] rounded-[12px] bg-sg-peach-soft p-[10px]">
+                    <div className="text-[13px] font-bold text-sg-peach-ink">假日（六、日）</div>
+                    <div className="flex items-baseline">
+                      <span className="font-num font-extrabold text-[18px] text-sg-brown">
+                        {formatMoney(weekendHourly)}
+                      </span>
+                      <span className="text-[12px] font-bold"> / 小時</span>
+                    </div>
+                    <div className="sg-small">
+                      不限時封頂 {formatMoney(weekendCap)} / 人
+                    </div>
                   </div>
                 </div>
 
-                {/* Weekend */}
-                <div className="grid gap-[2px] rounded-[12px] bg-sg-peach-soft p-[10px]">
-                  <div className="text-[13px] font-bold text-sg-peach-ink">假日（六、日）</div>
-                  <div className="flex items-baseline">
-                    <span className="font-num font-extrabold text-[18px] text-sg-brown">
-                      {formatMoney(weekendHourly)}
-                    </span>
-                    <span className="text-[12px] font-bold"> / 小時</span>
+                {hasSelfDefaults && (
+                  <div
+                    data-testid="price-info-self-section"
+                    className="grid gap-2 rounded-[12px] border border-[#DFDDD7] bg-[#FAF7F2] p-[10px]"
+                  >
+                    <div className="text-[13px] font-bold text-[#3E332B]">
+                      半自助日（須提前預約預付）
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="grid gap-[2px] rounded-[10px] bg-white border border-[#E8DEC8] p-2.5">
+                        <div className="text-[12.5px] font-bold text-sg-ink">平日半自助</div>
+                        <div className="flex items-baseline">
+                          <span className="font-num font-extrabold text-[17px] text-sg-brown">
+                            {selfWeekdayCap != null ? formatMoney(selfWeekdayCap) : '—'}
+                          </span>
+                          <span className="text-[11.5px] font-bold text-sg-muted ml-0.5">/ 人（不限時）</span>
+                        </div>
+                        {selfWeekdayHourly != null && (
+                          <div className="text-[11.5px] text-sg-muted">
+                            計時 {formatMoney(selfWeekdayHourly)} / 小時
+                          </div>
+                        )}
+                      </div>
+                      <div className="grid gap-[2px] rounded-[10px] bg-white border border-[#E8DEC8] p-2.5">
+                        <div className="text-[12.5px] font-bold text-sg-peach-ink">假日半自助</div>
+                        <div className="flex items-baseline">
+                          <span className="font-num font-extrabold text-[17px] text-sg-brown">
+                            {selfWeekendCap != null ? formatMoney(selfWeekendCap) : '—'}
+                          </span>
+                          <span className="text-[11.5px] font-bold text-sg-muted ml-0.5">/ 人（不限時）</span>
+                        </div>
+                        {selfWeekendHourly != null && (
+                          <div className="text-[11.5px] text-sg-muted">
+                            計時 {formatMoney(selfWeekendHourly)} / 小時
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                  <div className="sg-small">
-                    不限時封頂 {formatMoney(weekendCap)} / 人
-                  </div>
-                </div>
-              </div>
+                )}
+              </>
             )}
 
             <ul className="list-disc pl-[1.1em] grid gap-1 text-[12.5px] text-sg-muted">
