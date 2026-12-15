@@ -19,12 +19,19 @@ import {
   Cpu,
   Bell,
   CheckSquare,
-  Square
+  Square,
+  ExternalLink
 } from 'lucide-react';
 import api from '../../api/axios';
 import { toTaipeiDateString } from '@shared/time.js';
 import { rgbaToRgb565, rgb565ToRgba, SLIDE_WIDTH, SLIDE_HEIGHT } from '../../utils/admin/rgb565';
 import { METHOD_LABELS, RESULT_LABELS, RESULT_STYLES } from '../../utils/admin/kioskLabels';
+import {
+  DEFAULT_GUIDE_CONFIG,
+  SELF_GUIDE_SLOTS,
+  invalidatePublicSelfGuideCache,
+  resolveSelfGuideAssetUrl
+} from '../../utils/customer/selfGuideDefaults';
 
 const MODE_LABELS = {
   self: '半自助日',
@@ -137,6 +144,14 @@ export default function KioskPage() {
   const [loadingRecipients, setLoadingRecipients] = useState(false);
   const [savingRecipients, setSavingRecipients] = useState(false);
 
+  // 進店引導設定與 9 張實景圖片（Round 61）
+  const [guideForm, setGuideForm] = useState(() => ({ ...DEFAULT_GUIDE_CONFIG }));
+  const [savingGuideConfig, setSavingGuideConfig] = useState(false);
+  const [guideSlots, setGuideSlots] = useState([]);
+  const [loadingGuideAssets, setLoadingGuideAssets] = useState(false);
+  const [uploadingGuideSlot, setUploadingGuideSlot] = useState('');
+  const [deletingGuideSlot, setDeletingGuideSlot] = useState('');
+
   const [notice, setNotice] = useState(null);
 
   const showNotice = (type, text) => {
@@ -159,6 +174,12 @@ export default function KioskPage() {
         setContactForm({
           line_url: data.settings.line_url || '',
           line_id: data.settings.line_id || ''
+        });
+        setGuideForm({
+          ...DEFAULT_GUIDE_CONFIG,
+          ...(data.settings.guide_config && typeof data.settings.guide_config === 'object'
+            ? data.settings.guide_config
+            : {})
         });
       }
     } catch (err) {
@@ -223,12 +244,25 @@ export default function KioskPage() {
     }
   }, []);
 
+  const fetchGuideAssets = useCallback(async () => {
+    setLoadingGuideAssets(true);
+    try {
+      const res = await api.get('/kiosk/admin/guide-assets');
+      setGuideSlots(Array.isArray(res.data?.slots) ? res.data.slots : []);
+    } catch (err) {
+      console.warn('Failed to load guide assets:', err);
+    } finally {
+      setLoadingGuideAssets(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchOverview();
     fetchSlides();
     fetchFirmwares();
     fetchRecipients();
-  }, [fetchOverview, fetchSlides, fetchFirmwares, fetchRecipients]);
+    fetchGuideAssets();
+  }, [fetchOverview, fetchSlides, fetchFirmwares, fetchRecipients, fetchGuideAssets]);
 
   useEffect(() => {
     fetchLogs(logDate);
@@ -628,6 +662,89 @@ export default function KioskPage() {
     }
   };
 
+  const handleSaveGuideConfig = async (e) => {
+    e.preventDefault();
+    setSavingGuideConfig(true);
+    try {
+      await api.put('/kiosk/settings', {
+        guide_config_json: {
+          wifi_ssid: String(guideForm.wifi_ssid || '').trim(),
+          wifi_password: String(guideForm.wifi_password || '').trim(),
+          iron_pickup_note: String(guideForm.iron_pickup_note || '').trim(),
+          food_rule: String(guideForm.food_rule || '').trim(),
+          smart_board_guide_enabled: Boolean(guideForm.smart_board_guide_enabled),
+          external_5f_guide_enabled: Boolean(guideForm.external_5f_guide_enabled)
+        }
+      });
+      invalidatePublicSelfGuideCache();
+      showNotice('success', '半自助進店引導設定已儲存');
+      fetchOverview();
+    } catch (err) {
+      showNotice('error', err.response?.data?.error || '儲存進店引導設定失敗');
+    } finally {
+      setSavingGuideConfig(false);
+    }
+  };
+
+  const handleUploadGuideAsset = async (slotKey, file) => {
+    if (!file) return;
+    setUploadingGuideSlot(slotKey);
+    try {
+      const bitmapUrl = URL.createObjectURL(file);
+      let compressedBuf = null;
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = reject;
+          el.src = bitmapUrl;
+        });
+        const maxSide = 1280;
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const targetW = Math.max(1, Math.round((img.width || 1) * scale));
+        const targetH = Math.max(1, Math.round((img.height || 1) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const blob = await new Promise((resolve, reject) => {
+          canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('圖片壓縮失敗'))), 'image/jpeg', 0.85);
+        });
+        compressedBuf = await blob.arrayBuffer();
+      } finally {
+        URL.revokeObjectURL(bitmapUrl);
+      }
+
+      await api.put(`/kiosk/admin/guide-assets/${slotKey}`, compressedBuf, {
+        headers: { 'Content-Type': 'image/jpeg' }
+      });
+      invalidatePublicSelfGuideCache();
+      showNotice('success', `已上傳 ${slotKey} 實景圖片`);
+      await fetchGuideAssets();
+    } catch (err) {
+      showNotice('error', err.response?.data?.message || err.response?.data?.error || `上傳 ${slotKey} 失敗`);
+    } finally {
+      setUploadingGuideSlot('');
+    }
+  };
+
+  const handleDeleteGuideAsset = async (slotKey) => {
+    setDeletingGuideSlot(slotKey);
+    try {
+      await api.delete(`/kiosk/admin/guide-assets/${slotKey}`);
+      invalidatePublicSelfGuideCache();
+      showNotice('success', `已移除 ${slotKey} 自訂圖片並恢復預設`);
+      await fetchGuideAssets();
+    } catch (err) {
+      showNotice('error', err.response?.data?.message || err.response?.data?.error || `移除 ${slotKey} 失敗`);
+    } finally {
+      setDeletingGuideSlot('');
+    }
+  };
+
   const handleToggleRevealCode = async () => {
     if (revealedCode !== null) {
       setRevealedCode(null);
@@ -750,7 +867,8 @@ export default function KioskPage() {
               { id: 'overview', label: '裝置概覽' },
               { id: 'carousel', label: '待機輪播' },
               { id: 'firmware', label: 'OTA 韌體' },
-              { id: 'logs', label: '異常與紀錄' }
+              { id: 'logs', label: '異常與紀錄' },
+              { id: 'guide', label: '進店引導' }
             ].map((tab) => {
               const isSelected = activeTab === tab.id;
               return (
@@ -1628,6 +1746,243 @@ export default function KioskPage() {
           </section>
           </>
           )}
+
+          {activeTab === 'guide' && (() => {
+            const serverSlotMap = new Map((guideSlots || []).map((s) => [s.slot_key, s]));
+            const uploadedCount = SELF_GUIDE_SLOTS.filter((spec) => Boolean(serverSlotMap.get(spec.slot_key)?.uploaded)).length;
+            const totalSlots = SELF_GUIDE_SLOTS.length;
+            const pct = Math.round((uploadedCount / totalSlots) * 100);
+
+            return (
+              <div data-testid="kiosk-guide-section" className="lg:col-span-2 space-y-5">
+                {/* 1. 半自助進店小抄與教學開關 */}
+                <section className="bg-white border border-stone-200 rounded-xl shadow-sm p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-bold text-stone-800">半自助日進店小抄與教學設定</h2>
+                      <p className="text-xs text-stone-500 mt-0.5">
+                        儲存後將同步顯示於顧客進場卡（已進場）與免登入公開指南頁
+                      </p>
+                    </div>
+                    <a
+                      href="/guide/self-service"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="guide-preview-public-link"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-xs font-semibold text-stone-700"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>開啟免登入公開指南頁</span>
+                    </a>
+                  </div>
+
+                  <form onSubmit={handleSaveGuideConfig} className="space-y-3 text-sm">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <label className="block space-y-1">
+                        <span className="text-xs font-semibold text-stone-700">店內 Wi-Fi 名稱</span>
+                        <input
+                          type="text"
+                          maxLength={300}
+                          data-testid="guide-wifi-ssid"
+                          value={guideForm.wifi_ssid || ''}
+                          onChange={(e) => setGuideForm((f) => ({ ...f, wifi_ssid: e.target.value }))}
+                          placeholder="留空則顯示「依店內現場公告」"
+                          className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-xs font-semibold text-stone-700">店內 Wi-Fi 密碼</span>
+                        <input
+                          type="text"
+                          maxLength={300}
+                          data-testid="guide-wifi-password"
+                          value={guideForm.wifi_password || ''}
+                          onChange={(e) => setGuideForm((f) => ({ ...f, wifi_password: e.target.value }))}
+                          placeholder="設定後顧客端才會出現「複製密碼」按鈕"
+                          className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                        />
+                      </label>
+                    </div>
+
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-stone-700">燙豆取件說明</span>
+                      <textarea
+                        rows={2}
+                        maxLength={300}
+                        data-testid="guide-iron-pickup-note"
+                        value={guideForm.iron_pickup_note || ''}
+                        onChange={(e) => setGuideForm((f) => ({ ...f, iron_pickup_note: e.target.value }))}
+                        className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                      />
+                    </label>
+
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold text-stone-700">飲食規定</span>
+                      <textarea
+                        rows={2}
+                        maxLength={300}
+                        data-testid="guide-food-rule"
+                        value={guideForm.food_rule || ''}
+                        onChange={(e) => setGuideForm((f) => ({ ...f, food_rule: e.target.value }))}
+                        className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                      />
+                    </label>
+
+                    <div className="flex flex-wrap gap-4 pt-1">
+                      <label className="inline-flex items-center gap-2 text-sm text-stone-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          data-testid="guide-smart-board-toggle"
+                          checked={guideForm.smart_board_guide_enabled !== false}
+                          onChange={(e) => setGuideForm((f) => ({ ...f, smart_board_guide_enabled: e.target.checked }))}
+                          className="w-4 h-4 accent-sg-brown"
+                        />
+                        <span>步驟 3 顯示 PixDotDot 智能板教學</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-sm text-stone-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          data-testid="guide-ext5f-toggle"
+                          checked={guideForm.external_5f_guide_enabled !== false}
+                          onChange={(e) => setGuideForm((f) => ({ ...f, external_5f_guide_enabled: e.target.checked }))}
+                          className="w-4 h-4 accent-sg-brown"
+                        />
+                        <span>小抄內顯示 5F 外部洗手間／垃圾桶路線圖</span>
+                      </label>
+                    </div>
+
+                    <div className="pt-1">
+                      <button
+                        type="submit"
+                        disabled={savingGuideConfig}
+                        data-testid="guide-config-save-btn"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sg-brown text-white text-sm font-medium hover:opacity-95 disabled:opacity-50"
+                      >
+                        <Save className="w-4 h-4" />
+                        {savingGuideConfig ? '儲存中...' : '儲存進店引導設定'}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+
+                {/* 2. 9 張實景圖片管理格 */}
+                <section className="bg-white border border-stone-200 rounded-xl shadow-sm p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-bold text-stone-800">半自助進店實景圖片管理（共 9 槽位）</h2>
+                      <p className="text-xs text-stone-500 mt-0.5">
+                        選取照片後會自動壓縮為最長邊 1280px JPEG 上傳（&lt; 2 MB）；EXT-01～EXT-03 未自訂時自動使用內建 5F 實拍圖
+                      </p>
+                    </div>
+                    <div className="text-sm font-bold text-emerald-800 font-num">
+                      已自訂上傳 {uploadedCount} / {totalSlots} 張
+                    </div>
+                  </div>
+
+                  <div className="h-2.5 bg-stone-100 rounded-full overflow-hidden">
+                    <div className="h-full bg-emerald-700 transition-all" style={{ width: `${pct}%` }} />
+                  </div>
+
+                  {loadingGuideAssets ? (
+                    <div className="py-6 text-center text-sm text-stone-500">載入圖片槽位狀態中...</div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                      {SELF_GUIDE_SLOTS.map((spec) => {
+                        const serverSlot = serverSlotMap.get(spec.slot_key);
+                        const isUploaded = Boolean(serverSlot?.uploaded && serverSlot?.url);
+                        const previewSrc = isUploaded
+                          ? resolveSelfGuideAssetUrl(serverSlot.url)
+                          : spec.defaultAsset || '';
+                        const isUploading = uploadingGuideSlot === spec.slot_key;
+                        const isDeleting = deletingGuideSlot === spec.slot_key;
+
+                        return (
+                          <article
+                            key={spec.slot_key}
+                            data-testid={`guide-asset-card-${spec.slot_key}`}
+                            className={`rounded-xl border p-3.5 flex flex-col gap-2.5 ${
+                              isUploaded
+                                ? 'border-emerald-300 bg-emerald-50/40'
+                                : 'border-stone-200 bg-white'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-xs font-extrabold text-sg-brown">
+                                {spec.slot_key}
+                              </span>
+                              <span
+                                className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                                  spec.priority === 'P0'
+                                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}
+                              >
+                                {isUploaded ? '已自訂上傳' : spec.priorityLabel}
+                              </span>
+                            </div>
+
+                            <h3 className="text-sm font-bold text-stone-800 leading-snug">{spec.title}</h3>
+
+                            <div className="aspect-video rounded-lg overflow-hidden border border-stone-200 bg-stone-100 grid place-items-center">
+                              {previewSrc ? (
+                                <img
+                                  src={previewSrc}
+                                  alt={spec.title}
+                                  className="w-full h-full object-cover block"
+                                />
+                              ) : (
+                                <div className="px-3 text-center text-xs text-stone-500">
+                                  <ImageIcon className="w-6 h-6 mx-auto mb-1 text-stone-400" />
+                                  <span>尚未上傳實景照（顧客端顯示預設示意圖）</span>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="text-xs text-stone-600 space-y-1 flex-1">
+                              <div><strong className="text-stone-800">規格：</strong>{spec.ratio}</div>
+                              <div><strong className="text-stone-800">重點：</strong>{spec.shootTip}</div>
+                            </div>
+
+                            <div className="pt-2 border-t border-stone-200 flex flex-wrap items-center justify-between gap-2">
+                              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sg-brown/30 bg-amber-50/60 hover:bg-amber-100/70 text-xs font-bold text-sg-brown cursor-pointer">
+                                <Upload className="w-3.5 h-3.5" />
+                                <span>{isUploading ? '上傳中...' : isUploaded ? '重新上傳' : '選擇照片上傳'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  disabled={isUploading}
+                                  data-testid={`guide-asset-input-${spec.slot_key}`}
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (file) handleUploadGuideAsset(spec.slot_key, file);
+                                  }}
+                                  className="sr-only"
+                                />
+                              </label>
+
+                              {isUploaded && (
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  data-testid={`guide-asset-delete-${spec.slot_key}`}
+                                  onClick={() => handleDeleteGuideAsset(spec.slot_key)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-rose-50 hover:border-rose-300 text-xs font-semibold text-stone-700 hover:text-rose-700 disabled:opacity-50"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>{isDeleting ? '移除中...' : '移除恢復預設'}</span>
+                                </button>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </div>
+            );
+          })()}
           </div>
         </div>
       )}

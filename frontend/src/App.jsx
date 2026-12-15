@@ -15,6 +15,7 @@ const Booking = lazy(() => import('./pages/Customer/Booking'));
 const Preview = lazy(() => import('./pages/Customer/Preview'));
 const HistoryPage = lazy(() => import('./pages/Customer/HistoryPage'));
 const ShopPage = lazy(() => import('./pages/Customer/ShopPage'));
+const SelfServiceGuidePage = lazy(() => import('./pages/Customer/SelfServiceGuidePage'));
 
 // Admin Pages (Lazy-loaded via Code Splitting)
 const AdminLogin = lazy(() => import('./pages/Admin/Login'));
@@ -61,10 +62,14 @@ function RegisterRouteGuard({ userRole, setUserRole }) {
 function App() {
   const [userRole, setUserRole] = useState(null); // 'customer', 'temp_customer', 'admin', or null
   const [initialAdminInfo, setInitialAdminInfo] = useState(null);
-  const [loading, setLoading] = useState(() => !window.location.pathname.startsWith('/display'));
+  const [loading, setLoading] = useState(
+    () =>
+      !window.location.pathname.startsWith('/display') &&
+      !window.location.pathname.startsWith('/guide')
+  );
 
   useEffect(() => {
-    if (window.location.pathname.startsWith('/display')) {
+    if (window.location.pathname.startsWith('/display') || window.location.pathname.startsWith('/guide')) {
       setLoading(false);
       return;
     }
@@ -74,7 +79,8 @@ function App() {
           window.location.pathname.startsWith('/admin') ||
           window.location.pathname.startsWith('/shop') ||
           window.location.pathname.startsWith('/preorder') ||
-          window.location.pathname.startsWith('/preview');
+          window.location.pathname.startsWith('/preview') ||
+          window.location.pathname.startsWith('/guide');
         // Never block /admin, /shop, or /preview routes waiting on external ipify.org IP lookup
         const info = isFastLoadPath ? getBrowserClientInfo() : await getBrowserClientInfoAsync();
         const searchParams = new URLSearchParams(window.location.search);
@@ -138,6 +144,7 @@ function App() {
           {/* Customer Routes */}
           <Route path="/" element={<Home userRole={userRole} />} />
           <Route path="/preview" element={<Preview />} />
+          <Route path="/guide/self-service" element={<SelfServiceGuidePage />} />
           <Route 
             path="/register" 
             element={<RegisterRouteGuard userRole={userRole} setUserRole={setUserRole} />} 
