@@ -24,6 +24,13 @@ import {
   updateAlertRecipientsHandler,
   sendTestAlertHandler
 } from '../controllers/kioskController.js';
+import {
+  getPublicSelfGuideHandler,
+  getSelfGuideFileHandler,
+  listAdminGuideAssetsHandler,
+  uploadAdminGuideAssetHandler,
+  deleteAdminGuideAssetHandler
+} from '../controllers/selfGuideController.js';
 import { verifyToken, requireAnyPermission, requirePermissionGroup } from '../middlewares/authMiddleware.js';
 import { KIOSK_SETTINGS_WRITE } from '../middlewares/permissionGroups.js';
 import { kioskEnvelope } from '../middlewares/kioskEnvelope.js';
@@ -77,6 +84,19 @@ router.post('/admin/alerts/test', verifyToken, requireAnyPermission(['settings']
 router.get('/files/floor-map/:version.json', getFloorMapFileHandler);
 router.get('/files/slides/:id.bin', downloadSlideHandler);
 router.get('/files/firmware/:id.bin', downloadFirmwareHandler);
+
+// 半自助進店實景引導公開 API 與後台管理端點
+router.get('/public/self-guide', getPublicSelfGuideHandler);
+router.get('/files/guide/:slotKey/:sha256', getSelfGuideFileHandler);
+router.get('/admin/guide-assets', verifyToken, requireAnyPermission(['settings']), listAdminGuideAssetsHandler);
+router.put(
+  '/admin/guide-assets/:slotKey',
+  verifyToken,
+  requireAnyPermission(['settings']),
+  express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '2mb' }),
+  uploadAdminGuideAssetHandler
+);
+router.delete('/admin/guide-assets/:slotKey', verifyToken, requireAnyPermission(['settings']), deleteAdminGuideAssetHandler);
 
 // 報到機 SGK1 v1 加密通訊端點
 router.post('/v1/sync', kioskEnvelope('sync'), postKioskSyncHandler);

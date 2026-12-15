@@ -812,7 +812,18 @@ model KioskSetting {
   fw_policy                String    @default("none")
   fw_policy_set_at         DateTime?
   alert_user_ids           Json?
+  guide_config_json        Json?
   updated_at               DateTime  @default(now()) @updatedAt
+}
+
+model SelfGuideAsset {
+  id         Int      @id @default(autoincrement())
+  slot_key   String   @unique
+  title      String?
+  mime       String
+  sha256     String
+  bytes      Bytes
+  updated_at DateTime @default(now()) @updatedAt
 }
 
 model KioskSlide {

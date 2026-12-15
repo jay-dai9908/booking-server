@@ -800,7 +800,20 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
     `ALTER TABLE "KioskSetting" ADD COLUMN IF NOT EXISTS "fw_policy" TEXT NOT NULL DEFAULT 'none'`,
     `ALTER TABLE "KioskSetting" ADD COLUMN IF NOT EXISTS "fw_policy_set_at" TIMESTAMP(3)`,
     `ALTER TABLE "KioskSetting" ADD COLUMN IF NOT EXISTS "alert_user_ids" JSONB`,
+    `ALTER TABLE "KioskSetting" ADD COLUMN IF NOT EXISTS "guide_config_json" JSONB`,
     `ALTER TABLE "KioskDevice" ADD COLUMN IF NOT EXISTS "offline_alerted_at" TIMESTAMP(3)`,
+
+    `CREATE TABLE IF NOT EXISTS "SelfGuideAsset" (
+      "id" SERIAL NOT NULL,
+      "slot_key" TEXT NOT NULL,
+      "title" TEXT,
+      "mime" TEXT NOT NULL,
+      "sha256" TEXT NOT NULL,
+      "bytes" BYTEA NOT NULL,
+      "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "SelfGuideAsset_pkey" PRIMARY KEY ("id")
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "SelfGuideAsset_slot_key_key" ON "SelfGuideAsset"("slot_key")`,
 
     `CREATE TABLE IF NOT EXISTS "KioskSlide" (
       "id" SERIAL NOT NULL,

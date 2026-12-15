@@ -5,6 +5,77 @@ import auditService from '../services/audit/auditService.js';
 import { diffFields } from '../services/audit/settingAudit.js';
 import { getAdminDeviceInfo } from '../utils/deviceParser.js';
 
+export const DEFAULT_GUIDE_CONFIG = Object.freeze({
+  wifi_ssid: '',
+  wifi_password: '',
+  iron_pickup_note: '店員到店熨燙完成並裝袋後，將透過官方 LINE 通知您取件；可於營業時間內至門市自取。',
+  food_rule: '可攜帶味道不要太重的食物與飲料。',
+  smart_board_guide_enabled: true,
+  external_5f_guide_enabled: true
+});
+
+const GUIDE_STRING_KEYS = ['wifi_ssid', 'wifi_password', 'iron_pickup_note', 'food_rule'];
+const GUIDE_BOOL_KEYS = ['smart_board_guide_enabled', 'external_5f_guide_enabled'];
+const GUIDE_ALLOWED_KEYS = new Set([...GUIDE_STRING_KEYS, ...GUIDE_BOOL_KEYS]);
+
+/**
+ * 將資料庫 guide_config_json 與預設值安全合併
+ */
+export function mergeGuideConfig(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  return {
+    wifi_ssid: typeof src.wifi_ssid === 'string' ? src.wifi_ssid.trim() : DEFAULT_GUIDE_CONFIG.wifi_ssid,
+    wifi_password: typeof src.wifi_password === 'string' ? src.wifi_password.trim() : DEFAULT_GUIDE_CONFIG.wifi_password,
+    iron_pickup_note:
+      typeof src.iron_pickup_note === 'string' && src.iron_pickup_note.trim()
+        ? src.iron_pickup_note.trim()
+        : DEFAULT_GUIDE_CONFIG.iron_pickup_note,
+    food_rule:
+      typeof src.food_rule === 'string' && src.food_rule.trim()
+        ? src.food_rule.trim()
+        : DEFAULT_GUIDE_CONFIG.food_rule,
+    smart_board_guide_enabled:
+      typeof src.smart_board_guide_enabled === 'boolean'
+        ? src.smart_board_guide_enabled
+        : DEFAULT_GUIDE_CONFIG.smart_board_guide_enabled,
+    external_5f_guide_enabled:
+      typeof src.external_5f_guide_enabled === 'boolean'
+        ? src.external_5f_guide_enabled
+        : DEFAULT_GUIDE_CONFIG.external_5f_guide_enabled
+  };
+}
+
+/**
+ * 驗證 guide_config_json 白名單與型別／字長（字串上限 300 字）
+ */
+export function validateGuideConfigPatch(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { error: '進店引導設定必須為 JSON 物件' };
+  }
+  const patch = {};
+  for (const [key, val] of Object.entries(input)) {
+    if (!GUIDE_ALLOWED_KEYS.has(key)) {
+      return { error: `不允許的進店引導欄位：${key}` };
+    }
+    if (GUIDE_STRING_KEYS.includes(key)) {
+      if (typeof val !== 'string') {
+        return { error: `${key} 必須為文字字串` };
+      }
+      const trimmed = val.trim();
+      if (trimmed.length > 300) {
+        return { error: `${key} 長度不可超過 300 字` };
+      }
+      patch[key] = trimmed;
+    } else if (GUIDE_BOOL_KEYS.includes(key)) {
+      if (typeof val !== 'boolean') {
+        return { error: `${key} 必須為布林值` };
+      }
+      patch[key] = val;
+    }
+  }
+  return { patch };
+}
+
 export function sanitizeKioskSetting(setting, globalSetting = null) {
   if (!setting) return null;
   const effectiveLineUrl =
@@ -27,6 +98,7 @@ export function sanitizeKioskSetting(setting, globalSetting = null) {
     backup_code_set_at: setting.backup_code_set_at || null,
     has_setup_pin: Boolean(setting.setup_pin),
     setup_pin_rev: setting.setup_pin_rev ?? 0,
+    guide_config: mergeGuideConfig(setting.guide_config_json),
     updated_at: setting.updated_at
   };
 }
@@ -54,10 +126,12 @@ export const updateKioskSettings = async (req, res) => {
     prepay_deadline_hour,
     max_unpaid_self_bookings,
     line_url,
-    line_id
+    line_id,
+    guide_config_json
   } = req.body;
 
   const dataToUpdate = {};
+  let guidePatch = null;
 
   const parseIntStrict = (val, min, max, label) => {
     const num = Number(val);
@@ -97,30 +171,47 @@ export const updateKioskSettings = async (req, res) => {
     const cleanId = String(line_id ?? '').trim().slice(0, 64);
     dataToUpdate.line_id = cleanId || null;
   }
+  if (guide_config_json !== undefined) {
+    const validated = validateGuideConfigPatch(guide_config_json);
+    if (validated.error) {
+      return res.status(422).json({ error: validated.error });
+    }
+    guidePatch = validated.patch;
+  }
 
   try {
     const [setting, globalSetting] = await Promise.all([
       prisma.$transaction(async (tx) => {
         const before = await tx.kioskSetting.findUnique({ where: { id: 1 } });
+        const txUpdate = { ...dataToUpdate };
+        if (guidePatch) {
+          txUpdate.guide_config_json = mergeGuideConfig({
+            ...(before?.guide_config_json && typeof before.guide_config_json === 'object'
+              ? before.guide_config_json
+              : {}),
+            ...guidePatch
+          });
+        }
         const saved = await tx.kioskSetting.upsert({
           where: { id: 1 },
           update: {
-            ...dataToUpdate,
+            ...txUpdate,
             config_rev: { increment: 1 }
           },
           create: {
             id: 1,
-            early_minutes: dataToUpdate.early_minutes ?? 30,
-            after_close_minutes: dataToUpdate.after_close_minutes ?? 60,
-            prepay_deadline_hour: dataToUpdate.prepay_deadline_hour ?? 12,
-            max_unpaid_self_bookings: dataToUpdate.max_unpaid_self_bookings ?? 2,
-            line_url: dataToUpdate.line_url ?? null,
-            line_id: dataToUpdate.line_id ?? null,
+            early_minutes: txUpdate.early_minutes ?? 30,
+            after_close_minutes: txUpdate.after_close_minutes ?? 60,
+            prepay_deadline_hour: txUpdate.prepay_deadline_hour ?? 12,
+            max_unpaid_self_bookings: txUpdate.max_unpaid_self_bookings ?? 2,
+            line_url: txUpdate.line_url ?? null,
+            line_id: txUpdate.line_id ?? null,
+            guide_config_json: txUpdate.guide_config_json ?? mergeGuideConfig(null),
             config_rev: 1
           }
         });
 
-        const { beforeChanged, afterChanged, changedKeys } = diffFields(before || {}, dataToUpdate, {
+        const { beforeChanged, afterChanged, changedKeys } = diffFields(before || {}, txUpdate, {
           secretFields: ['backup_code', 'setup_pin']
         });
         if (changedKeys.length > 0) {
