@@ -89,6 +89,10 @@ export default function SettingsPage() {
   const [weekdayUnlimited, setWeekdayUnlimited] = useState(550);
   const [weekendHourly, setWeekendHourly] = useState(150);
   const [weekendUnlimited, setWeekendUnlimited] = useState(800);
+  const [selfWeekdayHourly, setSelfWeekdayHourly] = useState('');
+  const [selfWeekdayUnlimited, setSelfWeekdayUnlimited] = useState('');
+  const [selfWeekendHourly, setSelfWeekendHourly] = useState('');
+  const [selfWeekendUnlimited, setSelfWeekendUnlimited] = useState('');
 
   // 3.1 Business Hours Presets & Session Capacity
   const [businessHours, setBusinessHours] = useState({
@@ -161,6 +165,12 @@ export default function SettingsPage() {
     return str;
   };
 
+  const toNullableNumericOrRaw = (val) => {
+    if (val === null || val === undefined) return null;
+    if (String(val).trim() === '') return null;
+    return toNumericOrRaw(val);
+  };
+
   const handleTogglePrintEnabled = async (checked) => {
     if (!checked) {
       try {
@@ -219,6 +229,10 @@ export default function SettingsPage() {
       setWeekdayUnlimited(d.weekday_unlimited_price ?? 550);
       setWeekendHourly(d.weekend_hourly_price ?? 150);
       setWeekendUnlimited(d.weekend_unlimited_price ?? 800);
+      setSelfWeekdayHourly(d.self_weekday_hourly_price ?? '');
+      setSelfWeekdayUnlimited(d.self_weekday_unlimited_price ?? '');
+      setSelfWeekendHourly(d.self_weekend_hourly_price ?? '');
+      setSelfWeekendUnlimited(d.self_weekend_unlimited_price ?? '');
 
       if (d.business_hours_json) {
         setBusinessHours({
@@ -350,6 +364,10 @@ export default function SettingsPage() {
         weekday_unlimited_price: d.weekday_unlimited_price ?? 550,
         weekend_hourly_price: d.weekend_hourly_price ?? 150,
         weekend_unlimited_price: d.weekend_unlimited_price ?? 800,
+        self_weekday_hourly_price: d.self_weekday_hourly_price ?? null,
+        self_weekday_unlimited_price: d.self_weekday_unlimited_price ?? null,
+        self_weekend_hourly_price: d.self_weekend_hourly_price ?? null,
+        self_weekend_unlimited_price: d.self_weekend_unlimited_price ?? null,
         line_auto_notify_booking: !!d.line_auto_notify_booking,
         line_auto_notify_cancel: !!d.line_auto_notify_cancel,
         billing_grace_minutes: d.billing_grace_minutes ?? 10,
@@ -414,6 +432,10 @@ export default function SettingsPage() {
           weekday_unlimited_price: toNumericOrRaw(weekdayUnlimited),
           weekend_hourly_price: toNumericOrRaw(weekendHourly),
           weekend_unlimited_price: toNumericOrRaw(weekendUnlimited),
+          self_weekday_hourly_price: toNullableNumericOrRaw(selfWeekdayHourly),
+          self_weekday_unlimited_price: toNullableNumericOrRaw(selfWeekdayUnlimited),
+          self_weekend_hourly_price: toNullableNumericOrRaw(selfWeekendHourly),
+          self_weekend_unlimited_price: toNullableNumericOrRaw(selfWeekendUnlimited),
           line_auto_notify_booking: lineAutoNotifyBooking,
           line_auto_notify_cancel: lineAutoNotifyCancel,
           billing_grace_minutes: toNumericOrRaw(billingGraceMinutes),
@@ -587,6 +609,10 @@ export default function SettingsPage() {
       weekday_unlimited_price: toNumericOrRaw(weekdayUnlimited),
       weekend_hourly_price: toNumericOrRaw(weekendHourly),
       weekend_unlimited_price: toNumericOrRaw(weekendUnlimited),
+      self_weekday_hourly_price: toNullableNumericOrRaw(selfWeekdayHourly),
+      self_weekday_unlimited_price: toNullableNumericOrRaw(selfWeekdayUnlimited),
+      self_weekend_hourly_price: toNullableNumericOrRaw(selfWeekendHourly),
+      self_weekend_unlimited_price: toNullableNumericOrRaw(selfWeekendUnlimited),
       line_auto_notify_booking: lineAutoNotifyBooking,
       line_auto_notify_cancel: lineAutoNotifyCancel,
       billing_grace_minutes: toNumericOrRaw(billingGraceMinutes),
@@ -636,6 +662,10 @@ export default function SettingsPage() {
     weekdayUnlimited,
     weekendHourly,
     weekendUnlimited,
+    selfWeekdayHourly,
+    selfWeekdayUnlimited,
+    selfWeekendHourly,
+    selfWeekendUnlimited,
     lineAutoNotifyBooking,
     lineAutoNotifyCancel,
     billingGraceMinutes,
@@ -1419,6 +1449,77 @@ export default function SettingsPage() {
               {fieldErrors.weekend_unlimited_price && (
                 <p className="text-xs text-red-600 font-bold mt-1" data-testid="error-weekend_unlimited_price">{fieldErrors.weekend_unlimited_price}</p>
               )}
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-dashed border-[#E8DEC8] space-y-3">
+            <div>
+              <h3 className="text-sm font-bold text-[#3E332B]">半自助日預設入場價</h3>
+              <p className="text-xs text-gray-500">
+                選填，留空則沿用上方平日／假日價
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="bg-[#FAF7F2] p-3.5 rounded-xl border border-[#E8DEC8]">
+                <label htmlFor="input-self_weekday_hourly_price" className="block text-xs font-bold text-[#3E332B] mb-1">平日半自助每小時 ($/hr)</label>
+                <input
+                  id="input-self_weekday_hourly_price"
+                  data-testid="input-self_weekday_hourly_price"
+                  type="number"
+                  value={selfWeekdayHourly}
+                  onChange={e => setSelfWeekdayHourly(e.target.value)}
+                  placeholder={`留空沿用平日（NT$ ${weekdayHourly !== '' ? weekdayHourly : 100}）`}
+                  className="w-full px-3 py-2 bg-white border border-[#E8DEC8] rounded-lg text-sm font-bold text-[#8B5B43] placeholder:text-xs placeholder:font-normal placeholder:text-gray-400 focus:outline-none focus:border-[#8B5B43]"
+                />
+                {fieldErrors.self_weekday_hourly_price && (
+                  <p className="text-xs text-red-600 font-bold mt-1" data-testid="error-self_weekday_hourly_price">{fieldErrors.self_weekday_hourly_price}</p>
+                )}
+              </div>
+              <div className="bg-[#FAF7F2] p-3.5 rounded-xl border border-[#E8DEC8]">
+                <label htmlFor="input-self_weekday_unlimited_price" className="block text-xs font-bold text-[#3E332B] mb-1">平日半自助不限時 ($/人)</label>
+                <input
+                  id="input-self_weekday_unlimited_price"
+                  data-testid="input-self_weekday_unlimited_price"
+                  type="number"
+                  value={selfWeekdayUnlimited}
+                  onChange={e => setSelfWeekdayUnlimited(e.target.value)}
+                  placeholder={`留空沿用平日（NT$ ${weekdayUnlimited !== '' ? weekdayUnlimited : 550}）`}
+                  className="w-full px-3 py-2 bg-white border border-[#E8DEC8] rounded-lg text-sm font-bold text-[#8B5B43] placeholder:text-xs placeholder:font-normal placeholder:text-gray-400 focus:outline-none focus:border-[#8B5B43]"
+                />
+                {fieldErrors.self_weekday_unlimited_price && (
+                  <p className="text-xs text-red-600 font-bold mt-1" data-testid="error-self_weekday_unlimited_price">{fieldErrors.self_weekday_unlimited_price}</p>
+                )}
+              </div>
+              <div className="bg-[#FAF7F2] p-3.5 rounded-xl border border-[#E8DEC8]">
+                <label htmlFor="input-self_weekend_hourly_price" className="block text-xs font-bold text-[#3E332B] mb-1">假日半自助每小時 ($/hr)</label>
+                <input
+                  id="input-self_weekend_hourly_price"
+                  data-testid="input-self_weekend_hourly_price"
+                  type="number"
+                  value={selfWeekendHourly}
+                  onChange={e => setSelfWeekendHourly(e.target.value)}
+                  placeholder={`留空沿用假日（NT$ ${weekendHourly !== '' ? weekendHourly : 150}）`}
+                  className="w-full px-3 py-2 bg-white border border-[#E8DEC8] rounded-lg text-sm font-bold text-[#8B5B43] placeholder:text-xs placeholder:font-normal placeholder:text-gray-400 focus:outline-none focus:border-[#8B5B43]"
+                />
+                {fieldErrors.self_weekend_hourly_price && (
+                  <p className="text-xs text-red-600 font-bold mt-1" data-testid="error-self_weekend_hourly_price">{fieldErrors.self_weekend_hourly_price}</p>
+                )}
+              </div>
+              <div className="bg-[#FAF7F2] p-3.5 rounded-xl border border-[#E8DEC8]">
+                <label htmlFor="input-self_weekend_unlimited_price" className="block text-xs font-bold text-[#3E332B] mb-1">假日半自助不限時 ($/人)</label>
+                <input
+                  id="input-self_weekend_unlimited_price"
+                  data-testid="input-self_weekend_unlimited_price"
+                  type="number"
+                  value={selfWeekendUnlimited}
+                  onChange={e => setSelfWeekendUnlimited(e.target.value)}
+                  placeholder={`留空沿用假日（NT$ ${weekendUnlimited !== '' ? weekendUnlimited : 800}）`}
+                  className="w-full px-3 py-2 bg-white border border-[#E8DEC8] rounded-lg text-sm font-bold text-[#8B5B43] placeholder:text-xs placeholder:font-normal placeholder:text-gray-400 focus:outline-none focus:border-[#8B5B43]"
+                />
+                {fieldErrors.self_weekend_unlimited_price && (
+                  <p className="text-xs text-red-600 font-bold mt-1" data-testid="error-self_weekend_unlimited_price">{fieldErrors.self_weekend_unlimited_price}</p>
+                )}
+              </div>
             </div>
           </div>
 

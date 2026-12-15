@@ -33,7 +33,8 @@ import HourRangeScrollPicker from '../../components/HourRangeScrollPicker';
 import ConfirmPanel from '../../components/admin/ConfirmPanel';
 import CheckoutWorkbench from '../../components/admin/checkout/CheckoutWorkbench';
 import SelfServiceInfoCard from '../../components/customer/SelfServiceInfoCard';
-import { ironText as buildIronText } from '../../../../shared/selfService.js';
+import { ironText as buildIronText, resolveEffectiveDailyRates } from '../../../../shared/selfService.js';
+import { computeDayInfo } from '../../../../shared/dayType.js';
 import { useAdminPermissions } from '../../hooks/admin/useAdminPermissions';
 
 const DEFAULT_CLOSURE_ANNOUNCEMENT =
@@ -89,6 +90,11 @@ export default function SessionsPage() {
   const [globalWeekdayUnlimited, setGlobalWeekdayUnlimited] = useState('');
   const [globalWeekendHourly, setGlobalWeekendHourly] = useState('');
   const [globalWeekendUnlimited, setGlobalWeekendUnlimited] = useState('');
+  const [globalSelfWeekdayHourly, setGlobalSelfWeekdayHourly] = useState(null);
+  const [globalSelfWeekdayUnlimited, setGlobalSelfWeekdayUnlimited] = useState(null);
+  const [globalSelfWeekendHourly, setGlobalSelfWeekendHourly] = useState(null);
+  const [globalSelfWeekendUnlimited, setGlobalSelfWeekendUnlimited] = useState(null);
+  const [resolvedDayPriceType, setResolvedDayPriceType] = useState('weekday');
 
   const [dailyHourly, setDailyHourly] = useState('');
   const [dailyUnlimited, setDailyUnlimited] = useState('');
@@ -177,6 +183,10 @@ export default function SessionsPage() {
       setGlobalWeekdayUnlimited(res.data.weekday_unlimited_price ?? '');
       setGlobalWeekendHourly(res.data.weekend_hourly_price ?? '');
       setGlobalWeekendUnlimited(res.data.weekend_unlimited_price ?? '');
+      setGlobalSelfWeekdayHourly(res.data.self_weekday_hourly_price ?? null);
+      setGlobalSelfWeekdayUnlimited(res.data.self_weekday_unlimited_price ?? null);
+      setGlobalSelfWeekendHourly(res.data.self_weekend_hourly_price ?? null);
+      setGlobalSelfWeekendUnlimited(res.data.self_weekend_unlimited_price ?? null);
       if (res.data?.business_hours_json) {
         setBusinessHours({
           weekday: {
@@ -225,9 +235,10 @@ export default function SessionsPage() {
     try {
       const res = await api.get(`/daily-settings?date=${date}`);
       setAllowUnlimited(res.data.allow_unlimited);
-      setDailyHourly(res.data.hourly_price || '');
-      setDailyUnlimited(res.data.unlimited_price || '');
+      setDailyHourly(res.data.hourly_price ?? '');
+      setDailyUnlimited(res.data.unlimited_price ?? '');
       setIsSelfService(Boolean(res.data.is_self_service));
+      setResolvedDayPriceType(res.data.price_type || 'weekday');
       const rawDt = res.data.raw_day_type;
       setSelectedDayType(rawDt || (res.data.is_self_service ? 'self' : 'auto'));
       setSelectedPriceType(res.data.raw_price_type || '');
@@ -425,8 +436,8 @@ export default function SessionsPage() {
     try {
       await api.put('/daily-settings', { 
         date: listDate,
-        hourly_price: dailyHourly || null,
-        unlimited_price: dailyUnlimited || null
+        hourly_price: dailyHourly !== '' ? dailyHourly : null,
+        unlimited_price: dailyUnlimited !== '' ? dailyUnlimited : null
       });
       showToast('單日覆蓋價格更新成功！');
     } catch (err) {
@@ -1256,6 +1267,37 @@ export default function SessionsPage() {
             </div>
           </div>
 
+          <div
+            data-testid="readonly-self-prices"
+            className="rounded-xl bg-[#FAF7F2] border border-[#E8DEC8] px-3 py-2.5 text-xs text-gray-700"
+          >
+            {[
+              globalSelfWeekdayHourly,
+              globalSelfWeekdayUnlimited,
+              globalSelfWeekendHourly,
+              globalSelfWeekendUnlimited
+            ].some((v) => v !== null && v !== undefined) ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+                <div>
+                  <span className="font-semibold text-[#3E332B]">半自助平日：</span>
+                  <span>
+                    時 {globalSelfWeekdayHourly !== null ? `NT$ ${globalSelfWeekdayHourly}` : '沿用平日'} · 上限{' '}
+                    {globalSelfWeekdayUnlimited !== null ? `NT$ ${globalSelfWeekdayUnlimited}` : '沿用平日'}
+                  </span>
+                </div>
+                <div>
+                  <span className="font-semibold text-[#3E332B]">半自助假日：</span>
+                  <span>
+                    時 {globalSelfWeekendHourly !== null ? `NT$ ${globalSelfWeekendHourly}` : '沿用假日'} · 上限{' '}
+                    {globalSelfWeekendUnlimited !== null ? `NT$ ${globalSelfWeekendUnlimited}` : '沿用假日'}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <span>半自助日：目前皆沿用平日／假日預設價</span>
+            )}
+          </div>
+
           <Link
             to="/admin/settings"
             className="block w-full text-center bg-[#FAF7F2] hover:bg-[#F2ECE4] text-[#8B5B43] border border-[#E8DEC8] font-bold py-3 rounded-xl transition-all text-sm"
@@ -1265,22 +1307,69 @@ export default function SessionsPage() {
         </div>
 
         {/* Daily Prices Overrides */}
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
-          <h2 className="text-lg font-bold text-gray-900 mb-6 flex items-center gap-2">
-            {format(new Date(listDate), 'yyyy-MM-dd')} 單日覆蓋設定
-          </h2>
-          <form onSubmit={handleUpdateDailyPrice} className="space-y-4">
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5">每小時價格 (留空使用預設)</label>
-              <input type="number" value={dailyHourly} onChange={e => setDailyHourly(e.target.value)} placeholder="留空使用預設" className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-gray-900 focus:outline-none transition-all text-sm"/>
+        {(() => {
+          const dayInfoForPlaceholder = computeDayInfo({
+            date: listDate,
+            dailySetting: {
+              day_type: selectedDayType === 'auto' ? null : selectedDayType,
+              price_type: selectedPriceType || null,
+              is_self_service: isSelfService
+            },
+            bookableSessionCount: 1
+          });
+          const effectivePreview = resolveEffectiveDailyRates({
+            globalSetting: {
+              weekday_hourly_price: globalWeekdayHourly !== '' ? Number(globalWeekdayHourly) : null,
+              weekday_unlimited_price: globalWeekdayUnlimited !== '' ? Number(globalWeekdayUnlimited) : null,
+              weekend_hourly_price: globalWeekendHourly !== '' ? Number(globalWeekendHourly) : null,
+              weekend_unlimited_price: globalWeekendUnlimited !== '' ? Number(globalWeekendUnlimited) : null,
+              self_weekday_hourly_price: globalSelfWeekdayHourly,
+              self_weekday_unlimited_price: globalSelfWeekdayUnlimited,
+              self_weekend_hourly_price: globalSelfWeekendHourly,
+              self_weekend_unlimited_price: globalSelfWeekendUnlimited,
+            },
+            dailySetting: { is_self_service: isSelfService, allow_unlimited: allowUnlimited },
+            dayInfo: {
+              type: isSelfService ? 'self' : dayInfoForPlaceholder.type,
+              price_type: selectedPriceType || resolvedDayPriceType || dayInfoForPlaceholder.price_type
+            }
+          });
+          const scopeLabel = `${effectivePreview.is_self_service ? '半自助' : ''}${effectivePreview.is_weekend ? '假日' : '平日'}預設`;
+          const hourlyPh = `留空使用${scopeLabel}（NT$ ${effectivePreview.base_hourly_price}）`;
+          const unlimitedPh = `留空使用${scopeLabel}（NT$ ${effectivePreview.base_unlimited_price}）`;
+          return (
+            <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
+              <h2 className="text-lg font-bold text-gray-900 mb-6 flex items-center gap-2">
+                {format(new Date(listDate), 'yyyy-MM-dd')} 單日覆蓋設定
+              </h2>
+              <form onSubmit={handleUpdateDailyPrice} className="space-y-4">
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">每小時價格 (留空使用預設)</label>
+                  <input
+                    type="number"
+                    data-testid="daily-hourly-override-input"
+                    value={dailyHourly}
+                    onChange={e => setDailyHourly(e.target.value)}
+                    placeholder={hourlyPh}
+                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-gray-900 focus:outline-none transition-all text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">不限時價格 (留空使用預設)</label>
+                  <input
+                    type="number"
+                    data-testid="daily-unlimited-override-input"
+                    value={dailyUnlimited}
+                    onChange={e => setDailyUnlimited(e.target.value)}
+                    placeholder={unlimitedPh}
+                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-gray-900 focus:outline-none transition-all text-sm"
+                  />
+                </div>
+                <button type="submit" className="w-full bg-sg-brown hover:bg-sg-brown-hover text-white font-medium py-3 rounded-xl transition-all shadow-sm">儲存單日覆蓋</button>
+              </form>
             </div>
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5">不限時價格 (留空使用預設)</label>
-              <input type="number" value={dailyUnlimited} onChange={e => setDailyUnlimited(e.target.value)} placeholder="留空使用預設" className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-gray-900 focus:outline-none transition-all text-sm"/>
-            </div>
-            <button type="submit" className="w-full bg-sg-brown hover:bg-sg-brown-hover text-white font-medium py-3 rounded-xl transition-all shadow-sm">儲存單日覆蓋</button>
-          </form>
-        </div>
+          );
+        })()}
 
         {/* Batch Prices Overrides */}
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
