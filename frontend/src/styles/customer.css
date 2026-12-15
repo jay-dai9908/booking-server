@@ -100,3 +100,76 @@
     transition: none !important;
   }
 }
+
+/* Semi-Self-Service Guide Carousel, Native Accordion & Dialog Lightbox */
+.sg-carousel-track {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: manipulation;
+}
+
+.sg-carousel-track::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sg-carousel-track {
+    scroll-behavior: smooth;
+  }
+}
+
+.sg-carousel-slide {
+  flex: 0 0 100%;
+  min-width: 0;
+  scroll-snap-align: center;
+}
+
+details.sg-row-details + details.sg-row-details {
+  border-top: 1px solid #DFDDD7;
+}
+
+details.sg-row-details > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+details.sg-row-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.sg-row-details > summary .sg-chevron {
+  transition: transform 0.2s ease;
+}
+
+details.sg-row-details[open] > summary .sg-chevron {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  details.sg-row-details > summary .sg-chevron {
+    transition: none;
+  }
+}
+
+dialog.sg-lightbox:modal {
+  border: 1px solid #DFDDD7;
+  border-radius: 16px;
+  padding: 0;
+  max-width: min(560px, calc(100vw - 24px));
+  width: 100%;
+  background: #FFFFFF;
+  color: #1C1A18;
+  box-shadow: 0 24px 60px rgba(28, 26, 24, 0.28);
+  overscroll-behavior: contain;
+}
+
+dialog.sg-lightbox::backdrop {
+  background: rgba(28, 26, 24, 0.62);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
