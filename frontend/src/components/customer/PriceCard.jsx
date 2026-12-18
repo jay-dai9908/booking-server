@@ -233,7 +233,18 @@ export default function PriceCard({
       </div>
 
       <div className="text-[12px] text-sg-muted px-[14px] pt-2 pb-[10px] border-t border-dashed border-sg-line grid gap-1">
-        <div>每位都附傳統拼豆板、豆子無限使用</div>
+        <div className="flex items-center justify-between gap-2">
+          <span>每位都附傳統拼豆板、豆子無限使用</span>
+          {handleOpenInfo && !hasSelfPricing && (
+            <button
+              type="button"
+              onClick={handleOpenInfo}
+              className="text-sg-brown font-bold underline shrink-0"
+            >
+              價格說明
+            </button>
+          )}
+        </div>
         {hasSelfPricing && (
           <div data-testid="price-card-self-note" className="flex items-center justify-between gap-2 text-[12px]">
             <span>
