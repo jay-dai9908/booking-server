@@ -57,6 +57,7 @@ async function run() {
   const createdDates = [todayDate, tomorrowDate];
   let customer = null;
   let passPlan = null;
+  let origSelfCash = null;
 
   const launchOptions = { headless: HEADLESS };
   if (process.env.PLAYWRIGHT_CHROMIUM_PATH) {
@@ -180,7 +181,14 @@ async function run() {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'round49_shot9_self_blocked_ack.png'), fullPage: false });
     console.log('Shot 9 saved: Step 3 blockedReason ack scroll & toast.');
 
-    // 2. Today self-service (deadline yesterday 12:00 passed) -> Step 1 shows pass-only deadline banner
+    // 2. Today self-service (deadline yesterday 12:00 passed) -> Step 1 shows pass-only deadline banner (when self_cash disabled)
+    origSelfCash = await prisma.paymentMethodConfig.findUnique({ where: { code: 'self_cash' } });
+    if (origSelfCash && origSelfCash.enabled_for_self_service) {
+      await prisma.paymentMethodConfig.update({
+        where: { code: 'self_cash' },
+        data: { enabled_for_self_service: false }
+      });
+    }
     await page.evaluate(() => sessionStorage.removeItem('shiguang_booking_draft'));
     await page.goto(`${BASE_URL}/booking`, { waitUntil: 'networkidle' });
     await page.locator(`button[aria-label*="${tM} 月 ${tD} 日"]`).first().click();
@@ -202,6 +210,12 @@ async function run() {
     }
     if (passPlan) await prisma.passPlan.deleteMany({ where: { id: passPlan.id } }).catch(() => {});
     if (customer) await prisma.user.deleteMany({ where: { id: customer.id } }).catch(() => {});
+    if (origSelfCash) {
+      await prisma.paymentMethodConfig.update({
+        where: { code: 'self_cash' },
+        data: { enabled_for_self_service: origSelfCash.enabled_for_self_service }
+      }).catch(() => {});
+    }
     await prisma.$disconnect();
   }
 }
