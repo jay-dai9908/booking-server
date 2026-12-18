@@ -51,7 +51,8 @@ function emptyForm() {
     hourly_price: '',
     unlimited_price: '',
     allow_unlimited: '',
-    priority: '0'
+    priority: '0',
+    show_in_price_info: false
   };
 }
 
@@ -115,7 +116,8 @@ export default function PricePeriodsPanel({ onToast, onPeriodsChanged }) {
       hourly_price: parseOptPrice(f.hourly_price),
       unlimited_price: parseOptPrice(f.unlimited_price),
       allow_unlimited: allowUnlimitedVal,
-      priority: f.priority === '' || f.priority === null ? 0 : Number(f.priority)
+      priority: f.priority === '' || f.priority === null ? 0 : Number(f.priority),
+      show_in_price_info: Boolean(f.show_in_price_info)
     };
   };
 
@@ -187,7 +189,8 @@ export default function PricePeriodsPanel({ onToast, onPeriodsChanged }) {
       hourly_price: period.hourly_price !== null && period.hourly_price !== undefined ? String(period.hourly_price) : '',
       unlimited_price: period.unlimited_price !== null && period.unlimited_price !== undefined ? String(period.unlimited_price) : '',
       allow_unlimited: period.allow_unlimited === true ? 'true' : period.allow_unlimited === false ? 'false' : '',
-      priority: String(period.priority ?? 0)
+      priority: String(period.priority ?? 0),
+      show_in_price_info: period.show_in_price_info === true
     });
     setFormError('');
     setImpact(null);
@@ -209,7 +212,8 @@ export default function PricePeriodsPanel({ onToast, onPeriodsChanged }) {
       hourly_price: period.hourly_price !== null && period.hourly_price !== undefined ? String(period.hourly_price) : '',
       unlimited_price: period.unlimited_price !== null && period.unlimited_price !== undefined ? String(period.unlimited_price) : '',
       allow_unlimited: period.allow_unlimited === true ? 'true' : period.allow_unlimited === false ? 'false' : '',
-      priority: String(period.priority ?? 0)
+      priority: String(period.priority ?? 0),
+      show_in_price_info: false
     });
     setFormError('');
     setImpact(null);
@@ -380,6 +384,14 @@ export default function PricePeriodsPanel({ onToast, onPeriodsChanged }) {
                       <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${badge.cls}`}>
                         {badge.label}
                       </span>
+                      {p.show_in_price_info === true && (
+                        <span
+                          data-testid={`pp-public-badge-${p.id}`}
+                          className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-violet-100 text-violet-800 border border-violet-200"
+                        >
+                          價格說明已公開
+                        </span>
+                      )}
                       <h3 className="text-base font-bold text-gray-900">{p.name}</h3>
                     </div>
                     <span className="text-[11px] font-bold text-violet-800 bg-violet-50 border border-violet-200 px-2 py-0.5 rounded-full shrink-0">
@@ -657,6 +669,26 @@ export default function PricePeriodsPanel({ onToast, onPeriodsChanged }) {
                     <option value="false">不開放不限時</option>
                   </select>
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-gray-200 bg-gray-50/80 px-3.5 py-2.5">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    data-testid="pp-input-show-in-price-info"
+                    checked={Boolean(form.show_in_price_info)}
+                    onChange={(e) => setForm((prev) => ({ ...prev, show_in_price_info: e.target.checked }))}
+                    className="mt-0.5 w-4 h-4 accent-[#8B5B43]"
+                  />
+                  <span className="grid gap-0.5">
+                    <span className="text-xs font-bold text-gray-900">
+                      在顧客「價格說明」下方公開顯示此特價檔期
+                    </span>
+                    <span className="text-[11px] text-gray-500">
+                      未勾選時，進行中的檔期價格仍會自動同步至上方價目表，僅隱藏下方獨立的「近期特價檔期」清單。
+                    </span>
+                  </span>
+                </label>
               </div>
 
               {/* Impact & overlap preview */}
