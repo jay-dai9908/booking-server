@@ -132,6 +132,14 @@ function validatePricePeriodPayload(body = {}) {
     return { error: '優先序須為 -1000 至 1000 的整數', field: 'priority' };
   }
 
+  let show_in_price_info = false;
+  if (body.show_in_price_info !== undefined && body.show_in_price_info !== null) {
+    if (typeof body.show_in_price_info !== 'boolean') {
+      return { error: '是否於價格說明公開須為布林值', field: 'show_in_price_info' };
+    }
+    show_in_price_info = body.show_in_price_info;
+  }
+
   return {
     data: {
       name,
@@ -144,7 +152,8 @@ function validatePricePeriodPayload(body = {}) {
       hourly_price: hourlyRes.value,
       unlimited_price: unlimitedRes.value,
       allow_unlimited,
-      priority: priorityRes.value ?? 0
+      priority: priorityRes.value ?? 0,
+      show_in_price_info
     }
   };
 }
@@ -171,6 +180,7 @@ function serializePeriod(period, todayStr, extra = {}) {
     allow_unlimited: period.allow_unlimited ?? null,
     priority: period.priority ?? 0,
     is_active: Boolean(period.is_active),
+    show_in_price_info: Boolean(period.show_in_price_info),
     status: computePeriodStatus(period, todayStr),
     created_by: period.created_by || null,
     updated_by: period.updated_by || null,
@@ -190,7 +200,9 @@ function serializePublicPeriod(period) {
     days_of_week: Array.isArray(period.days_of_week) ? period.days_of_week : [],
     hourly_price: period.hourly_price ?? null,
     unlimited_price: period.unlimited_price ?? null,
-    allow_unlimited: period.allow_unlimited ?? null
+    allow_unlimited: period.allow_unlimited ?? null,
+    priority: period.priority ?? 0,
+    show_in_price_info: Boolean(period.show_in_price_info)
   };
 }
 
@@ -611,7 +623,7 @@ export const getPublicPricePeriods = async (req, res) => {
   try {
     const todayStr = toTaipeiDateString(new Date());
     const maxStartStr = shiftTaipeiYmd(todayStr, 60);
-    const periods = await prisma.pricePeriod.findMany({
+    const allPeriods = await prisma.pricePeriod.findMany({
       where: {
         is_active: true,
         end_date: { gte: dateOnly(todayStr) },
@@ -619,7 +631,11 @@ export const getPublicPricePeriods = async (req, res) => {
       },
       orderBy: [{ start_date: 'asc' }, { priority: 'desc' }, { id: 'desc' }]
     });
-    res.json({ periods: periods.map(serializePublicPeriod) });
+    const active_periods = allPeriods.map(serializePublicPeriod);
+    const periods = allPeriods
+      .filter((p) => p.show_in_price_info === true)
+      .map(serializePublicPeriod);
+    res.json({ periods, active_periods });
   } catch (error) {
     console.error('Error fetching public price periods:', error);
     res.status(500).json({ error: '取得期間特價失敗' });
@@ -738,6 +754,7 @@ export const createPricePeriod = async (req, res) => {
           allow_unlimited: parsed.data.allow_unlimited,
           priority: parsed.data.priority,
           is_active: true,
+          show_in_price_info: parsed.data.show_in_price_info,
           created_by: staffName,
           updated_by: staffName
         }
@@ -884,6 +901,7 @@ export const updatePricePeriod = async (req, res) => {
           unlimited_price: parsed.data.unlimited_price,
           allow_unlimited: parsed.data.allow_unlimited,
           priority: parsed.data.priority,
+          show_in_price_info: parsed.data.show_in_price_info,
           updated_by: staffName
         }
       });

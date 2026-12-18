@@ -374,3 +374,126 @@ export function resolveEffectiveDailyRates({
     has_daily_override
   };
 }
+
+function coversFullBucketDays(daysOfWeek, requiredDays) {
+  if (!Array.isArray(daysOfWeek) || daysOfWeek.length === 0) return true;
+  const set = new Set(daysOfWeek.map((d) => Number(d)));
+  return requiredDays.every((d) => set.has(d));
+}
+
+function pickBucketPeriod(periods, { refYmd, allowedScopes, requiredDays }) {
+  if (!Array.isArray(periods) || periods.length === 0) return null;
+  const matched = periods.filter((p) => {
+    if (!p || p.is_active === false) return false;
+    const startYmd = normalizeYmd(p.start_date);
+    const endYmd = normalizeYmd(p.end_date);
+    if (startYmd && refYmd < startYmd) return false;
+    if (endYmd && refYmd > endYmd) return false;
+    const scope = p.day_scope || 'all';
+    if (!allowedScopes.includes(scope)) return false;
+    return coversFullBucketDays(p.days_of_week, requiredDays);
+  });
+  if (matched.length === 0) return null;
+  matched.sort((a, b) => {
+    const pDiff = Number(b?.priority ?? 0) - Number(a?.priority ?? 0);
+    if (pDiff !== 0) return pDiff;
+    return Number(b?.id ?? 0) - Number(a?.id ?? 0);
+  });
+  return matched[0];
+}
+
+function buildSyncedBucket(active, baseHourly, baseCap) {
+  const hourly = active?.hourly_price ?? baseHourly;
+  const cap = active?.unlimited_price ?? baseCap;
+  const allow_unlimited = active?.allow_unlimited ?? true;
+  const period = active
+    ? {
+        id: active.id ?? null,
+        name: active.name || '',
+        start_date: normalizeYmd(active.start_date) || null,
+        end_date: normalizeYmd(active.end_date) || null,
+        day_scope: active.day_scope || 'all',
+        priority: Number(active.priority ?? 0)
+      }
+    : null;
+  const is_discounted = Boolean(
+    active && (
+      (hourly != null && baseHourly != null && hourly < baseHourly) ||
+      (cap != null && baseCap != null && cap < baseCap)
+    )
+  );
+  return {
+    hourly,
+    cap,
+    base_hourly: baseHourly,
+    base_cap: baseCap,
+    allow_unlimited,
+    period,
+    is_discounted
+  };
+}
+
+/**
+ * 依基準日計算並同步現行檔期至 4 個標準價目桶（平日／假日／平日半自助／假日半自助）
+ * - 一般平日／假日看 day_scope IN ['all', 'weekday'|'holiday']
+ * - 半自助平日／假日看 day_scope === 'self'
+ * - 限特定星期幾（且未完整涵蓋該桶全週日：平日 1..5、假日 0,6）的檔期不同步至整週標準卡
+ *
+ * @param {{ globalSetting?: object|null, periods?: Array<object>|null, refDate?: string|Date|null }} [options]
+ */
+export function resolveSyncedPriceTable({ globalSetting = {}, periods = [], refDate = null } = {}) {
+  const refYmd = normalizeYmd(refDate) || toTaipeiDateString(new Date());
+  const g = globalSetting || {};
+  const list = Array.isArray(periods) ? periods : [];
+
+  const baseWeekdayHourly = g.weekday_hourly_price ?? 150;
+  const baseWeekdayCap = g.weekday_unlimited_price ?? 750;
+  const baseHolidayHourly = g.weekend_hourly_price ?? 180;
+  const baseHolidayCap = g.weekend_unlimited_price ?? 1100;
+
+  const baseSelfWeekdayHourly = g.self_weekday_hourly_price ?? null;
+  const baseSelfWeekdayCap = g.self_weekday_unlimited_price ?? baseWeekdayCap;
+  const baseSelfHolidayHourly = g.self_weekend_hourly_price ?? null;
+  const baseSelfHolidayCap = g.self_weekend_unlimited_price ?? baseHolidayCap;
+
+  const weekdayPeriod = pickBucketPeriod(list, {
+    refYmd,
+    allowedScopes: ['all', 'weekday'],
+    requiredDays: [1, 2, 3, 4, 5]
+  });
+  const holidayPeriod = pickBucketPeriod(list, {
+    refYmd,
+    allowedScopes: ['all', 'holiday'],
+    requiredDays: [0, 6]
+  });
+  const selfWeekdayPeriod = pickBucketPeriod(list, {
+    refYmd,
+    allowedScopes: ['self'],
+    requiredDays: [1, 2, 3, 4, 5]
+  });
+  const selfHolidayPeriod = pickBucketPeriod(list, {
+    refYmd,
+    allowedScopes: ['self'],
+    requiredDays: [0, 6]
+  });
+
+  const weekday = buildSyncedBucket(weekdayPeriod, baseWeekdayHourly, baseWeekdayCap);
+  const holiday = buildSyncedBucket(holidayPeriod, baseHolidayHourly, baseHolidayCap);
+  const self_weekday = buildSyncedBucket(selfWeekdayPeriod, baseSelfWeekdayHourly, baseSelfWeekdayCap);
+  const self_holiday = buildSyncedBucket(selfHolidayPeriod, baseSelfHolidayHourly, baseSelfHolidayCap);
+
+  const hasSelfGlobal = [
+    g.self_weekday_hourly_price,
+    g.self_weekday_unlimited_price,
+    g.self_weekend_hourly_price,
+    g.self_weekend_unlimited_price
+  ].some((v) => v != null);
+
+  return {
+    weekday,
+    holiday,
+    self_weekday,
+    self_holiday,
+    has_self_section: hasSelfGlobal || Boolean(self_weekday.period) || Boolean(self_holiday.period)
+  };
+}

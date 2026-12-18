@@ -9,6 +9,7 @@ import {
   matchesPricePeriod,
   pickActivePricePeriod,
   resolveEffectiveDailyRates,
+  resolveSyncedPriceTable,
   isEquipmentOpenForDay,
   resolveEquipmentTerms
 } from '../selfService.js';
@@ -440,4 +441,141 @@ test('resolveEquipmentTerms enforces self > weekday > base priority, 0-dollar sa
     base_daily_cap: 400,
     is_weekday_discount: false
   });
+});
+
+test('resolveSyncedPriceTable syncs 4 buckets with scope/weekday rules, priority, 0-dollar safety, and has_self_section', () => {
+  const baseGlobal = {
+    weekday_hourly_price: 100,
+    weekday_unlimited_price: 550,
+    weekend_hourly_price: 150,
+    weekend_unlimited_price: 800,
+    self_weekday_hourly_price: null,
+    self_weekday_unlimited_price: null,
+    self_weekend_hourly_price: null,
+    self_weekend_unlimited_price: null
+  };
+
+  // 1. No periods & no self global defaults -> falls back to normal prices, has_self_section=false
+  const emptyTable = resolveSyncedPriceTable({ globalSetting: baseGlobal, periods: [], refDate: '2026-12-23' });
+  assert.equal(emptyTable.weekday.hourly, 100);
+  assert.equal(emptyTable.weekday.cap, 550);
+  assert.equal(emptyTable.holiday.hourly, 150);
+  assert.equal(emptyTable.holiday.cap, 800);
+  assert.equal(emptyTable.self_weekday.cap, 550);
+  assert.equal(emptyTable.self_holiday.cap, 800);
+  assert.equal(emptyTable.has_self_section, false);
+
+  // 2. Active self weekday period activates has_self_section and does NOT touch weekday/holiday
+  const periods = [
+    {
+      id: 1,
+      name: '平日半自助優惠',
+      start_date: '2026-12-20',
+      end_date: '2026-12-30',
+      day_scope: 'self',
+      days_of_week: [1, 2, 3, 4, 5],
+      hourly_price: null,
+      unlimited_price: 420,
+      allow_unlimited: true,
+      priority: 1,
+      is_active: true
+    },
+    {
+      id: 2,
+      name: '週二限定特價',
+      start_date: '2026-12-20',
+      end_date: '2026-12-30',
+      day_scope: 'weekday',
+      days_of_week: [2],
+      hourly_price: 50,
+      unlimited_price: 300,
+      priority: 10,
+      is_active: true
+    },
+    {
+      id: 3,
+      name: '全店零元體驗',
+      start_date: '2026-12-20',
+      end_date: '2026-12-30',
+      day_scope: 'all',
+      days_of_week: [],
+      hourly_price: 0,
+      unlimited_price: 0,
+      priority: 2,
+      is_active: true
+    },
+    {
+      id: 4,
+      name: '未來更優惠但尚未開始',
+      start_date: '2026-12-28',
+      end_date: '2026-12-31',
+      day_scope: 'all',
+      days_of_week: [],
+      hourly_price: 10,
+      unlimited_price: 10,
+      priority: 99,
+      is_active: true
+    },
+    {
+      id: 5,
+      name: '已停用高優先',
+      start_date: '2026-12-20',
+      end_date: '2026-12-30',
+      day_scope: 'self',
+      days_of_week: [],
+      unlimited_price: 100,
+      priority: 99,
+      is_active: false
+    }
+  ];
+
+  const synced = resolveSyncedPriceTable({ globalSetting: baseGlobal, periods, refDate: '2026-12-23' });
+  assert.equal(synced.has_self_section, true);
+  assert.equal(synced.self_weekday.period?.id, 1);
+  assert.equal(synced.self_weekday.cap, 420);
+  assert.equal(synced.self_weekday.base_cap, 550);
+  assert.equal(synced.self_weekday.is_discounted, true);
+  assert.equal(synced.self_holiday.period, null);
+  assert.equal(synced.self_holiday.cap, 800);
+
+  // Tuesday-only period (#2) must NOT override full weekday bucket; full-week #3 wins with 0-dollar safety
+  assert.equal(synced.weekday.period?.id, 3);
+  assert.equal(synced.weekday.hourly, 0);
+  assert.equal(synced.weekday.cap, 0);
+  assert.equal(synced.weekday.is_discounted, true);
+  assert.equal(synced.holiday.period?.id, 3);
+  assert.equal(synced.holiday.hourly, 0);
+  assert.equal(synced.holiday.cap, 0);
+
+  // Priority DESC / id DESC tie-breaker on holiday [0,6]
+  const weekendTie = resolveSyncedPriceTable({
+    globalSetting: baseGlobal,
+    periods: [
+      {
+        id: 10,
+        name: '假日促銷一',
+        start_date: '2026-12-01',
+        end_date: '2026-12-31',
+        day_scope: 'holiday',
+        days_of_week: [0, 6],
+        unlimited_price: 700,
+        priority: 5,
+        is_active: true
+      },
+      {
+        id: 11,
+        name: '假日促銷二',
+        start_date: '2026-12-01',
+        end_date: '2026-12-31',
+        day_scope: 'holiday',
+        days_of_week: [0, 6],
+        unlimited_price: 650,
+        priority: 5,
+        is_active: true
+      }
+    ],
+    refDate: '2026-12-23'
+  });
+  assert.equal(weekendTie.holiday.period?.id, 11);
+  assert.equal(weekendTie.holiday.cap, 650);
 });

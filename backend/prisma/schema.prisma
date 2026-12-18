@@ -162,9 +162,10 @@ model PricePeriod {
   hourly_price    Int?
   unlimited_price Int?
   allow_unlimited Boolean?
-  priority        Int      @default(0)
-  is_active       Boolean  @default(true)
-  created_by      String?
+  priority           Int      @default(0)
+  is_active          Boolean  @default(true)
+  show_in_price_info Boolean  @default(false)
+  created_by         String?
   updated_by      String?
   created_at      DateTime @default(now())
   updated_at      DateTime @updatedAt

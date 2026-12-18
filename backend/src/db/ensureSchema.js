@@ -993,12 +993,14 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
       "allow_unlimited" BOOLEAN,
       "priority" INTEGER NOT NULL DEFAULT 0,
       "is_active" BOOLEAN NOT NULL DEFAULT true,
+      "show_in_price_info" BOOLEAN NOT NULL DEFAULT false,
       "created_by" TEXT,
       "updated_by" TEXT,
       "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       CONSTRAINT "PricePeriod_pkey" PRIMARY KEY ("id")
     )`,
+    `ALTER TABLE "PricePeriod" ADD COLUMN IF NOT EXISTS "show_in_price_info" BOOLEAN NOT NULL DEFAULT false`,
     `CREATE INDEX IF NOT EXISTS "PricePeriod_is_active_start_date_end_date_idx" ON "PricePeriod"("is_active", "start_date", "end_date")`
   ];
 
