@@ -31,6 +31,7 @@ import {
 import api from '../../api/axios';
 import HourRangeScrollPicker from '../../components/HourRangeScrollPicker';
 import ConfirmPanel from '../../components/admin/ConfirmPanel';
+import PricePeriodsPanel from '../../components/admin/PricePeriodsPanel';
 import CheckoutWorkbench from '../../components/admin/checkout/CheckoutWorkbench';
 import SelfServiceInfoCard from '../../components/customer/SelfServiceInfoCard';
 import { ironText as buildIronText, resolveEffectiveDailyRates } from '../../../../shared/selfService.js';
@@ -98,6 +99,7 @@ export default function SessionsPage() {
 
   const [dailyHourly, setDailyHourly] = useState('');
   const [dailyUnlimited, setDailyUnlimited] = useState('');
+  const [activePricePeriod, setActivePricePeriod] = useState(null);
 
   const [batchMode, setBatchMode] = useState('selected'); // 'selected' | 'range'
   const [batchStartDate, setBatchStartDate] = useState(format(new Date(), 'yyyy-MM-dd'));
@@ -237,6 +239,7 @@ export default function SessionsPage() {
       setAllowUnlimited(res.data.allow_unlimited);
       setDailyHourly(res.data.hourly_price ?? '');
       setDailyUnlimited(res.data.unlimited_price ?? '');
+      setActivePricePeriod(res.data.active_price_period || null);
       setIsSelfService(Boolean(res.data.is_self_service));
       setResolvedDayPriceType(res.data.price_type || 'weekday');
       const rawDt = res.data.raw_day_type;
@@ -440,6 +443,8 @@ export default function SessionsPage() {
         unlimited_price: dailyUnlimited !== '' ? dailyUnlimited : null
       });
       showToast('單日覆蓋價格更新成功！');
+      fetchDailySetting(listDate);
+      fetchMonthSessions(currentMonth);
     } catch (err) {
       showToast('更新失敗');
     }
@@ -868,6 +873,7 @@ export default function SessionsPage() {
                         : dayInfo?.day_type === 'weekday' ? '平'
                         : '';
                       const isManualType = dayInfo?.day_type_source === 'manual';
+                      const periodName = dayInfo?.price_period_name || '';
                       const typeBadgeClass = isSelected
                         ? 'text-white/90'
                         : dayInfo?.day_type === 'closed'
@@ -895,8 +901,14 @@ export default function SessionsPage() {
                             } ${
                               isViewingList ? 'ring-2 ring-amber-500 ring-offset-1' : ''
                             }`}
-                            title={`${dateStr}${typeChar ? ` [${typeChar}${isManualType ? '・手動' : ''}]` : ''}${sessionCount > 0 ? ` (已建立 ${sessionCount} 個時段)` : ''}${isViewingList ? ' [右側時段列表檢視中]' : ''}`}
+                            title={`${dateStr}${typeChar ? ` [${typeChar}${isManualType ? '・手動' : ''}]` : ''}${periodName ? `【檔期：${periodName}】` : ''}${sessionCount > 0 ? ` (已建立 ${sessionCount} 個時段)` : ''}${isViewingList ? ' [右側時段列表檢視中]' : ''}`}
                           >
+                            {periodName && (
+                              <span
+                                data-testid={`period-dot-${dateStr}`}
+                                className="absolute top-1 left-1 w-1.5 h-1.5 rounded-full bg-violet-600"
+                              />
+                            )}
                             {isManualType && (
                               <span
                                 data-testid={`manual-dot-${dateStr}`}
@@ -943,6 +955,10 @@ export default function SessionsPage() {
                     <span className="flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
                       手動類型
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-violet-600 inline-block" />
+                      特價檔期
                     </span>
                   </div>
                 </div>
@@ -1215,6 +1231,15 @@ export default function SessionsPage() {
         </div>
       </div>
 
+      {/* Price Periods Management Panel */}
+      <PricePeriodsPanel
+        onToast={showToast}
+        onPeriodsChanged={() => {
+          fetchDailySetting(listDate);
+          fetchMonthSessions(currentMonth);
+        }}
+      />
+
       {/* Bottom Grid: Price Settings & Overrides */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-8 mt-8">
         {/* Global Prices (Read-only; unique editor is SettingsPage) */}
@@ -1332,16 +1357,31 @@ export default function SessionsPage() {
             dayInfo: {
               type: isSelfService ? 'self' : dayInfoForPlaceholder.type,
               price_type: selectedPriceType || resolvedDayPriceType || dayInfoForPlaceholder.price_type
-            }
+            },
+            pricePeriod: activePricePeriod,
+            date: listDate
           });
-          const scopeLabel = `${effectivePreview.is_self_service ? '半自助' : ''}${effectivePreview.is_weekend ? '假日' : '平日'}預設`;
-          const hourlyPh = `留空使用${scopeLabel}（NT$ ${effectivePreview.base_hourly_price}）`;
-          const unlimitedPh = `留空使用${scopeLabel}（NT$ ${effectivePreview.base_unlimited_price}）`;
+          const scopeLabel = effectivePreview.price_period
+            ? `檔期「${effectivePreview.price_period.name}」`
+            : `${effectivePreview.is_self_service ? '半自助' : ''}${effectivePreview.is_weekend ? '假日' : '平日'}預設`;
+          const hourlyPh = `留空使用${scopeLabel}（NT$ ${effectivePreview.hourly_price}）`;
+          const unlimitedPh = `留空使用${scopeLabel}（NT$ ${effectivePreview.unlimited_price}）`;
           return (
             <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
-              <h2 className="text-lg font-bold text-gray-900 mb-6 flex items-center gap-2">
+              <h2 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
                 {format(new Date(listDate), 'yyyy-MM-dd')} 單日覆蓋設定
               </h2>
+              {activePricePeriod && (
+                <div
+                  data-testid="daily-active-price-period-banner"
+                  className="mb-4 rounded-xl bg-violet-50 border border-violet-200 px-3 py-2 text-xs text-violet-900"
+                >
+                  目前命中促銷檔期「<strong>{activePricePeriod.name}</strong>」
+                  （{activePricePeriod.hourly_price != null ? `時 NT$ ${activePricePeriod.hourly_price}` : '每小時沿用預設'}
+                  {' / '}
+                  {activePricePeriod.unlimited_price != null ? `不限時 NT$ ${activePricePeriod.unlimited_price}` : '不限時沿用預設'}）；單日覆蓋若填寫將成為最高優先。
+                </div>
+              )}
               <form onSubmit={handleUpdateDailyPrice} className="space-y-4">
                 <div>
                   <label className="block text-sm font-semibold text-gray-700 mb-1.5">每小時價格 (留空使用預設)</label>
@@ -1373,12 +1413,15 @@ export default function SessionsPage() {
 
         {/* Batch Prices Overrides */}
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center justify-between mb-2">
             <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-amber-600" />
               批次修改價格覆蓋
             </h2>
           </div>
+          <p className="text-xs text-gray-500 mb-4">
+            若要管理有檔期名稱、可隨時編輯或提早結束的促銷區間，建議使用上方「期間特價／促銷檔期」。
+          </p>
 
           {/* Mode Switcher */}
           <div className="flex items-center gap-1.5 bg-gray-100 p-1 rounded-xl mb-4 text-xs font-semibold">
