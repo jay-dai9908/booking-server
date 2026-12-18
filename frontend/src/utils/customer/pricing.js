@@ -20,12 +20,18 @@ export function getDayPricing(dateStr, global, daily) {
   const rates = resolveEffectiveDailyRates({
     globalSetting: global,
     dailySetting: daily,
-    dayInfo: { ...dayInfo, price_type: resolvedPriceType }
+    dayInfo: { ...dayInfo, price_type: resolvedPriceType },
+    pricePeriod: daily?.active_price_period || null,
+    date: dateStr
   });
   const isSpecial =
     rates.hourly_price !== rates.base_hourly_price ||
-    rates.unlimited_price !== rates.base_unlimited_price;
+    rates.unlimited_price !== rates.base_unlimited_price ||
+    Boolean(rates.price_period);
   const isSelfService = rates.is_self_service;
+  const specialLabel = (rates.price_period && !rates.has_daily_override)
+    ? rates.price_period.name
+    : null;
   return {
     isWeekend: rates.is_weekend,
     isSelfService,
@@ -36,6 +42,9 @@ export function getDayPricing(dateStr, global, daily) {
     base_unlimited_price: rates.base_unlimited_price,
     allowUnlimited: rates.allow_unlimited,
     allowHourly: isSelfService ? Boolean(daily?.self_allow_hourly) : true,
+    specialLabel,
+    pricePeriod: rates.price_period || null,
+    hasDailyOverride: rates.has_daily_override
   };
 }
 

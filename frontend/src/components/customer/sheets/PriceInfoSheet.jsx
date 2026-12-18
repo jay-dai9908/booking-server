@@ -23,6 +23,7 @@ export default function PriceInfoSheet({
   onReload,
 }) {
   const [internalConfigs, setInternalConfigs] = useState([]);
+  const [publicPeriods, setPublicPeriods] = useState([]);
 
   useEffect(() => {
     if (!isOpen || (equipmentConfigs && equipmentConfigs.length > 0)) return;
@@ -32,6 +33,21 @@ export default function PriceInfoSheet({
       })
       .catch(() => {});
   }, [isOpen, equipmentConfigs, dateStr]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    api.get('/daily-settings/price-periods/public')
+      .then((res) => {
+        if (active) {
+          setPublicPeriods(Array.isArray(res.data?.periods) ? res.data.periods : []);
+        }
+      })
+      .catch(() => {
+        if (active) setPublicPeriods([]);
+      });
+    return () => { active = false; };
+  }, [isOpen]);
 
   const effectiveConfigs = (equipmentConfigs && equipmentConfigs.length > 0) ? equipmentConfigs : internalConfigs;
 
@@ -79,9 +95,10 @@ export default function PriceInfoSheet({
 
   const isSpecial = dayPricing?.dayType === 'special';
   const isSpecialSelf = Boolean(isSpecial && dayPricing?.isSelfService);
+  const specialName = dayPricing?.specialLabel || '';
   const specialTitle = dateStr
-    ? `${formatDateShort(dateStr)}${isSpecialSelf ? '半自助特別價' : '特別價'}`
-    : (dayPricing?.specialLabel || (isSpecialSelf ? '半自助特別價' : '特別價'));
+    ? `${formatDateShort(dateStr)}${specialName ? ` ${specialName}` : (isSpecialSelf ? '半自助特別價' : '特別價')}`
+    : (specialName || (isSpecialSelf ? '半自助特別價' : '特別價'));
 
   return (
     <BottomSheet isOpen={isOpen} onClose={onClose} title="價格說明">
@@ -201,6 +218,54 @@ export default function PriceInfoSheet({
                           </div>
                         )}
                       </div>
+                    </div>
+                  </div>
+                )}
+
+                {publicPeriods.length > 0 && (
+                  <div
+                    data-testid="price-info-periods-section"
+                    className="grid gap-1.5 rounded-[12px] border border-[#DDD3EE] bg-[#FAF8FE] p-[10px] min-w-0"
+                  >
+                    <div className="text-[13px] font-bold text-[#4C2F80]">
+                      近期特價檔期
+                    </div>
+                    <div className="grid gap-1.5 min-w-0">
+                      {publicPeriods.map((p) => {
+                        const scopeText =
+                          p.day_scope === 'weekday' ? '僅平日'
+                            : p.day_scope === 'holiday' ? '僅假日'
+                              : p.day_scope === 'self' ? '僅半自助日'
+                                : '全營業日';
+                        const dowNames = ['日', '一', '二', '三', '四', '五', '六'];
+                        const dowText = Array.isArray(p.days_of_week) && p.days_of_week.length > 0
+                          ? ` · 限週${p.days_of_week.map((d) => dowNames[d]).filter(Boolean).join('、')}`
+                          : '';
+                        const startLabel = formatDateShort(p.start_date);
+                        const endLabel = formatDateShort(p.end_date);
+                        const dateRange = startLabel === endLabel ? startLabel : `${startLabel}–${endLabel}`;
+                        const priceParts = [];
+                        if (p.hourly_price != null) priceParts.push(`計時 ${formatMoney(p.hourly_price)}/時`);
+                        if (p.unlimited_price != null) priceParts.push(`不限時 ${formatMoney(p.unlimited_price)}`);
+                        if (p.allow_unlimited === false) priceParts.push('不開放不限時');
+                        return (
+                          <div
+                            key={p.id}
+                            className="rounded-[10px] bg-white border border-[#E7DFF5] px-2.5 py-2 grid gap-0.5 min-w-0"
+                          >
+                            <div className="flex items-center justify-between gap-2 min-w-0">
+                              <span className="text-[12.5px] font-bold text-sg-ink truncate">{p.name}</span>
+                              <span className="text-[11px] font-bold text-[#4C2F80] shrink-0">{dateRange}</span>
+                            </div>
+                            <div className="text-[11.5px] text-sg-muted flex flex-wrap gap-x-2">
+                              <span>{scopeText}{dowText}</span>
+                              {priceParts.length > 0 && (
+                                <span className="font-semibold text-sg-brown">{priceParts.join(' · ')}</span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}

@@ -105,3 +105,65 @@ test('getDayPricing resolves self-service defaults, partial null fallback, daily
   assert.equal(selfZero.cap, 0);
   assert.equal(selfZero.dayType, 'weekday');
 });
+
+test('getDayPricing resolves active_price_period specialLabel and respects single-day override priority', () => {
+  const xmasPeriod = {
+    id: 5,
+    name: '聖誕特價',
+    start_date: '2026-12-20',
+    end_date: '2026-12-28',
+    day_scope: 'all',
+    days_of_week: [],
+    hourly_price: 90,
+    unlimited_price: 499,
+    allow_unlimited: true,
+    priority: 1
+  };
+
+  // Active price period without daily override shows period name
+  const withPeriod = getDayPricing('2026-12-24', globalMock, {
+    hourly_price: null,
+    unlimited_price: null,
+    allow_unlimited: true,
+    active_price_period: xmasPeriod
+  });
+  assert.equal(withPeriod.dayType, 'special');
+  assert.equal(withPeriod.hourly, 90);
+  assert.equal(withPeriod.cap, 499);
+  assert.equal(withPeriod.specialLabel, '聖誕特價');
+  assert.equal(withPeriod.pricePeriod?.id, 5);
+  assert.equal(withPeriod.hasDailyOverride, false);
+
+  // Daily manual override beats price period and hides specialLabel
+  const withDailyOverride = getDayPricing('2026-12-24', globalMock, {
+    hourly_price: 120,
+    unlimited_price: 600,
+    allow_unlimited: true,
+    active_price_period: xmasPeriod
+  });
+  assert.equal(withDailyOverride.dayType, 'special');
+  assert.equal(withDailyOverride.hourly, 120);
+  assert.equal(withDailyOverride.cap, 600);
+  assert.equal(withDailyOverride.specialLabel, null);
+  assert.equal(withDailyOverride.hasDailyOverride, true);
+
+  // Self-service day with matching period keeps isSelfService and specialLabel
+  const selfWithPeriod = getDayPricing('2026-12-24', globalMock, {
+    is_self_service: true,
+    day_type: 'self',
+    self_allow_hourly: false,
+    hourly_price: null,
+    unlimited_price: null,
+    active_price_period: {
+      ...xmasPeriod,
+      day_scope: 'self',
+      unlimited_price: 450,
+      allow_unlimited: false
+    }
+  });
+  assert.equal(selfWithPeriod.isSelfService, true);
+  assert.equal(selfWithPeriod.dayType, 'special');
+  assert.equal(selfWithPeriod.cap, 450);
+  assert.equal(selfWithPeriod.allowUnlimited, false);
+  assert.equal(selfWithPeriod.specialLabel, '聖誕特價');
+});

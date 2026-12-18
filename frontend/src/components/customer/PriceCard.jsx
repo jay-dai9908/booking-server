@@ -31,9 +31,10 @@ export default function PriceCard({
     const isSpecial = selectedDayPricing?.dayType === 'special';
     const isSelf = Boolean(selectedDayPricing?.isSelfService);
     const dayLabel = selectedDateStr ? formatDateShort(selectedDateStr) : '';
-    const typeLabel = DAY_TYPE_LABEL[selectedDayPricing?.dayType || 'weekday'] || '平日';
+    const specialLabel = selectedDayPricing?.specialLabel || '';
+    const typeLabel = specialLabel || DAY_TYPE_LABEL[selectedDayPricing?.dayType || 'weekday'] || '平日';
     const headerTitle = isSelf
-      ? `${dayLabel ? `${dayLabel} · ` : ''}半自助日（${isWeekend ? '假日' : '平日'}）${isSpecial ? ' · 特別價' : ''}`
+      ? `${dayLabel ? `${dayLabel} · ` : ''}半自助日（${isWeekend ? '假日' : '平日'}）${specialLabel ? ` · ${specialLabel}` : isSpecial ? ' · 特別價' : ''}`
       : `${dayLabel} · ${typeLabel}`;
 
     const hourly = selectedDayPricing?.hourly ?? globalSettings?.weekday_hourly_price;
@@ -115,10 +116,11 @@ export default function PriceCard({
   const isTodaySpecial = todayPricing?.dayType === 'special';
   const isTodaySelf = Boolean(todayPricing?.isSelfService);
   const todayLabel = todayStr ? formatDateShort(todayStr) : '';
-  const todayType = DAY_TYPE_LABEL[todayPricing?.dayType || 'weekday'] || '平日';
+  const todaySpecialLabel = todayPricing?.specialLabel || '';
+  const todayType = todaySpecialLabel || DAY_TYPE_LABEL[todayPricing?.dayType || 'weekday'] || '平日';
 
   let titleText = isTodaySelf
-    ? `${todayLabel ? `${todayLabel} · ` : ''}半自助日（${isTodayWeekend ? '假日' : '平日'}）${isTodaySpecial ? ' · 特別價' : ''}`
+    ? `${todayLabel ? `${todayLabel} · ` : ''}半自助日（${isTodayWeekend ? '假日' : '平日'}）${todaySpecialLabel ? ` · ${todaySpecialLabel}` : isTodaySpecial ? ' · 特別價' : ''}`
     : `今天 ${todayLabel} · ${todayType}`;
   let toggleText = isTodayWeekend ? '看平日價格' : '看假日價格';
   let isPinkHeader = isTodayWeekend || isTodaySpecial;
