@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
 import { 
   Cpu, 
@@ -44,6 +45,8 @@ export default function EquipmentPage() {
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState(null);
   const [savingGlobal, setSavingGlobal] = useState(false);
+  const [selfDaysWithoutEquipment, setSelfDaysWithoutEquipment] = useState({ count: 0, dates: [] });
+  const [enablingSelfDays, setEnablingSelfDays] = useState(false);
   const [conflictWarnings, setConflictWarnings] = useState(null);
   const [successToast, setSuccessToast] = useState('');
 
@@ -77,6 +80,15 @@ export default function EquipmentPage() {
     try {
       const res = await api.get('/equipment/admin');
       setConfigs(res.data.configs || []);
+      const selfDaysInfo = res.data?.self_days_without_equipment;
+      setSelfDaysWithoutEquipment(
+        selfDaysInfo && typeof selfDaysInfo === 'object'
+          ? {
+              count: Number(selfDaysInfo.count || 0),
+              dates: Array.isArray(selfDaysInfo.dates) ? selfDaysInfo.dates : []
+            }
+          : { count: 0, dates: [] }
+      );
       setGlobalSettings({
         allow_equipment_exceed_pax: !!res.data.allow_equipment_exceed_pax,
         show_equipment_live_stock: res.data.show_equipment_live_stock !== false,
@@ -127,6 +139,24 @@ export default function EquipmentPage() {
   const showToast = (msg) => {
     setSuccessToast(msg);
     setTimeout(() => setSuccessToast(''), 3000);
+  };
+
+  const handleEnableUpcomingSelfDays = async () => {
+    setEnablingSelfDays(true);
+    try {
+      const res = await api.post('/equipment/admin/enable-upcoming-self-days');
+      const count = Number(res.data?.updated_count ?? 0);
+      await fetchData();
+      showToast(
+        count > 0
+          ? `已為未來 ${count} 天半自助日開啟加租智能板`
+          : '目前沒有需要開啟的未來半自助日'
+      );
+    } catch (err) {
+      showToast(err.response?.data?.error || '開啟未來半自助日租板失敗');
+    } finally {
+      setEnablingSelfDays(false);
+    }
   };
 
   const handleConfigChange = (id, field, value) => {
@@ -302,6 +332,52 @@ export default function EquipmentPage() {
           <Plus className="w-4 h-4" /> 新增自訂規格
         </button>
       </div>
+
+      {!loading &&
+        configs.some((c) => Boolean(c.self_enabled) && c.visibility_status !== 'HIDDEN') &&
+        selfDaysWithoutEquipment.count > 0 && (
+          <div
+            data-testid="equipment-self-days-disabled-banner"
+            className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 text-amber-950"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="text-xs sm:text-sm space-y-0.5">
+                <div className="font-bold">
+                  目前有 {selfDaysWithoutEquipment.count} 個未來半自助日尚未打開「開放加租智能板」開關
+                </div>
+                <p className="text-amber-800 leading-relaxed">
+                  日期：
+                  {selfDaysWithoutEquipment.dates
+                    .slice(0, 5)
+                    .map((d) => d.slice(5).replace('-', '/'))
+                    .join('、')}
+                  {selfDaysWithoutEquipment.dates.length > 5
+                    ? ` 等 ${selfDaysWithoutEquipment.count} 天`
+                    : ''}
+                  。顧客在這幾天仍無法租借已勾選的智能板。
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={enablingSelfDays}
+                data-testid="enable-upcoming-self-equipment-btn"
+                onClick={handleEnableUpcomingSelfDays}
+                className="px-3.5 py-2 rounded-xl bg-[#8B5B43] hover:bg-[#724a35] text-white text-xs font-bold shadow-xs disabled:opacity-50"
+              >
+                {enablingSelfDays ? '開啟中...' : '一鍵開啟未來所有半自助日租板'}
+              </button>
+              <Link
+                to="/admin/sessions"
+                className="px-3 py-2 rounded-xl border border-amber-300 bg-white hover:bg-amber-100/60 text-amber-900 text-xs font-bold"
+              >
+                前往時段與排班逐日調整 →
+              </Link>
+            </div>
+          </div>
+        )}
 
       {/* Global Settings Section */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

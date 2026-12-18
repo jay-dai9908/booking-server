@@ -2,6 +2,7 @@ import express from 'express';
 import { 
   getAvailableEquipment, 
   getAdminEquipmentConfigs, 
+  enableUpcomingSelfServiceEquipment,
   updateEquipmentConfig, 
   createEquipmentConfig, 
   deleteEquipmentConfig, 
@@ -19,6 +20,7 @@ router.get('/availability', getAvailableEquipment);
 router.get('/admin', verifyToken, requireAnyPermission(['sessions', 'seating', 'staff', 'equipment']), getAdminEquipmentConfigs);
 router.get('/admin/configs', verifyToken, requireAnyPermission(['sessions', 'seating', 'staff', 'equipment']), getAdminEquipmentConfigs);
 router.get('/admin/occupancy', verifyToken, requireAnyPermission(['sessions', 'seating', 'equipment']), getEquipmentOccupancy);
+router.post('/admin/enable-upcoming-self-days', verifyToken, requireAnyPermission(['sessions', 'equipment']), enableUpcomingSelfServiceEquipment);
 router.put('/admin/:id', verifyToken, requireAnyPermission(['sessions', 'staff', 'equipment']), updateEquipmentConfig);
 router.post('/admin', verifyToken, requireAnyPermission(['sessions', 'staff', 'equipment']), createEquipmentConfig);
 router.delete('/admin/:id', verifyToken, requireAnyPermission(['sessions', 'staff', 'equipment']), deleteEquipmentConfig);

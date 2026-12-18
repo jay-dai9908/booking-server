@@ -1588,7 +1588,13 @@ export default function SessionsPage() {
                 <select
                   data-testid="batch-day-type-select"
                   value={batchDayType}
-                  onChange={(e) => setBatchDayType(e.target.value)}
+                  onChange={(e) => {
+                    const nextType = e.target.value;
+                    setBatchDayType(nextType);
+                    if (nextType === 'self' && anySelfEquipmentEnabled) {
+                      setBatchSelfAllowEquipment(true);
+                    }
+                  }}
                   className="w-full px-3 py-2 bg-white border border-gray-200 rounded-xl text-sm font-medium text-gray-800"
                 >
                   <option value="unchanged">不變</option>
@@ -1760,6 +1766,9 @@ export default function SessionsPage() {
                           checked={selectedDayType === 'self'}
                           onChange={(e) => {
                             const next = e.target.checked ? 'self' : 'auto';
+                            if (next === 'self' && selectedDayType !== 'self' && !selfAllowEquipment && anySelfEquipmentEnabled) {
+                              setSelfAllowEquipment(true);
+                            }
                             setSelectedDayType(next);
                             setIsSelfService(next === 'self');
                             setDailySelfError('');
@@ -1775,6 +1784,9 @@ export default function SessionsPage() {
                       type="button"
                       data-testid={`day-type-opt-${opt.id}`}
                       onClick={() => {
+                        if (opt.id === 'self' && selectedDayType !== 'self' && !selfAllowEquipment && anySelfEquipmentEnabled) {
+                          setSelfAllowEquipment(true);
+                        }
                         setSelectedDayType(opt.id);
                         setIsSelfService(opt.id === 'self');
                         setDailySelfError('');
@@ -1904,6 +1916,14 @@ export default function SessionsPage() {
                     <a href="/admin/equipment" className="font-bold text-[#8B5B43] underline shrink-0">
                       前往智能板庫存管理 →
                     </a>
+                  </div>
+                )}
+                {!selfAllowEquipment && anySelfEquipmentEnabled && (
+                  <div
+                    data-testid="self-day-equipment-disabled-hint"
+                    className="bg-amber-50/70 border border-amber-200 text-amber-800 text-xs rounded-xl px-3 py-2"
+                  >
+                    店內已有智能板開放半自助租借，若要讓顧客在這天租板，請勾選上方開關並儲存。
                   </div>
                 )}
               </div>

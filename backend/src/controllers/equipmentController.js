@@ -339,16 +339,33 @@ export const getAdminEquipmentConfigs = async (req, res) => {
   try {
     await ensureDefaultEquipmentConfigs();
 
-    const configs = await prisma.equipmentConfig.findMany({
-      orderBy: { sort_order: 'asc' }
-    });
+    const todayDateObj = dateOnly(toTaipeiDateString(new Date()));
+    const [configs, globalSetting, upcomingSelfDisabledRows] = await Promise.all([
+      prisma.equipmentConfig.findMany({
+        orderBy: { sort_order: 'asc' }
+      }),
+      prisma.globalSetting.findUnique({
+        where: { id: 1 }
+      }),
+      prisma.dailySetting.findMany({
+        where: {
+          date: { gte: todayDateObj },
+          is_self_service: true,
+          self_allow_equipment: false
+        },
+        orderBy: { date: 'asc' },
+        select: { date: true }
+      })
+    ]);
 
-    const globalSetting = await prisma.globalSetting.findUnique({
-      where: { id: 1 }
-    });
+    const selfDisabledDates = upcomingSelfDisabledRows.map((row) => toTaipeiDateString(row.date));
 
     res.json({
       configs,
+      self_days_without_equipment: {
+        count: selfDisabledDates.length,
+        dates: selfDisabledDates
+      },
       allow_equipment_exceed_pax: !!globalSetting?.allow_equipment_exceed_pax,
       show_equipment_live_stock: globalSetting?.show_equipment_live_stock !== false,
       equipment_discount_enabled: globalSetting ? globalSetting.equipment_discount_enabled !== false : true,
@@ -362,6 +379,61 @@ export const getAdminEquipmentConfigs = async (req, res) => {
   } catch (error) {
     console.error('Error fetching equipment configs:', error);
     res.status(500).json({ error: '無法取得設備設定' });
+  }
+};
+
+// POST /api/equipment/admin/enable-upcoming-self-days
+export const enableUpcomingSelfServiceEquipment = async (req, res) => {
+  try {
+    const todayDateObj = dateOnly(toTaipeiDateString(new Date()));
+    const deviceInfo = getAdminDeviceInfo(req);
+
+    const result = await prisma.$transaction(async (tx) => {
+      const targetRows = await tx.dailySetting.findMany({
+        where: {
+          date: { gte: todayDateObj },
+          is_self_service: true,
+          self_allow_equipment: false
+        },
+        orderBy: { date: 'asc' },
+        select: { date: true }
+      });
+
+      const dates = targetRows.map((r) => toTaipeiDateString(r.date));
+      if (dates.length === 0) {
+        return { updated_count: 0, dates: [] };
+      }
+
+      await tx.dailySetting.updateMany({
+        where: {
+          date: { in: targetRows.map((r) => r.date) },
+          is_self_service: true,
+          self_allow_equipment: false
+        },
+        data: { self_allow_equipment: true }
+      });
+
+      await auditService.log(tx, {
+        event_type: 'daily_setting_changed',
+        category: 'setting',
+        target_type: 'daily_setting',
+        target_ref: dates.slice(0, 5).join(','),
+        summary: `一鍵開啟未來 ${dates.length} 天半自助日「開放加租智能板」：${dates.slice(0, 5).join('、')}${dates.length > 5 ? '…' : ''}`,
+        before_json: { self_allow_equipment: false, dates },
+        after_json: { self_allow_equipment: true, dates },
+        staff_name: req.user?.name || '管理員',
+        staff_id: req.user?.id || null,
+        device_id: deviceInfo?.device_id || null,
+        device_label: deviceInfo?.device_label || '後台'
+      });
+
+      return { updated_count: dates.length, dates };
+    });
+
+    res.json(result);
+  } catch (error) {
+    console.error('Error enabling upcoming self-service equipment:', error);
+    res.status(500).json({ error: '一鍵開啟未來半自助日租板失敗' });
   }
 };
 
