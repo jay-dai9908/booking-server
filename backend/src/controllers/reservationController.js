@@ -324,17 +324,30 @@ export const formatSessionsToTimeRange = (sessions = []) => {
 // Helper to resolve daily pricing rates
 export const getEffectiveDailyRates = async (tx, sessionDate) => {
   const dOnly = dateOnly(sessionDate);
-  const [dailySetting, dayInfo, globalSetting] = await Promise.all([
+  const [dailySetting, dayInfo, globalSetting, pricePeriods] = await Promise.all([
     tx.dailySetting.findUnique({
       where: { date: dOnly }
     }),
     getDayInfo(tx, dOnly),
     tx.globalSetting.findUnique({
       where: { id: 1 }
+    }),
+    tx.pricePeriod.findMany({
+      where: {
+        is_active: true,
+        start_date: { lte: dOnly },
+        end_date: { gte: dOnly }
+      }
     })
   ]);
 
-  return resolveEffectiveDailyRates({ globalSetting, dailySetting, dayInfo });
+  return resolveEffectiveDailyRates({
+    globalSetting,
+    dailySetting,
+    dayInfo,
+    pricePeriods,
+    date: dOnly
+  });
 };
 
 function computeBookedHours(sortedSessions = [], fallbackCount = 1) {

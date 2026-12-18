@@ -11,7 +11,7 @@ import {
 import { formatSessionsToTimeRange } from '../services/booking/cancelService.js';
 import { computeDayInfo } from '../../../shared/dayType.js';
 import { dateOnly, toTaipeiDateString } from '../../../shared/time.js';
-import { prepayDeadline, ironText } from '../../../shared/selfService.js';
+import { prepayDeadline, ironText, pickActivePricePeriod } from '../../../shared/selfService.js';
 import displayBus from '../services/display/displayBus.js';
 import { isSafeHttpUrl, safeHttpUrl } from '../../../shared/safeUrl.js';
 import { normalizeMethodKey, RESERVED_PAYMENT_KEYS } from '../../../shared/paymentMethods.js';
@@ -77,6 +77,22 @@ export const DEFAULT_PAYMENT_METHODS = [
   { key: 'card', label: '信用卡', enabled: true }
 ];
 
+function serializeActivePricePeriod(p) {
+  if (!p) return null;
+  return {
+    id: p.id,
+    name: p.name,
+    start_date: toTaipeiDateString(p.start_date),
+    end_date: toTaipeiDateString(p.end_date),
+    day_scope: p.day_scope,
+    days_of_week: Array.isArray(p.days_of_week) ? p.days_of_week : [],
+    hourly_price: p.hourly_price ?? null,
+    unlimited_price: p.unlimited_price ?? null,
+    allow_unlimited: p.allow_unlimited ?? null,
+    priority: p.priority ?? 0
+  };
+}
+
 export const getDailySetting = async (req, res) => {
   const { date, now } = req.query;
 
@@ -88,10 +104,24 @@ export const getDailySetting = async (req, res) => {
     const dOnly = dateOnly(date);
     const dateStr = toTaipeiDateString(dOnly);
     const nowMs = (process.env.NODE_ENV === 'test' && now) ? new Date(now).getTime() : Date.now();
-    const [setting, dayInfo] = await Promise.all([
+    const [setting, dayInfo, periodCandidates] = await Promise.all([
       prisma.dailySetting.findUnique({ where: { date: dOnly } }),
-      getDayInfo(prisma, dateStr)
+      getDayInfo(prisma, dateStr),
+      prisma.pricePeriod.findMany({
+        where: {
+          is_active: true,
+          start_date: { lte: dOnly },
+          end_date: { gte: dOnly }
+        }
+      })
     ]);
+
+    const activePeriod = pickActivePricePeriod(periodCandidates, {
+      date: dateStr,
+      dayInfo,
+      isSelf: Boolean(setting?.is_self_service)
+    });
+    const active_price_period = serializeActivePricePeriod(activePeriod);
 
     if (!setting) {
       return res.json({
@@ -108,7 +138,8 @@ export const getDailySetting = async (req, res) => {
         day_type_source: dayInfo.source,
         closed_note: dayInfo.closed_note,
         raw_day_type: null,
-        raw_price_type: null
+        raw_price_type: null,
+        active_price_period
       });
     }
 
@@ -127,7 +158,8 @@ export const getDailySetting = async (req, res) => {
       day_type_source: dayInfo.source,
       closed_note: dayInfo.closed_note,
       raw_day_type: setting.day_type ?? null,
-      raw_price_type: setting.price_type ?? null
+      raw_price_type: setting.price_type ?? null,
+      active_price_period
     });
   } catch (error) {
     console.error('Error fetching daily setting:', error);
@@ -153,16 +185,53 @@ export const getDailySettingsRange = async (req, res) => {
   }
 
   try {
-    const infoMap = await getDayInfoRange(prisma, startDate, endDate);
+    const [infoMap, dailyOverrides, pricePeriods] = await Promise.all([
+      getDayInfoRange(prisma, startDate, endDate),
+      prisma.dailySetting.findMany({
+        where: { date: { gte: startDate, lte: endDate } },
+        select: {
+          date: true,
+          hourly_price: true,
+          unlimited_price: true
+        }
+      }),
+      prisma.pricePeriod.findMany({
+        where: {
+          is_active: true,
+          start_date: { lte: endDate },
+          end_date: { gte: startDate }
+        }
+      })
+    ]);
+
+    const overrideMap = new Map(
+      dailyOverrides.map((ov) => [toTaipeiDateString(ov.date), ov])
+    );
+
     res.json(
-      Array.from(infoMap.values()).map((info) => ({
-        date: info.date,
-        is_self_service: Boolean(info.is_self_service),
-        day_type: info.type,
-        price_type: info.price_type,
-        day_type_source: info.source,
-        closed_note: info.closed_note
-      }))
+      Array.from(infoMap.values()).map((info) => {
+        const ov = overrideMap.get(info.date);
+        const hasDailyOverride = Boolean(ov && (ov.hourly_price != null || ov.unlimited_price != null));
+        const activePeriod = pickActivePricePeriod(pricePeriods, {
+          date: info.date,
+          dayInfo: info,
+          isSelf: Boolean(info.is_self_service)
+        });
+        return {
+          date: info.date,
+          is_self_service: Boolean(info.is_self_service),
+          day_type: info.type,
+          price_type: info.price_type,
+          day_type_source: info.source,
+          closed_note: info.closed_note,
+          hourly_price: ov?.hourly_price ?? null,
+          unlimited_price: ov?.unlimited_price ?? null,
+          has_daily_override: hasDailyOverride,
+          price_period_id: activePeriod?.id ?? null,
+          price_period_name: activePeriod?.name ?? null,
+          has_price_override: hasDailyOverride || Boolean(activePeriod)
+        };
+      })
     );
   } catch (error) {
     console.error('Error fetching daily settings range:', error);

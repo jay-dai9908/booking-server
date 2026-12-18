@@ -152,6 +152,26 @@ model DailySetting {
   closed_note          String?
 }
 
+model PricePeriod {
+  id              Int      @id @default(autoincrement())
+  name            String
+  start_date      DateTime @db.Date
+  end_date        DateTime @db.Date
+  day_scope       String   @default("all") // all | weekday | holiday | self
+  days_of_week    Int[]    @default([])    // 空陣列代表全週適用；0=日..6=六（台北時間）
+  hourly_price    Int?
+  unlimited_price Int?
+  allow_unlimited Boolean?
+  priority        Int      @default(0)
+  is_active       Boolean  @default(true)
+  created_by      String?
+  updated_by      String?
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  @@index([is_active, start_date, end_date])
+}
+
 model GlobalSetting {
   id                           Int      @id @default(1)
   weekday_hourly_price         Int      @default(100)

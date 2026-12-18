@@ -34,13 +34,22 @@ export async function solidifyDailyPrices({ through, txOrPrisma = prisma } = {})
 
   const firstStr = toTaipeiDateString(sessionDates[0].session_date);
   const lastStr = toTaipeiDateString(sessionDates[sessionDates.length - 1].session_date);
-  const [existingList, dayInfoMap] = await Promise.all([
+  const firstDate = dateOnly(firstStr);
+  const lastDate = dateOnly(lastStr);
+  const [existingList, dayInfoMap, pricePeriods] = await Promise.all([
     client.dailySetting.findMany({
       where: {
         date: { in: sessionDates.map(s => dateOnly(s.session_date)) }
       }
     }),
-    getDayInfoRange(client, firstStr, lastStr)
+    getDayInfoRange(client, firstStr, lastStr),
+    client.pricePeriod.findMany({
+      where: {
+        is_active: true,
+        start_date: { lte: lastDate },
+        end_date: { gte: firstDate }
+      }
+    })
   ]);
   const existingMap = new Map(existingList.map(ds => [toTaipeiDateString(ds.date), ds]));
 
@@ -57,7 +66,9 @@ export async function solidifyDailyPrices({ through, txOrPrisma = prisma } = {})
     const resolvedRates = resolveEffectiveDailyRates({
       globalSetting,
       dailySetting: existing,
-      dayInfo: dayInfoMap.get(dStr)
+      dayInfo: dayInfoMap.get(dStr),
+      pricePeriods,
+      date: dStr
     });
 
     const nextHourly = resolvedRates.hourly_price;

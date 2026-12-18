@@ -112,16 +112,103 @@ export function selfEquipmentTerms(config = {}) {
 }
 
 /**
+ * 計算台北日期 YYYY-MM-DD 對應的星期幾（0=日..6=六）
+ * @param {string} ymd
+ * @returns {number}
+ */
+function getTaipeiWeekdayFromYmd(ymd) {
+  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return -1;
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+function matchesPricePeriodScope(period, { isSelf = false, priceType = 'weekday' } = {}) {
+  const scope = period?.day_scope || 'all';
+  if (scope === 'all') return true;
+  if (scope === 'weekday') return !isSelf && priceType === 'weekday';
+  if (scope === 'holiday') return !isSelf && priceType === 'holiday';
+  if (scope === 'self') return isSelf === true;
+  return false;
+}
+
+/**
+ * 判斷單筆 PricePeriod 是否命中指定日期與日別情境
+ * @param {object|null} period
+ * @param {{ date?: string|Date|null, dayInfo?: object|null, isSelf?: boolean|null }} [context]
+ * @returns {boolean}
+ */
+export function matchesPricePeriod(period, { date = null, dayInfo = null, isSelf = null } = {}) {
+  if (!period || period.is_active === false) return false;
+  if (dayInfo?.type === 'closed') return false;
+
+  const ymd = normalizeYmd(date || dayInfo?.date);
+  if (!ymd) return false;
+
+  if (period.start_date) {
+    const startYmd = normalizeYmd(period.start_date);
+    if (startYmd && ymd < startYmd) return false;
+  }
+  if (period.end_date) {
+    const endYmd = normalizeYmd(period.end_date);
+    if (endYmd && ymd > endYmd) return false;
+  }
+
+  const effectiveIsSelf =
+    typeof isSelf === 'boolean'
+      ? isSelf
+      : (dayInfo?.type === 'self' || Boolean(dayInfo?.is_self_service));
+  const wk = getTaipeiWeekdayFromYmd(ymd);
+  const priceType = dayInfo?.price_type || ((wk === 0 || wk === 6) ? 'holiday' : 'weekday');
+
+  if (!matchesPricePeriodScope(period, { isSelf: effectiveIsSelf, priceType })) {
+    return false;
+  }
+
+  if (Array.isArray(period.days_of_week) && period.days_of_week.length > 0) {
+    const allowed = new Set(period.days_of_week.map((n) => Number(n)));
+    if (!allowed.has(wk)) return false;
+  }
+
+  return true;
+}
+
+/**
+ * 從候選期間特價中挑出命中的最高優先檔期（priority DESC, id DESC）
+ * @param {Array<object>} periods
+ * @param {{ date?: string|Date|null, dayInfo?: object|null, isSelf?: boolean|null }} [context]
+ * @returns {object|null}
+ */
+export function pickActivePricePeriod(periods = [], context = {}) {
+  if (!Array.isArray(periods) || periods.length === 0) return null;
+  const matched = periods.filter((p) => matchesPricePeriod(p, context));
+  if (matched.length === 0) return null;
+  matched.sort((a, b) => {
+    const pDiff = Number(b?.priority ?? 0) - Number(a?.priority ?? 0);
+    if (pDiff !== 0) return pDiff;
+    return Number(b?.id ?? 0) - Number(a?.id ?? 0);
+  });
+  return matched[0];
+}
+
+/**
  * 統一解析單日有效入場費率（前後端與固化共用）
- * 優先序：單日覆蓋 (DailySetting) > 半自助全店預設（僅半自助日）> 一般平假日全店預設 > 預設退回值
+ * 優先序：單日覆蓋 (DailySetting) > 命中之促銷檔期 (PricePeriod) > 半自助全店預設（僅半自助日）> 一般平假日全店預設 > 預設退回值
  * 一律使用 ?? 確保 0 元設定不被當成空值。
  *
- * @param {{ globalSetting?: object|null, dailySetting?: object|null, dayInfo?: object|null }} [options]
- * @returns {{ hourly_price: number, unlimited_price: number, base_hourly_price: number, base_unlimited_price: number, allow_unlimited: boolean, is_weekend: boolean, is_self_service: boolean }}
+ * @param {{ globalSetting?: object|null, dailySetting?: object|null, dayInfo?: object|null, pricePeriod?: object|null, pricePeriods?: Array<object>|null, date?: string|Date|null }} [options]
+ * @returns {{ hourly_price: number, unlimited_price: number, base_hourly_price: number, base_unlimited_price: number, allow_unlimited: boolean, is_weekend: boolean, is_self_service: boolean, price_period: object|null, has_daily_override: boolean }}
  */
-export function resolveEffectiveDailyRates({ globalSetting = null, dailySetting = null, dayInfo = null } = {}) {
+export function resolveEffectiveDailyRates({
+  globalSetting = null,
+  dailySetting = null,
+  dayInfo = null,
+  pricePeriod = null,
+  pricePeriods = null,
+  date = null
+} = {}) {
   const isSelf = Boolean(dailySetting?.is_self_service) || dayInfo?.type === 'self';
   const isWeekend = (dayInfo?.price_type ?? 'weekday') === 'holiday';
+  const priceType = isWeekend ? 'holiday' : 'weekday';
 
   const normalHourly = isWeekend
     ? (globalSetting?.weekend_hourly_price ?? 180)
@@ -142,16 +229,56 @@ export function resolveEffectiveDailyRates({ globalSetting = null, dailySetting 
         : (globalSetting?.self_weekday_unlimited_price ?? normalUnlimited))
     : normalUnlimited;
 
-  const hourly_price = dailySetting?.hourly_price ?? baseHourly;
-  const unlimited_price = dailySetting?.unlimited_price ?? baseUnlimited;
+  const effectiveDate = normalizeYmd(date || dayInfo?.date || dailySetting?.date);
+  let activePeriod = null;
+  if (Array.isArray(pricePeriods)) {
+    activePeriod = pickActivePricePeriod(pricePeriods, {
+      date: effectiveDate,
+      dayInfo,
+      isSelf
+    });
+  } else if (pricePeriod) {
+    if (effectiveDate) {
+      activePeriod = matchesPricePeriod(pricePeriod, { date: effectiveDate, dayInfo, isSelf })
+        ? pricePeriod
+        : null;
+    } else if (
+      pricePeriod.is_active !== false &&
+      dayInfo?.type !== 'closed' &&
+      matchesPricePeriodScope(pricePeriod, { isSelf, priceType })
+    ) {
+      activePeriod = pricePeriod;
+    }
+  }
+
+  const has_daily_override =
+    dailySetting?.hourly_price != null || dailySetting?.unlimited_price != null;
+
+  const hourly_price = dailySetting?.hourly_price ?? activePeriod?.hourly_price ?? baseHourly;
+  const unlimited_price = dailySetting?.unlimited_price ?? activePeriod?.unlimited_price ?? baseUnlimited;
+  const allow_unlimited =
+    dailySetting?.allow_unlimited === false
+      ? false
+      : (activePeriod?.allow_unlimited ?? dailySetting?.allow_unlimited ?? true);
 
   return {
     hourly_price,
     unlimited_price,
     base_hourly_price: baseHourly,
     base_unlimited_price: baseUnlimited,
-    allow_unlimited: dailySetting?.allow_unlimited ?? true,
+    allow_unlimited,
     is_weekend: isWeekend,
-    is_self_service: isSelf
+    is_self_service: isSelf,
+    price_period: activePeriod
+      ? {
+          id: activePeriod.id ?? null,
+          name: activePeriod.name || '',
+          start_date: normalizeYmd(activePeriod.start_date) || null,
+          end_date: normalizeYmd(activePeriod.end_date) || null,
+          day_scope: activePeriod.day_scope || 'all',
+          priority: Number(activePeriod.priority ?? 0)
+        }
+      : null,
+    has_daily_override
   };
 }

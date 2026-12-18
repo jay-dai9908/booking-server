@@ -976,7 +976,26 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
       "host" TEXT,
       CONSTRAINT "CronRun_pkey" PRIMARY KEY ("id")
     )`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS "CronRun_job_run_key_key" ON "CronRun"("job", "run_key")`
+    `CREATE UNIQUE INDEX IF NOT EXISTS "CronRun_job_run_key_key" ON "CronRun"("job", "run_key")`,
+    `CREATE TABLE IF NOT EXISTS "PricePeriod" (
+      "id" SERIAL NOT NULL,
+      "name" TEXT NOT NULL,
+      "start_date" DATE NOT NULL,
+      "end_date" DATE NOT NULL,
+      "day_scope" TEXT NOT NULL DEFAULT 'all',
+      "days_of_week" INTEGER[] NOT NULL DEFAULT ARRAY[]::INTEGER[],
+      "hourly_price" INTEGER,
+      "unlimited_price" INTEGER,
+      "allow_unlimited" BOOLEAN,
+      "priority" INTEGER NOT NULL DEFAULT 0,
+      "is_active" BOOLEAN NOT NULL DEFAULT true,
+      "created_by" TEXT,
+      "updated_by" TEXT,
+      "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "PricePeriod_pkey" PRIMARY KEY ("id")
+    )`,
+    `CREATE INDEX IF NOT EXISTS "PricePeriod_is_active_start_date_end_date_idx" ON "PricePeriod"("is_active", "start_date", "end_date")`
   ];
 
   for (const sql of statements) {

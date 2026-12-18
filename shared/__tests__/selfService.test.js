@@ -6,6 +6,8 @@ import {
   earliestEntry,
   ironText,
   selfEquipmentTerms,
+  matchesPricePeriod,
+  pickActivePricePeriod,
   resolveEffectiveDailyRates
 } from '../selfService.js';
 
@@ -112,7 +114,9 @@ test('resolveEffectiveDailyRates follows daily override > self global > normal g
       base_unlimited_price: 550,
       allow_unlimited: true,
       is_weekend: false,
-      is_self_service: false
+      is_self_service: false,
+      price_period: null,
+      has_daily_override: false
     }
   );
 
@@ -130,7 +134,9 @@ test('resolveEffectiveDailyRates follows daily override > self global > normal g
       base_unlimited_price: 450,
       allow_unlimited: true,
       is_weekend: false,
-      is_self_service: true
+      is_self_service: true,
+      price_period: null,
+      has_daily_override: false
     }
   );
 
@@ -148,7 +154,9 @@ test('resolveEffectiveDailyRates follows daily override > self global > normal g
       base_unlimited_price: 700,
       allow_unlimited: true,
       is_weekend: true,
-      is_self_service: true
+      is_self_service: true,
+      price_period: null,
+      has_daily_override: false
     }
   );
 
@@ -169,7 +177,9 @@ test('resolveEffectiveDailyRates follows daily override > self global > normal g
       base_unlimited_price: 0,
       allow_unlimited: true,
       is_weekend: false,
-      is_self_service: true
+      is_self_service: true,
+      price_period: null,
+      has_daily_override: true
     }
   );
 
@@ -187,7 +197,127 @@ test('resolveEffectiveDailyRates follows daily override > self global > normal g
       base_unlimited_price: 1100,
       allow_unlimited: true,
       is_weekend: true,
-      is_self_service: false
+      is_self_service: false,
+      price_period: null,
+      has_daily_override: false
     }
   );
+});
+
+test('matchesPricePeriod and pickActivePricePeriod handle scope, days_of_week, closed, and priority/id tie-breaking', () => {
+  const xmas = {
+    id: 10,
+    name: '聖誕特價',
+    start_date: '2026-12-20',
+    end_date: '2026-12-28',
+    day_scope: 'all',
+    days_of_week: [],
+    hourly_price: 90,
+    unlimited_price: 499,
+    allow_unlimited: true,
+    priority: 1,
+    is_active: true
+  };
+  const friOnly = {
+    id: 15,
+    name: '週五夜優惠',
+    start_date: '2026-12-01',
+    end_date: '2026-12-31',
+    day_scope: 'weekday',
+    days_of_week: [5], // 2026-12-25 is Friday (UTC day 5)
+    hourly_price: 70,
+    unlimited_price: 399,
+    allow_unlimited: false,
+    priority: 5,
+    is_active: true
+  };
+  const selfOnly = {
+    id: 20,
+    name: '半自助暖冬',
+    start_date: '2026-12-20',
+    end_date: '2026-12-28',
+    day_scope: 'self',
+    days_of_week: [],
+    hourly_price: null,
+    unlimited_price: 420,
+    allow_unlimited: true,
+    priority: 10,
+    is_active: true
+  };
+
+  assert.equal(matchesPricePeriod(xmas, { date: '2026-12-25', dayInfo: { type: 'weekday', price_type: 'weekday' } }), true);
+  assert.equal(matchesPricePeriod(xmas, { date: '2026-12-25', dayInfo: { type: 'closed', price_type: 'weekday' } }), false);
+  assert.equal(matchesPricePeriod(friOnly, { date: '2026-12-25', dayInfo: { type: 'weekday', price_type: 'weekday' } }), true);
+  assert.equal(matchesPricePeriod(friOnly, { date: '2026-12-24', dayInfo: { type: 'weekday', price_type: 'weekday' } }), false);
+  assert.equal(matchesPricePeriod(friOnly, { date: '2026-12-25', dayInfo: { type: 'self', price_type: 'weekday' } }), false);
+  assert.equal(matchesPricePeriod(selfOnly, { date: '2026-12-25', dayInfo: { type: 'self', price_type: 'weekday' } }), true);
+  assert.equal(matchesPricePeriod(selfOnly, { date: '2026-12-25', dayInfo: { type: 'weekday', price_type: 'weekday' } }), false);
+
+  // Higher priority wins
+  const pickedFri = pickActivePricePeriod([xmas, friOnly, selfOnly], {
+    date: '2026-12-25',
+    dayInfo: { type: 'weekday', price_type: 'weekday' }
+  });
+  assert.equal(pickedFri?.id, 15);
+
+  // Equal priority: higher id wins
+  const tieOld = { ...xmas, id: 1, priority: 5, name: '舊檔期' };
+  const tieNew = { ...xmas, id: 9, priority: 5, name: '新檔期' };
+  const pickedTie = pickActivePricePeriod([tieOld, tieNew], {
+    date: '2026-12-24',
+    dayInfo: { type: 'weekday', price_type: 'weekday' }
+  });
+  assert.equal(pickedTie?.id, 9);
+});
+
+test('resolveEffectiveDailyRates prioritizes DailySetting > PricePeriod > GlobalSetting and preserves 0', () => {
+  const globalCfg = {
+    weekday_hourly_price: 100,
+    weekday_unlimited_price: 550,
+    weekend_hourly_price: 150,
+    weekend_unlimited_price: 800,
+    self_weekday_hourly_price: 90,
+    self_weekday_unlimited_price: 480
+  };
+  const zeroPeriod = {
+    id: 33,
+    name: '零元體驗',
+    start_date: '2026-12-24',
+    end_date: '2026-12-26',
+    day_scope: 'all',
+    days_of_week: [],
+    hourly_price: 0,
+    unlimited_price: null,
+    allow_unlimited: false,
+    priority: 2,
+    is_active: true
+  };
+
+  // Period overrides global, keeps global/self fallback for null fields, applies allow_unlimited=false
+  const resPeriod = resolveEffectiveDailyRates({
+    globalSetting: globalCfg,
+    dailySetting: { is_self_service: false, allow_unlimited: true },
+    dayInfo: { type: 'weekday', price_type: 'weekday' },
+    pricePeriods: [zeroPeriod],
+    date: '2026-12-24'
+  });
+  assert.equal(resPeriod.hourly_price, 0);
+  assert.equal(resPeriod.unlimited_price, 550);
+  assert.equal(resPeriod.allow_unlimited, false);
+  assert.equal(resPeriod.has_daily_override, false);
+  assert.equal(resPeriod.price_period?.id, 33);
+  assert.equal(resPeriod.price_period?.name, '零元體驗');
+
+  // DailySetting override beats PricePeriod price while daily allow_unlimited=false cannot be re-enabled by period
+  const resDailyWins = resolveEffectiveDailyRates({
+    globalSetting: globalCfg,
+    dailySetting: { is_self_service: false, hourly_price: 120, unlimited_price: 600, allow_unlimited: true },
+    dayInfo: { type: 'weekday', price_type: 'weekday' },
+    pricePeriods: [{ ...zeroPeriod, allow_unlimited: false }],
+    date: '2026-12-24'
+  });
+  assert.equal(resDailyWins.hourly_price, 120);
+  assert.equal(resDailyWins.unlimited_price, 600);
+  assert.equal(resDailyWins.allow_unlimited, false);
+  assert.equal(resDailyWins.has_daily_override, true);
 });
