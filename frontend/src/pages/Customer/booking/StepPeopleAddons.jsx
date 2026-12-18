@@ -443,27 +443,42 @@ export default function StepPeopleAddons({
                       return (
                         <div key={eqId} className="grid gap-2">
                           {idx > 0 && <Divider className="mb-1" />}
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <div className="text-[14px]">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-[14px] flex items-center flex-wrap gap-x-1.5 gap-y-0.5">
                                 <span className="font-bold">{displayName}</span>
                                 {sizePart && (
-                                  <span className="font-num sg-small ml-1.5">{sizePart}</span>
+                                  <span className="font-num sg-small">{sizePart}</span>
+                                )}
+                                {eq.is_weekday_discount && (
+                                  <span
+                                    data-testid={`board-weekday-discount-badge-${eqId}`}
+                                    className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-bold leading-none whitespace-nowrap"
+                                  >
+                                    平日優惠
+                                  </span>
                                 )}
                               </div>
-                              <div className="sg-small">
+                              <div className="sg-small flex items-center flex-wrap gap-x-1">
                                 {isMaintenance ? (
                                   <span className="text-sg-full">{maintenanceNote}</span>
                                 ) : (
                                   <>
                                     <span>{formatMoney(eq.hourly_rate)} / 小時</span>
+                                    {eq.is_weekday_discount &&
+                                      eq.base_hourly_rate != null &&
+                                      eq.base_hourly_rate > eq.hourly_rate && (
+                                        <span className="line-through text-sg-muted text-[11px] font-num">
+                                          NT$ {eq.base_hourly_rate}
+                                        </span>
+                                      )}
                                     {stockText && (
                                       <span className={stockRemaining > 0 && stockRemaining <= 2 ? 'text-sg-honey-ink font-bold' : ''}>
                                         {stockText}
                                       </span>
                                     )}
                                     {disableReason && (
-                                      <span className="text-sg-muted ml-1.5 font-bold"> · {disableReason}</span>
+                                      <span className="text-sg-muted font-bold"> · {disableReason}</span>
                                     )}
                                   </>
                                 )}

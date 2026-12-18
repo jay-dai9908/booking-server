@@ -54,7 +54,7 @@ export default function EquipmentPage() {
 
   // New Config Modal
   const [showAddModal, setShowAddModal] = useState(false);
-  const [newConfig, setNewConfig] = useState({
+  const DEFAULT_NEW_CONFIG = {
     id: '',
     name: '',
     visibility_status: 'ACTIVE',
@@ -63,8 +63,14 @@ export default function EquipmentPage() {
     hourly_rate: 100,
     daily_cap: 500,
     min_contiguous_hours: 2,
-    sort_order: 10
-  });
+    sort_order: 10,
+    weekday_enabled: true,
+    holiday_enabled: true,
+    self_enabled: false,
+    weekday_hourly_rate: '',
+    weekday_daily_cap: ''
+  };
+  const [newConfig, setNewConfig] = useState(DEFAULT_NEW_CONFIG);
 
   const fetchData = async () => {
     setLoading(true);
@@ -143,6 +149,10 @@ export default function EquipmentPage() {
         hourly_rate: parseInt(config.hourly_rate, 10),
         daily_cap: (config.daily_cap === null || config.daily_cap === '' || isNaN(parseInt(config.daily_cap, 10)) || parseInt(config.daily_cap, 10) <= 0) ? null : parseInt(config.daily_cap, 10),
         min_contiguous_hours: parseInt(config.min_contiguous_hours, 10),
+        weekday_enabled: config.weekday_enabled !== false,
+        holiday_enabled: config.holiday_enabled !== false,
+        weekday_hourly_rate: (config.weekday_hourly_rate === '' || config.weekday_hourly_rate === null || config.weekday_hourly_rate === undefined) ? null : parseInt(config.weekday_hourly_rate, 10),
+        weekday_daily_cap: (config.weekday_daily_cap === '' || config.weekday_daily_cap === null || config.weekday_daily_cap === undefined || parseInt(config.weekday_daily_cap, 10) <= 0) ? null : parseInt(config.weekday_daily_cap, 10),
         self_enabled: Boolean(config.self_enabled),
         self_hourly_rate: (config.self_hourly_rate === '' || config.self_hourly_rate === null || config.self_hourly_rate === undefined) ? null : parseInt(config.self_hourly_rate, 10),
         self_daily_cap: (config.self_daily_cap === '' || config.self_daily_cap === null || config.self_daily_cap === undefined || parseInt(config.self_daily_cap, 10) <= 0) ? null : parseInt(config.self_daily_cap, 10),
@@ -236,9 +246,15 @@ export default function EquipmentPage() {
         total_stock: parseInt(newConfig.total_stock, 10),
         hourly_rate: parseInt(newConfig.hourly_rate, 10),
         daily_cap: (newConfig.daily_cap === null || newConfig.daily_cap === '' || isNaN(parseInt(newConfig.daily_cap, 10)) || parseInt(newConfig.daily_cap, 10) <= 0) ? null : parseInt(newConfig.daily_cap, 10),
-        min_contiguous_hours: parseInt(newConfig.min_contiguous_hours, 10)
+        min_contiguous_hours: parseInt(newConfig.min_contiguous_hours, 10),
+        weekday_enabled: newConfig.weekday_enabled !== false,
+        holiday_enabled: newConfig.holiday_enabled !== false,
+        self_enabled: Boolean(newConfig.self_enabled),
+        weekday_hourly_rate: (newConfig.weekday_hourly_rate === '' || newConfig.weekday_hourly_rate === null || newConfig.weekday_hourly_rate === undefined) ? null : parseInt(newConfig.weekday_hourly_rate, 10),
+        weekday_daily_cap: (newConfig.weekday_daily_cap === '' || newConfig.weekday_daily_cap === null || newConfig.weekday_daily_cap === undefined || parseInt(newConfig.weekday_daily_cap, 10) <= 0) ? null : parseInt(newConfig.weekday_daily_cap, 10)
       });
       setShowAddModal(false);
+      setNewConfig(DEFAULT_NEW_CONFIG);
       showToast(`已新增規格「${newConfig.name}」`);
       fetchData();
     } catch (err) {
@@ -684,6 +700,82 @@ export default function EquipmentPage() {
                     </div>
                   </div>
 
+                  {/* Day Scope Multi-Select Section (applies to all configs including bring_own) */}
+                  <div className="bg-gray-50/80 border border-gray-200/80 rounded-xl p-3 space-y-2 text-xs">
+                    <div className="font-bold text-[#3E332B]">開放營業日別（可複選）</div>
+                    <div className="flex flex-wrap items-center gap-4">
+                      <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          data-testid={`equipment-weekday-enabled-${config.id}`}
+                          checked={config.weekday_enabled !== false}
+                          onChange={(e) => handleConfigChange(config.id, 'weekday_enabled', e.target.checked)}
+                          className="w-4 h-4 accent-[#8B5B43]"
+                        />
+                        <span className="font-bold text-gray-800">一般平日</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          data-testid={`equipment-holiday-enabled-${config.id}`}
+                          checked={config.holiday_enabled !== false}
+                          onChange={(e) => handleConfigChange(config.id, 'holiday_enabled', e.target.checked)}
+                          className="w-4 h-4 accent-[#8B5B43]"
+                        />
+                        <span className="font-bold text-gray-800">一般假日</span>
+                      </label>
+                      <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          data-testid={`equipment-self-enabled-${config.id}`}
+                          checked={Boolean(config.self_enabled)}
+                          onChange={(e) => handleConfigChange(config.id, 'self_enabled', e.target.checked)}
+                          className="w-4 h-4 accent-[#8B5B43]"
+                        />
+                        <span className="font-bold text-[#8B5B43]">半自助日</span>
+                      </label>
+                    </div>
+                    {config.weekday_enabled === false && config.holiday_enabled === false && !config.self_enabled && (
+                      <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                        目前未勾選任何開放日別，顧客將無法在線上看到此規格
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Weekday Discount Pricing Section (applies to all configs including bring_own) */}
+                  <div className="bg-amber-50/50 border border-amber-200/70 rounded-xl p-3 space-y-2 text-xs">
+                    <div className="font-bold text-[#3E332B]">平日優惠價（選填）</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-gray-600 font-medium block mb-1">平日每小時租金</label>
+                        <input
+                          type="number"
+                          min="0"
+                          data-testid={`equipment-weekday-rate-${config.id}`}
+                          value={config.weekday_hourly_rate ?? ''}
+                          onChange={(e) => handleConfigChange(config.id, 'weekday_hourly_rate', e.target.value)}
+                          placeholder={`留空沿用原價（NT$ ${config.hourly_rate ?? 0}）`}
+                          className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg font-bold text-xs text-gray-800 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-gray-600 font-medium block mb-1">平日單日上限</label>
+                        <input
+                          type="number"
+                          min="1"
+                          data-testid={`equipment-weekday-cap-${config.id}`}
+                          value={config.weekday_daily_cap ?? ''}
+                          onChange={(e) => handleConfigChange(config.id, 'weekday_daily_cap', e.target.value)}
+                          placeholder={config.daily_cap > 0 ? `留空沿用原價（NT$ ${config.daily_cap}）` : '留空沿用原價（無上限）'}
+                          className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg font-bold text-xs text-gray-800 bg-white"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-[#6D5D52]">
+                      套用於價格比照＝平日（週一～五，連假手動改假日不適用）
+                    </p>
+                  </div>
+
                   {/* Self-Service Day Section */}
                   {!isBringOwn && (
                     <div
@@ -692,16 +784,13 @@ export default function EquipmentPage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-[#3E332B] text-sm">半自助日設定</span>
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            data-testid={`equipment-self-enabled-${config.id}`}
-                            checked={Boolean(config.self_enabled)}
-                            onChange={(e) => handleConfigChange(config.id, 'self_enabled', e.target.checked)}
-                            className="w-4 h-4 accent-[#8B5B43]"
-                          />
-                          <span className="font-bold text-[#8B5B43]">半自助日開放租借</span>
-                        </label>
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                          config.self_enabled
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-gray-100 text-gray-500'
+                        }`}>
+                          {config.self_enabled ? '已在上方勾選半自助開放' : '上方未勾選半自助日'}
+                        </span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -713,7 +802,7 @@ export default function EquipmentPage() {
                             data-testid={`equipment-self-rate-${config.id}`}
                             value={config.self_hourly_rate ?? ''}
                             onChange={(e) => handleConfigChange(config.id, 'self_hourly_rate', e.target.value)}
-                            placeholder={`和平常相同（NT$ ${config.hourly_rate ?? 0}）`}
+                            placeholder={`留空沿用平常（NT$ ${config.hourly_rate ?? 0}）`}
                             className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg font-bold text-xs text-gray-800 bg-white"
                           />
                         </div>
@@ -725,7 +814,7 @@ export default function EquipmentPage() {
                             data-testid={`equipment-self-cap-${config.id}`}
                             value={config.self_daily_cap ?? ''}
                             onChange={(e) => handleConfigChange(config.id, 'self_daily_cap', e.target.value)}
-                            placeholder={config.daily_cap > 0 ? `和平常相同（NT$ ${config.daily_cap}）` : '和平常相同（無上限）'}
+                            placeholder={config.daily_cap > 0 ? `留空沿用平常（NT$ ${config.daily_cap}）` : '留空沿用平常（無上限）'}
                             className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg font-bold text-xs text-gray-800 bg-white"
                           />
                         </div>
@@ -752,7 +841,7 @@ export default function EquipmentPage() {
                       </div>
 
                       <p className="text-[11px] text-[#6D5D52] leading-relaxed">
-                        這裡的設定只在半自助日生效。還要在「營業時段設定」把那一天的「開放加租智能板」打開。
+                        半自助日專屬價格優先於平日優惠價與原價；留空則沿用平常設定（含平日優惠價）。還要在「營業時段設定」把那一天的「開放加租智能板」打開。
                       </p>
                     </div>
                   )}
@@ -773,6 +862,7 @@ export default function EquipmentPage() {
 
                     <button
                       type="button"
+                      data-testid={`equipment-save-btn-${config.id}`}
                       disabled={isSaving}
                       onClick={() => handleSaveConfig(config)}
                       className="px-4 py-2 bg-[#8B5B43] hover:bg-[#724a35] text-white rounded-xl text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5 disabled:opacity-50 ml-auto"
@@ -935,7 +1025,7 @@ export default function EquipmentPage() {
       {showAddModal && (
         <div className="fixed inset-0 z-[130] flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setShowAddModal(false)} />
-          <div className="bg-white rounded-[24px] shadow-2xl w-full max-w-md overflow-hidden relative z-10 p-6 animate-in zoom-in-95 duration-200 space-y-4">
+          <div className="bg-white rounded-[24px] shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto relative z-10 p-6 animate-in zoom-in-95 duration-200 space-y-4">
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <h3 className="font-bold text-lg text-gray-900">新增自訂智能板規格</h3>
               <button onClick={() => setShowAddModal(false)} className="p-1 text-gray-400 hover:text-gray-700 rounded-full">
@@ -1032,6 +1122,64 @@ export default function EquipmentPage() {
                     required
                     value={newConfig.min_contiguous_hours}
                     onChange={(e) => setNewConfig(prev => ({ ...prev, min_contiguous_hours: e.target.value }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-2">
+                <div className="font-bold text-gray-700">開放營業日別（可複選）</div>
+                <div className="flex flex-wrap gap-3">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newConfig.weekday_enabled !== false}
+                      onChange={(e) => setNewConfig(prev => ({ ...prev, weekday_enabled: e.target.checked }))}
+                      className="w-4 h-4 accent-[#8B5B43]"
+                    />
+                    <span className="font-bold text-gray-800">一般平日</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newConfig.holiday_enabled !== false}
+                      onChange={(e) => setNewConfig(prev => ({ ...prev, holiday_enabled: e.target.checked }))}
+                      className="w-4 h-4 accent-[#8B5B43]"
+                    />
+                    <span className="font-bold text-gray-800">一般假日</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(newConfig.self_enabled)}
+                      onChange={(e) => setNewConfig(prev => ({ ...prev, self_enabled: e.target.checked }))}
+                      className="w-4 h-4 accent-[#8B5B43]"
+                    />
+                    <span className="font-bold text-[#8B5B43]">半自助日</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-gray-600 font-bold mb-1">平日優惠時租（選填）</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="留空沿用原價"
+                    value={newConfig.weekday_hourly_rate}
+                    onChange={(e) => setNewConfig(prev => ({ ...prev, weekday_hourly_rate: e.target.value }))}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-gray-600 font-bold mb-1">平日優惠日上限（選填）</label>
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="留空沿用原價"
+                    value={newConfig.weekday_daily_cap}
+                    onChange={(e) => setNewConfig(prev => ({ ...prev, weekday_daily_cap: e.target.value }))}
                     className="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm"
                   />
                 </div>

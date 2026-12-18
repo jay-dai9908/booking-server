@@ -319,6 +319,21 @@ export default function EquipmentAddonModal({ reservation, isOpen, onClose, onSu
                         <span className="text-xs bg-[#F4EFE6] text-[#8B5B43] font-bold px-2 py-0.5 rounded">
                           NT$ {c.hourly_rate} /時
                         </span>
+                        {c.is_weekday_discount && (
+                          <span
+                            data-testid={`board-weekday-discount-badge-${c.id}`}
+                            className="text-[11px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.5 rounded"
+                          >
+                            平日優惠
+                          </span>
+                        )}
+                        {c.is_weekday_discount &&
+                          c.base_hourly_rate != null &&
+                          c.base_hourly_rate > c.hourly_rate && (
+                            <span className="text-xs text-[#8C8279] line-through">
+                              NT$ {c.base_hourly_rate}
+                            </span>
+                          )}
                         {c.daily_cap && c.daily_cap > 0 && (
                           <span className="text-xs text-[#8C8279]">
                             (上限 NT${c.daily_cap})
