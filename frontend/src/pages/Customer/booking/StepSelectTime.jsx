@@ -379,9 +379,15 @@ export default function StepSelectTime({
       {isSelfService && daily?.self_service?.transfer_open === false && (
         <div
           data-testid="step1-self-deadline-banner"
-          className="rounded-[14px] border border-sg-danger/40 bg-sg-danger-soft px-3.5 py-2.5 text-[13px] font-bold text-sg-danger leading-relaxed"
+          className={
+            daily?.self_service?.cash_open
+              ? 'rounded-[14px] border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[13px] font-bold text-amber-900 leading-relaxed'
+              : 'rounded-[14px] border border-sg-danger/40 bg-sg-danger-soft px-3.5 py-2.5 text-[13px] font-bold text-sg-danger leading-relaxed'
+          }
         >
-          已超過付款期限（前一日 {String(daily?.self_service?.prepay_deadline_hour ?? 12).padStart(2, '0')}:00）。這天只能全員用計次不限時卡預約，而且不能租智能板；沒有卡的話請選其他日期。
+          {daily?.self_service?.cash_open
+            ? `已超過線上匯款期限（前一日 ${String(daily?.self_service?.prepay_deadline_hour ?? 12).padStart(2, '0')}:00），您仍可於最後一步選擇「當天現金結帳」或使用計次不限時卡折抵完成預約。`
+            : `已超過付款期限（前一日 ${String(daily?.self_service?.prepay_deadline_hour ?? 12).padStart(2, '0')}:00）。這天只能全員用計次不限時卡預約，而且不能租智能板；沒有卡的話請選其他日期。`}
         </div>
       )}
       {globalError && !hasPricing ? (

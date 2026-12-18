@@ -197,10 +197,20 @@ export default function StepConfirm({
           onChangeSelfPassUses(nextUses);
         }
 
-        // Auto-select default transfer method if unset or unavailable
+        // Auto-select default transfer/self-cash method if unset or unavailable
+        const isSelfCashOpt = (m) => Boolean(m && (m.method_type === 'SELF_CASH' || m.code === 'self_cash'));
         const methods = data?.transfer_methods || [];
-        const isMethodUsable = (m) =>
-          m && !(m.code === 'ctbc_pool' && (m.pool_available ?? data?.ctbc_pool_available_count ?? 1) === 0);
+        const transferOpenFromOpt = data?.transfer_open ?? true;
+        const isMethodUsable = (m) => {
+          if (!m) return false;
+          if (m.code === 'ctbc_pool' && (m.pool_available ?? data?.ctbc_pool_available_count ?? 1) === 0) {
+            return false;
+          }
+          if (!transferOpenFromOpt && !isSelfCashOpt(m)) {
+            return false;
+          }
+          return true;
+        };
         const curCode = selfTransferMethod?.code;
         const matched = methods.find((m) => m.code === curCode && isMethodUsable(m));
         if (!matched) {
@@ -491,6 +501,21 @@ export default function StepConfirm({
     ? Boolean(prepayQuote?.transfer_open ?? prepayOptions?.transfer_open ?? true)
     : true;
   const needsTransferOnSelfDay = isSelfService && (prepayQuote?.transfer_amount ?? 0) > 0;
+  const isSelfCashMethod = (m) => Boolean(m && (m.method_type === 'SELF_CASH' || m.code === 'self_cash'));
+  const allSelfMethods = prepayOptions?.transfer_methods || [];
+  const hasSelfCashOption = allSelfMethods.some(isSelfCashMethod);
+  const usableSelfMethods = allSelfMethods.filter((m) => {
+    if (m.code === 'ctbc_pool' && (m.pool_available ?? prepayOptions?.ctbc_pool_available_count ?? 1) === 0) {
+      return false;
+    }
+    if (!selfTransferOpen && !isSelfCashMethod(m)) {
+      return false;
+    }
+    return true;
+  });
+  const selectedMethodObj = allSelfMethods.find((m) => m.code === selfTransferMethod?.code) || null;
+  const isSelectedSelfCash = isSelfCashMethod(selectedMethodObj) || selfTransferMethod?.code === 'self_cash';
+  const canPayPastDeadlineWithCash = selfTransferOpen || hasSelfCashOption;
   const deadlineHourStr = `${String(daily?.self_service?.prepay_deadline_hour ?? 12).padStart(2, '0')}:00`;
   const selfIronText =
     daily?.self_service?.iron_text ||
@@ -535,9 +560,27 @@ export default function StepConfirm({
     };
   }, [isSelfService, date, selfTransferOpen, daily?.self_service?.prepay_deadline_hour, prepayQuote?.deadline_at]);
 
+  // Switch selection to self_cash when transfer deadline has passed
+  useEffect(() => {
+    if (!isSelfService || selfTransferOpen || !prepayOptions) return;
+    if (isSelectedSelfCash) return;
+    const cashMethod = (prepayOptions.transfer_methods || []).find(isSelfCashMethod);
+    if (cashMethod) {
+      onChangeSelfTransferMethod({ code: cashMethod.code, bank_info: null });
+    } else if (selfTransferMethod) {
+      onChangeSelfTransferMethod(null);
+    }
+  }, [isSelfService, selfTransferOpen, prepayOptions, isSelectedSelfCash, selfTransferMethod]);
+
   const summaryNode = isSelfService ? (
     <div className="flex items-center gap-1">
-      <span>{prepayQuote?.transfer_amount === 0 ? '計次卡全額折抵' : '需先匯款'}</span>
+      <span>
+        {prepayQuote?.transfer_amount === 0
+          ? '計次卡全額折抵'
+          : isSelectedSelfCash
+          ? '當天現場現金結帳'
+          : '需先匯款'}
+      </span>
     </div>
   ) : (
     <div className="flex items-center gap-1">
@@ -567,10 +610,12 @@ export default function StepConfirm({
       ? 'NO_ACK'
       : quoteLoading || !prepayQuote
       ? 'QUOTE_LOADING'
-      : needsTransferOnSelfDay && !selfTransferOpen
+      : needsTransferOnSelfDay && !canPayPastDeadlineWithCash
       ? 'DEADLINE_PASSED'
       : needsTransferOnSelfDay && !selfTransferMethod?.code
       ? 'NO_TRANSFER_METHOD'
+      : needsTransferOnSelfDay && !selfTransferOpen && !isSelectedSelfCash
+      ? 'DEADLINE_PASSED'
       : null
     : null;
 
@@ -584,7 +629,7 @@ export default function StepConfirm({
       toast.show('請先勾選「我已經會玩拼豆」', { type: 'info' });
     } else if (reason === 'NO_TRANSFER_METHOD') {
       transferSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      toast.show('請選擇匯款方式', { type: 'info' });
+      toast.show('請選擇付款方式', { type: 'info' });
     } else if (reason === 'DEADLINE_PASSED') {
       deadlineNoticeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       toast.show(
@@ -792,7 +837,9 @@ export default function StepConfirm({
               )}
               {prepayQuote.unpaid_entry_persons > 0 && (
                 <div className="flex justify-between items-center text-sg-ink">
-                  <span>入場費 匯款 {prepayQuote.unpaid_entry_persons} 位</span>
+                  <span>
+                    入場費 {isSelectedSelfCash ? '現場現金' : '匯款'} {prepayQuote.unpaid_entry_persons} 位
+                  </span>
                   <span className="font-num font-bold">{formatMoney(prepayQuote.entry_amount)}</span>
                 </div>
               )}
@@ -810,7 +857,7 @@ export default function StepConfirm({
               )}
               <Divider className="my-0.5" />
               <div className="flex justify-between items-center text-[15px] font-bold text-sg-ink">
-                <span>需要匯款</span>
+                <span>{isSelectedSelfCash ? '現場應付現金' : '需要匯款'}</span>
                 <span className="font-num text-[17px] text-sg-brown" data-testid="self-quote-transfer-amount">
                   {formatMoney(prepayQuote.transfer_amount)}
                 </span>
@@ -818,7 +865,7 @@ export default function StepConfirm({
             </div>
           ) : null}
 
-          {/* Transfer selection or 0-transfer notice */}
+          {/* Transfer / Self-Cash selection or 0-transfer notice */}
           {prepayQuote && !quoteError && (
             prepayQuote.transfer_amount === 0 ? (
               <div
@@ -827,7 +874,7 @@ export default function StepConfirm({
               >
                 不需要匯款，送出後預約直接成立
               </div>
-            ) : !selfTransferOpen ? (
+            ) : !selfTransferOpen && !hasSelfCashOption ? (
               <div
                 ref={deadlineNoticeRef}
                 data-testid="self-deadline-passed-notice"
@@ -837,8 +884,19 @@ export default function StepConfirm({
               </div>
             ) : (
               <div ref={transferSectionRef} className="grid gap-2">
-                <div className="text-[13px] font-bold text-sg-ink">選擇匯款帳號</div>
-                {(prepayOptions?.transfer_methods || []).map((m) => {
+                {!selfTransferOpen && hasSelfCashOption && (
+                  <div
+                    data-testid="self-cash-only-notice"
+                    className="rounded-[12px] border border-amber-300 bg-amber-50 px-3 py-2 text-[12.5px] font-bold text-amber-900 leading-relaxed"
+                  >
+                    已超過線上匯款期限（前一日 {deadlineHourStr}），目前僅開放選擇「當天現金結帳」，免提前匯款即可成立預約並進場。
+                  </div>
+                )}
+                <div className="text-[13px] font-bold text-sg-ink">
+                  {selfTransferOpen ? '選擇付款方式' : '付款方式（當天現金結帳）'}
+                </div>
+                {usableSelfMethods.map((m) => {
+                  const isCash = isSelfCashMethod(m);
                   const isPool = m.code === 'ctbc_pool';
                   const poolAvail = m.pool_available ?? prepayOptions?.ctbc_pool_available_count ?? 1;
                   const isPoolExhausted = isPool && poolAvail === 0;
@@ -855,6 +913,7 @@ export default function StepConfirm({
                   return (
                     <div key={m.code} className="grid gap-1.5">
                       <label
+                        data-testid={`self-payment-method-${m.code}`}
                         className={`flex items-center gap-[10px] rounded-[12px] border-[1.5px] bg-sg-paper px-3 py-2 cursor-pointer transition select-none ${
                           isSelected ? 'border-sg-brown bg-sg-selected' : 'border-sg-line'
                         } ${isPoolExhausted ? 'opacity-50 cursor-not-allowed' : ''}`}
@@ -885,6 +944,11 @@ export default function StepConfirm({
                               {isPoolExhausted
                                 ? '目前帳號已發完，請選其他方式'
                                 : '送出後給你一組中信專用轉帳帳號，對帳最快'}
+                            </div>
+                          )}
+                          {isCash && (
+                            <div className="sg-small">
+                              預約成立免匯款，當天直接進場並於門市現場現金結帳
                             </div>
                           )}
                         </div>
@@ -930,7 +994,9 @@ export default function StepConfirm({
                   );
                 })}
                 <div className="text-[12px] text-sg-muted px-0.5">
-                  送出後顯示帳號，前一日 {deadlineHourStr} 前匯款並回報末五碼
+                  {isSelectedSelfCash
+                    ? '選擇當天現金結帳免匯款，送出後即可於預約當天憑進場 QR 或手機號碼報到進場，現場完成結帳。'
+                    : `送出後顯示帳號，前一日 ${deadlineHourStr} 前匯款並回報末五碼`}
                 </div>
               </div>
             )
@@ -1073,7 +1139,9 @@ export default function StepConfirm({
 
           <div className="sg-small px-1">
             {isSelfService
-              ? `前一日 ${deadlineHourStr} 前未完成匯款，預約將自動取消。`
+              ? isSelectedSelfCash
+                ? '選擇當天現金結帳免匯款，送出後可憑進場 QR 或手機號碼報到進場並於現場現金結帳。'
+                : `前一日 ${deadlineHourStr} 前未完成匯款，預約將自動取消。`
               : '座位保留 15 分鐘，遲到請先傳 LINE 告訴我們；費用在現場報到後付款。'}
           </div>
         </div>
@@ -1081,7 +1149,9 @@ export default function StepConfirm({
         <>
           <div className="sg-small px-1">
             {isSelfService
-              ? `前一日 ${deadlineHourStr} 前未完成匯款，預約將自動取消。`
+              ? isSelectedSelfCash
+                ? '選擇當天現金結帳免匯款，送出後可憑進場 QR 或手機號碼報到進場並於現場現金結帳。'
+                : `前一日 ${deadlineHourStr} 前未完成匯款，預約將自動取消。`
               : '座位保留 15 分鐘，遲到請先傳 LINE 告訴我們；費用在現場報到後付款。'}
           </div>
 

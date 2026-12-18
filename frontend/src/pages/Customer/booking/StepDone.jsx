@@ -204,6 +204,7 @@ export default function StepDone({ result }) {
   const prepayStatus = prepay?.status || (reservation.status === 'confirmed' ? 'verified' : 'pending_payment');
   const isPrepayPending = isSelfService && (prepayStatus === 'pending_payment' || prepayStatus === 'mismatch');
   const isPrepayReported = isSelfService && prepayStatus === 'reported_pending_verify';
+  const isPrepayPayAtStore = isSelfService && prepayStatus === 'pay_at_store';
   const isPrepayVerified = isSelfService && prepayStatus === 'verified';
   const openAt = selfInfo?.earliest_entry || earliestEntry(startTime, selfInfo?.early_minutes ?? 30);
   const holds = Array.isArray(prepay?.pass_holds) ? prepay.pass_holds : [];
@@ -226,6 +227,14 @@ export default function StepDone({ result }) {
               <Clock className="w-[28px] h-[28px]" strokeWidth={2.2} />
             </div>
             <div className="text-[17px] font-bold text-sg-ink mt-1">已回報，等店員對帳</div>
+          </>
+        ) : isPrepayPayAtStore ? (
+          <>
+            <div className="h-14 w-14 rounded-full bg-sg-sage text-white grid place-items-center shadow-sg-pop mb-1">
+              <Check className="w-[30px] h-[30px]" strokeWidth={2.4} />
+            </div>
+            <div className="text-[17px] font-bold text-sg-ink mt-1">預約成立（當天現場現金結帳）</div>
+            <p className="text-[13px] text-sg-muted">當天 {openAt} 起可進場，請於現場以現金結帳</p>
           </>
         ) : isPrepayVerified ? (
           <>
@@ -316,6 +325,26 @@ export default function StepDone({ result }) {
           </>
         )}
 
+        {isPrepayPayAtStore && (
+          <div
+            data-testid="self-pay-at-store-card"
+            className="rounded-[16px] border border-sky-200 bg-sky-50 p-3.5 grid gap-1.5 text-sg-ink"
+          >
+            <div className="text-[14.5px] font-bold text-sky-900">當天現場現金結帳（免提前匯款）</div>
+            <div className="text-[13.5px] font-bold text-sg-ink">
+              現場應付現金：<span className="font-num text-sg-brown">NT${Number(prepay?.amount_due ?? reservation.total_amount ?? 0).toLocaleString()}</span>
+            </div>
+            {(prepay?.pass_persons ?? 0) > 0 && (
+              <div className="text-[12.5px] font-semibold text-sg-sage-ink">
+                已同步扣抵計次不限時卡 {totalPassUnits} 次（進場費折抵）
+              </div>
+            )}
+            <div className="text-[12.5px] text-sg-muted leading-relaxed">
+              預約已成立，當天 <span className="font-num font-bold text-sg-ink">{openAt}</span> 起打開「我的預約」掃描動態進場 QR，或在門口報到機輸入手機號碼即可進場，現場由門市人員協助現金結帳。
+            </div>
+          </div>
+        )}
+
         {isPrepayVerified && (
           <div
             data-testid="self-verified-card"
@@ -353,7 +382,7 @@ export default function StepDone({ result }) {
         {/* Small Notice */}
         <div className="sg-small px-1 text-sg-muted">
           {isSelfService
-            ? isPrepayVerified
+            ? isPrepayVerified || isPrepayPayAtStore
               ? `當天 ${openAt} 起，打開「我的預約」會出現進場 QR，對準門口報到機掃碼。QR 每 5 分鐘換一組，截圖無效；也可以在報到機輸入手機號碼報到。`
               : '對帳沒完成前，報到機不會開門。'
             : '到店時出示 QR 就能報到。要改時間的話，先取消再重新預約。'}

@@ -371,6 +371,9 @@ export default function HistoryPage() {
       const pSt = currentDetailRes.prepay.status;
       if (pSt === 'reported_pending_verify' || pSt === 'mismatch') return false;
       if (pSt === 'verified' && (currentDetailRes.prepay.amount_due ?? 0) > 0) return false;
+      if (pSt === 'pay_at_store' && (currentDetailRes.is_paid || Number(currentDetailRes.amount_received || 0) > 0)) {
+        return false;
+      }
     } else if (currentDetailRes.is_paid) {
       return false;
     }
@@ -563,7 +566,13 @@ export default function HistoryPage() {
                   }
                 />
                 <KV
-                  label={r.prepay.status === 'verified' ? '已匯款' : '需匯款'}
+                  label={
+                    r.prepay.status === 'verified'
+                      ? '已匯款'
+                      : r.prepay.status === 'pay_at_store'
+                      ? '現場應付現金'
+                      : '需匯款'
+                  }
                   value={<b className="font-num">{formatMoney(prepayDue)}</b>}
                 />
               </>
@@ -638,6 +647,34 @@ export default function HistoryPage() {
                       title="匯款金額和預約金額不同"
                       message="請用 LINE 或電話聯絡我們確認"
                       globalSettings={globalSettings}
+                    />
+                  )}
+                </div>
+              )}
+              {r.prepay.status === 'pay_at_store' && (
+                <div className="grid gap-2">
+                  <Card data-testid="history-prepay-pay-at-store" className="bg-sky-50 border border-sky-200" gap={6}>
+                    <div className="text-[15px] font-bold text-sky-900">
+                      當天現場現金結帳 · 現場應付現金 {formatMoney(prepayDue)}
+                    </div>
+                    <div className="text-[14px] font-bold text-sg-ink">
+                      當天 {r.self_info?.open_at || ''} 起可進場（免預先匯款）
+                    </div>
+                    <div className="text-[12.5px] text-sg-muted">
+                      {isTodayReservation(r, serverNow)
+                        ? '請使用下方進場 QR 或在報到機輸入手機號碼進場，現場由門市人員協助現金結帳。'
+                        : `預約 ${r.start_time} 開始，最早可提前 ${r.self_info?.early_minutes ?? 30} 分鐘。進場 QR 到時候會出現在這裡，入店後現場現金結帳。`}
+                    </div>
+                  </Card>
+                  {isTodayReservation(r, serverNow) && (
+                    <EntryPassCard
+                      bookingRef={r.booking_ref}
+                      reservation={r}
+                      customerPhone={user?.phone || r.customer_phone}
+                      globalSettings={globalSettings}
+                      onCheckInSuccess={fetchReservations}
+                      onRefreshParent={() => fetchReservations({ silent: true })}
+                      onCopyCompanionGuide={handleCopyCompanionGuide}
                     />
                   )}
                 </div>
@@ -1200,7 +1237,18 @@ export default function HistoryPage() {
                                   <PrepayTransferCard mode="edit" reservation={r} onReported={fetchReservations} />
                                 </div>
                               )}
-                              {(r.prepay?.status === 'verified' || r.billing_status === 'paid' || r.billing_status === 'waived') && (
+                              {r.prepay?.status === 'pay_at_store' && (
+                                <div
+                                  data-testid={`list-prepay-pay-at-store-${r.booking_ref}`}
+                                  className="rounded-[12px] border border-sky-200 bg-sky-50 px-3 py-2 text-[13px] text-sky-900 font-bold"
+                                >
+                                  當天現場現金結帳 · 現場應付現金 {formatMoney(r.prepay.amount_due ?? r.total_amount ?? 0)}
+                                </div>
+                              )}
+                              {(r.prepay?.status === 'verified' ||
+                                r.prepay?.status === 'pay_at_store' ||
+                                r.billing_status === 'paid' ||
+                                r.billing_status === 'waived') && (
                                 <EntryPassCard
                                   bookingRef={r.booking_ref}
                                   reservation={r}
@@ -1255,6 +1303,19 @@ export default function HistoryPage() {
                                   {r.prepay.status === 'mismatch' && (
                                     <div data-testid={`list-prepay-mismatch-${r.booking_ref}`} className="grid gap-2">
                                       <PrepayTransferCard mode="edit" reservation={r} onReported={fetchReservations} />
+                                    </div>
+                                  )}
+                                  {r.prepay.status === 'pay_at_store' && (
+                                    <div
+                                      data-testid={`list-prepay-pay-at-store-${r.booking_ref}`}
+                                      className="rounded-[12px] border border-sky-200 bg-sky-50 px-3 py-2.5 text-[13px] text-sg-ink grid gap-0.5"
+                                    >
+                                      <div className="font-bold text-sky-900">
+                                        當天現場現金結帳 · 現場應付現金 {formatMoney(r.prepay.amount_due ?? r.total_amount ?? 0)}
+                                      </div>
+                                      <div className="text-[12px] text-sg-muted">
+                                        免匯款 · 當天 {r.self_info?.open_at || ''} 起可憑進場 QR 或手機號碼報到，現場現金結帳
+                                      </div>
                                     </div>
                                   )}
                                   {r.prepay.status === 'verified' && (
@@ -1481,7 +1542,18 @@ export default function HistoryPage() {
                               <PrepayTransferCard mode="edit" reservation={r} onReported={fetchReservations} />
                             </div>
                           )}
-                          {(r.prepay?.status === 'verified' || r.billing_status === 'paid' || r.billing_status === 'waived') && (
+                          {r.prepay?.status === 'pay_at_store' && (
+                            <div
+                              data-testid={`list-prepay-pay-at-store-${r.booking_ref}`}
+                              className="rounded-[12px] border border-sky-200 bg-sky-50 px-3 py-2 text-[13px] text-sky-900 font-bold"
+                            >
+                              當天現場現金結帳 · 現場應付現金 {formatMoney(r.prepay.amount_due ?? r.total_amount ?? 0)}
+                            </div>
+                          )}
+                          {(r.prepay?.status === 'verified' ||
+                            r.prepay?.status === 'pay_at_store' ||
+                            r.billing_status === 'paid' ||
+                            r.billing_status === 'waived') && (
                             <EntryPassCard
                               bookingRef={r.booking_ref}
                               reservation={r}
@@ -1545,6 +1617,19 @@ export default function HistoryPage() {
                                     message="請用 LINE 或電話聯絡我們確認"
                                     globalSettings={globalSettings}
                                   />
+                                </div>
+                              )}
+                              {r.prepay.status === 'pay_at_store' && (
+                                <div
+                                  data-testid={`list-prepay-pay-at-store-${r.booking_ref}`}
+                                  className="rounded-[12px] border border-sky-200 bg-sky-50 px-3 py-2.5 text-[13px] text-sg-ink grid gap-0.5"
+                                >
+                                  <div className="font-bold text-sky-900">
+                                    當天現場現金結帳 · 現場應付現金 {formatMoney(r.prepay.amount_due ?? r.total_amount ?? 0)}
+                                  </div>
+                                  <div className="text-[12px] text-sg-muted">
+                                    免匯款 · 當天 {r.self_info?.open_at || ''} 起可憑進場 QR 或手機號碼報到，現場現金結帳
+                                  </div>
                                 </div>
                               )}
                               {r.prepay.status === 'verified' && (
