@@ -220,6 +220,7 @@ async function run() {
     await adminPage.getByTestId('pp-input-end-date').fill(nextWeekStr);
     await adminPage.getByTestId('pp-input-hourly-price').fill('70');
     await adminPage.getByTestId('pp-input-unlimited-price').fill('400');
+    await adminPage.getByTestId('pp-input-show-in-price-info').check();
 
     const syncCheckbox = adminPage.getByTestId('pp-sync-unpaid-checkbox');
     await syncCheckbox.waitFor({ state: 'visible', timeout: 10000 });
@@ -239,6 +240,7 @@ async function run() {
     assert.ok(createdPeriod, 'PricePeriod 聖誕特價 should exist in DB');
 
     await adminPage.getByTestId(`price-period-card-${createdPeriod.id}`).waitFor({ state: 'visible', timeout: 10000 });
+    await adminPage.getByTestId(`pp-public-badge-${createdPeriod.id}`).waitFor({ state: 'visible', timeout: 5000 });
     const cardText = await adminPage.getByTestId(`price-period-card-${createdPeriod.id}`).innerText();
     assert.ok(cardText.includes('聖誕特價'));
     assert.ok(cardText.includes('進行中'));

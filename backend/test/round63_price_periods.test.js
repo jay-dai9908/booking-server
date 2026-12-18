@@ -388,7 +388,8 @@ test('Round 63: PricePeriod CRUD, validation, overlap priority, solidify, lifecy
     day_scope: 'all',
     hourly_price: 70,
     unlimited_price: 400,
-    priority: 5
+    priority: 5,
+    show_in_price_info: true
   };
   const dropPreviewRes = await fetch(`${baseUrl}/api/daily-settings/price-periods/preview-impact`, {
     method: 'POST',
@@ -543,7 +544,8 @@ test('Round 63: PricePeriod CRUD, validation, overlap priority, solidify, lifecy
       start_date: farFutureStr,
       end_date: farFutureEndStr,
       day_scope: 'all',
-      hourly_price: 85
+      hourly_price: 85,
+      show_in_price_info: true
     })
   });
   assert.equal(farPeriodRes.status, 201);
