@@ -373,8 +373,12 @@ export default function StepDone({ result }) {
         {isSelfService && (
           <SelfServiceInfoCard
             title="半自助時段提醒"
+            useCustomTitle={false}
+            ruleConfig={selfInfo?.rule_config}
+            cashOpen={Boolean(selfInfo?.cash_open)}
             ironText={selfInfo?.iron_text}
             earlyMinutes={selfInfo?.early_minutes ?? 30}
+            deadlineHour={selfInfo?.prepay_deadline_hour ?? 12}
             showPaymentLine={false}
           />
         )}

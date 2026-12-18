@@ -5,6 +5,7 @@ import SelfGuidePhotoCarousel from './SelfGuidePhotoCarousel';
 import StorePracticalAccordion from './StorePracticalAccordion';
 import SelfGuideLightbox from './SelfGuideLightbox';
 import { safeHttpUrl } from '../../../../../shared/safeUrl.js';
+import { resolveSelfServiceRuleTexts } from '../../../../../shared/selfService.js';
 import {
   DEFAULT_GUIDE_CONFIG,
   SELF_GUIDE_SLOT_MAP,
@@ -30,7 +31,17 @@ export default function SelfServiceGuideContent({
   const kioskSpec = SELF_GUIDE_SLOT_MAP['IMG-06'];
   const lineUrl = safeHttpUrl(store.line_url, '');
   const mapUrl = safeHttpUrl(store.map_url, '');
-  const deadlineStr = `${String(dayRuleSummary?.deadlineHour ?? 12).padStart(2, '0')}:00`;
+  const effectiveRuleConfig = loading && dayRuleSummary?.ruleConfig ? dayRuleSummary.ruleConfig : guideConfig;
+  const resolvedRules = dayRuleSummary
+    ? resolveSelfServiceRuleTexts({
+        ruleConfig: effectiveRuleConfig,
+        ironText: dayRuleSummary.ironText,
+        earlyMinutes: dayRuleSummary.earlyMinutes ?? 30,
+        deadlineHour: dayRuleSummary.deadlineHour ?? 12,
+        cashOpen: Boolean(dayRuleSummary.cashOpen),
+        showPaymentLine: dayRuleSummary.showPaymentLine !== false
+      })
+    : null;
 
   return (
     <>
@@ -46,20 +57,18 @@ export default function SelfServiceGuideContent({
           </div>
         )}
 
-        {dayRuleSummary && (
+        {dayRuleSummary && resolvedRules && (
           <section
             aria-label="本日半自助重點"
             className="rounded-[12px] border border-[#C9963B] bg-[#FDF4E0] px-3.5 py-2.5 text-[#1C1A18] grid gap-1 min-w-0"
           >
             <div className="text-[13.5px] font-bold text-[#6B3F09]">本日半自助重點</div>
             <ul className="m-0 pl-4 list-disc grid gap-0.5 text-[12.5px] leading-relaxed text-[#524D48]">
-              <li>僅限已經會玩拼豆的朋友（部分時段無店員、無法現場教學）</li>
-              <li>最早可提前 {dayRuleSummary.earlyMinutes ?? 30} 分鐘進場，請開「我的預約」動態進場 QR 或在報到機輸預約人手機</li>
-              <li>
-                {dayRuleSummary.ironText ? `${dayRuleSummary.ironText}；` : ''}作品連同底板放至燙豆區托盤，旁放座位號碼牌
-              </li>
+              <li>{resolvedRules.audienceText}（{resolvedRules.teachingText}）</li>
+              <li>{resolvedRules.entryRuleText}</li>
+              <li>{resolvedRules.ironRuleText}</li>
               {dayRuleSummary.showPaymentLine !== false && (
-                <li>需於前一日 {deadlineStr} 前完成付款（匯款或計次不限時卡）</li>
+                <li>{resolvedRules.paymentRuleText}</li>
               )}
             </ul>
           </section>

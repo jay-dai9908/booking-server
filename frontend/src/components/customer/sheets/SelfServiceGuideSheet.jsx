@@ -18,7 +18,9 @@ export default function SelfServiceGuideSheet({
   date = null,
   earlyMinutes = 30,
   deadlineHour = 12,
-  showPaymentLine = true
+  showPaymentLine = true,
+  cashOpen = false,
+  ruleConfig = null
 }) {
   const [guideData, setGuideData] = useState(() => buildEmptyPublicSelfGuide());
   const [floorMapData, setFloorMapData] = useState(null);
@@ -89,7 +91,9 @@ export default function SelfServiceGuideSheet({
             ironText: resolvedIronText,
             earlyMinutes: earlyMinutes ?? 30,
             deadlineHour: deadlineHour ?? 12,
-            showPaymentLine
+            showPaymentLine,
+            cashOpen: Boolean(cashOpen),
+            ruleConfig
           }}
         />
       </div>

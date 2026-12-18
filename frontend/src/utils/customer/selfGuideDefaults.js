@@ -1,4 +1,5 @@
 import api from '../../api/axios';
+import { DEFAULT_SELF_RULE_CONFIG } from '../../../../shared/selfService.js';
 import lobbyPhotoUrl from '../../assets/self-guide/5f-step2-lobby.jpg';
 import womenWcPhotoUrl from '../../assets/self-guide/5f-step3-women-wc.jpg';
 import trashMenWcPhotoUrl from '../../assets/self-guide/5f-step4-trash-men-wc.jpg';
@@ -9,7 +10,8 @@ export const DEFAULT_GUIDE_CONFIG = Object.freeze({
   iron_pickup_note: '店員到店熨燙完成並裝袋後，將透過官方 LINE 通知您取件；可於營業時間內至門市自取。',
   food_rule: '可攜帶味道不要太重的食物與飲料。',
   smart_board_guide_enabled: true,
-  external_5f_guide_enabled: true
+  external_5f_guide_enabled: true,
+  ...DEFAULT_SELF_RULE_CONFIG
 });
 
 export const SELF_GUIDE_SLOTS = [

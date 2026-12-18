@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { BookOpen, ChevronDown, ChevronUp } from 'lucide-react';
-import { ironText as buildIronText } from '../../../../shared/selfService.js';
+import { resolveSelfServiceRuleTexts } from '../../../../shared/selfService.js';
 import SelfServiceGuideSheet from './sheets/SelfServiceGuideSheet';
 
 export default function SelfServiceInfoCard({
   title = '這天是半自助時段',
+  useCustomTitle = true,
+  ruleConfig = null,
+  cashOpen = false,
   ironText = null,
   ironMode = 'today',
   ironDate = null,
@@ -18,18 +21,19 @@ export default function SelfServiceInfoCard({
   const [expanded, setExpanded] = useState(Boolean(defaultExpanded));
   const [guideOpen, setGuideOpen] = useState(false);
 
-  const resolvedIronText =
-    ironText || buildIronText({ iron_mode: ironMode, iron_date: ironDate, date });
-  const resolvedEarlyMinutes = earlyMinutes ?? 30;
-  const resolvedDeadlineHour = deadlineHour ?? 12;
-  const deadlineStr = `${String(resolvedDeadlineHour).padStart(2, '0')}:00`;
-
-  const compactSummary = [
-    '僅限已會拼豆',
-    `最早提前 ${resolvedEarlyMinutes} 分鐘進場`,
-    resolvedIronText,
-    ...(showPaymentLine ? [`前一日 ${deadlineStr} 前付款`] : [])
-  ].join(' · ');
+  const resolved = resolveSelfServiceRuleTexts({
+    ruleConfig,
+    title,
+    useCustomTitle,
+    ironText,
+    ironMode,
+    ironDate,
+    date,
+    earlyMinutes,
+    deadlineHour,
+    cashOpen,
+    showPaymentLine
+  });
 
   return (
     <>
@@ -38,9 +42,9 @@ export default function SelfServiceInfoCard({
         className={`rounded-[16px] border border-sg-honey bg-sg-honey-soft px-3.5 py-3 text-sg-ink grid gap-2 min-w-0 ${className}`}
       >
         <div className="grid gap-1 min-w-0">
-          <div className="text-[14.5px] font-bold text-sg-ink leading-snug">{title}</div>
+          <div className="text-[14.5px] font-bold text-sg-ink leading-snug">{resolved.title}</div>
           <p className="m-0 text-[12.5px] leading-[1.45] text-[#524D48] break-words">
-            {compactSummary}
+            {resolved.summaryText}
           </p>
         </div>
 
@@ -78,30 +82,24 @@ export default function SelfServiceInfoCard({
           >
             <li className="grid grid-cols-[3.6em_minmax(0,1fr)] gap-2">
               <b className="text-sg-honey-ink font-bold">對象</b>
-              <span className="min-w-0 break-words">僅限已經會玩拼豆的朋友</span>
+              <span className="min-w-0 break-words">{resolved.audienceText}</span>
             </li>
             <li className="grid grid-cols-[3.6em_minmax(0,1fr)] gap-2">
               <b className="text-sg-honey-ink font-bold">教學</b>
-              <span className="min-w-0 break-words">當天部分時段沒有店員，無法現場教學</span>
+              <span className="min-w-0 break-words">{resolved.teachingText}</span>
             </li>
             <li className="grid grid-cols-[3.6em_minmax(0,1fr)] gap-2">
               <b className="text-sg-honey-ink font-bold">燙豆區</b>
-              <span className="min-w-0 break-words">
-                {resolvedIronText}。作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌
-              </span>
+              <span className="min-w-0 break-words">{resolved.ironRuleText}</span>
             </li>
             <li className="grid grid-cols-[3.6em_minmax(0,1fr)] gap-2">
               <b className="text-sg-honey-ink font-bold">進場</b>
-              <span className="min-w-0 break-words">
-                當天在「我的預約」打開進場 QR，或輸入預約人手機號碼，在門口報到機報到；最早可提前 {resolvedEarlyMinutes} 分鐘進場
-              </span>
+              <span className="min-w-0 break-words">{resolved.entryRuleText}</span>
             </li>
             {showPaymentLine && (
               <li className="grid grid-cols-[3.6em_minmax(0,1fr)] gap-2">
                 <b className="text-sg-honey-ink font-bold">付款</b>
-                <span className="min-w-0 break-words">
-                  需在前一日 {deadlineStr} 前完成付款，可用匯款或計次不限時卡
-                </span>
+                <span className="min-w-0 break-words">{resolved.paymentRuleText}</span>
               </li>
             )}
           </ul>
@@ -111,13 +109,15 @@ export default function SelfServiceInfoCard({
       <SelfServiceGuideSheet
         isOpen={guideOpen}
         onClose={() => setGuideOpen(false)}
-        ironText={resolvedIronText}
+        ironText={resolved.resolvedIronText}
         ironMode={ironMode}
         ironDate={ironDate}
         date={date}
-        earlyMinutes={resolvedEarlyMinutes}
-        deadlineHour={resolvedDeadlineHour}
+        earlyMinutes={resolved.resolvedEarlyMinutes}
+        deadlineHour={resolved.resolvedDeadlineHour}
         showPaymentLine={showPaymentLine}
+        cashOpen={cashOpen}
+        ruleConfig={ruleConfig}
       />
     </>
   );

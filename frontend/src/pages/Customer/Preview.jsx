@@ -145,6 +145,8 @@ export default function Preview() {
   const isSelfServiceDate = Boolean(selfServiceDates?.[date] || selectedDaily?.is_self_service);
   const selfServiceCardSection = isSelfServiceDate ? (
     <SelfServiceInfoCard
+      ruleConfig={selectedDaily?.self_service?.rule_config}
+      cashOpen={Boolean(selectedDaily?.self_service?.cash_open)}
       ironText={selectedDaily?.self_service?.iron_text}
       ironMode={selectedDaily?.iron_mode ?? dayInfoByDate?.[date]?.iron_mode}
       ironDate={selectedDaily?.iron_date ?? dayInfoByDate?.[date]?.iron_date}

@@ -358,6 +358,8 @@ export default function StepSelectTime({
 
   const selfServiceCardNode = isSelfService ? (
     <SelfServiceInfoCard
+      ruleConfig={daily?.self_service?.rule_config}
+      cashOpen={Boolean(daily?.self_service?.cash_open)}
       ironText={daily?.self_service?.iron_text}
       ironMode={daily?.iron_mode}
       ironDate={daily?.iron_date}
