@@ -2,8 +2,9 @@ import prisma from '../prismaClient.js';
 import { calculateTotalAmount, recalculateReservationTotal } from './reservationController.js';
 import { calculateEquipmentChargeableHours } from '../utils/equipmentPricing.js';
 import { resolveEquipmentWindow } from '../utils/equipmentWindow.js';
-import { dateOnly } from '../../../shared/time.js';
-import { selfEquipmentTerms } from '../../../shared/selfService.js';
+import { dateOnly, toTaipeiDateString } from '../../../shared/time.js';
+import { computeDayInfo } from '../../../shared/dayType.js';
+import { selfEquipmentTerms, isEquipmentOpenForDay, resolveEquipmentTerms } from '../../../shared/selfService.js';
 import { sanitizeGlobalSetting } from '../utils/sanitizeGlobalSetting.js';
 import auditService from '../services/audit/auditService.js';
 import { diffFields } from '../services/audit/settingAudit.js';
@@ -101,11 +102,18 @@ export const getAvailableEquipment = async (req, res) => {
     const equipment_discount2_buy_hours = globalSetting?.equipment_discount2_buy_hours ?? 8;
     const equipment_discount2_free_hours = globalSetting?.equipment_discount2_free_hours ?? 4;
 
-    const dailySetting = date
-      ? await prisma.dailySetting.findUnique({ where: { date: dateOnly(date) } })
+    const ymd = date
+      ? (/^\d{4}-\d{2}-\d{2}$/.test(String(date).trim()) ? String(date).trim() : toTaipeiDateString(dateOnly(date)))
+      : null;
+    const dailySetting = ymd
+      ? await prisma.dailySetting.findUnique({ where: { date: dateOnly(ymd) } })
+      : null;
+    const dayInfo = ymd
+      ? computeDayInfo({ date: ymd, dailySetting, bookableSessionCount: 1 })
       : null;
     const isSelfServiceDay = Boolean(dailySetting?.is_self_service);
     const selfAllowEquipment = Boolean(dailySetting?.self_allow_equipment);
+    const priceType = dayInfo?.price_type || 'weekday';
 
     const selfExtraFields = isSelfServiceDay
       ? { self_service: true, self_allow_equipment: selfAllowEquipment }
@@ -114,6 +122,7 @@ export const getAvailableEquipment = async (req, res) => {
     if (isSelfServiceDay && !selfAllowEquipment) {
       return res.json({
         equipments: [],
+        day_price_type: priceType,
         ...selfExtraFields,
         allow_exceed_pax,
         show_equipment_live_stock,
@@ -127,23 +136,33 @@ export const getAvailableEquipment = async (req, res) => {
       });
     }
 
-    const effectiveConfigs = isSelfServiceDay
-      ? configs
-          .filter(c => Boolean(c.self_enabled))
-          .map(c => {
-            const terms = selfEquipmentTerms(c);
-            return {
-              ...c,
-              hourly_rate: terms.hourly_rate,
-              daily_cap: terms.daily_cap,
-              total_stock: terms.stock
-            };
-          })
-      : configs;
+    const effectiveConfigs = configs
+      .filter((c) => {
+        if (isSelfServiceDay) {
+          return isEquipmentOpenForDay(c, { isSelfService: true, priceType });
+        }
+        if (ymd) {
+          return isEquipmentOpenForDay(c, { isSelfService: false, priceType });
+        }
+        return true;
+      })
+      .map((c) => {
+        const terms = resolveEquipmentTerms(c, { isSelfService: isSelfServiceDay, priceType });
+        return {
+          ...c,
+          hourly_rate: terms.hourly_rate,
+          daily_cap: terms.daily_cap,
+          total_stock: terms.stock,
+          base_hourly_rate: terms.base_hourly_rate,
+          base_daily_cap: terms.base_daily_cap,
+          is_weekday_discount: terms.is_weekday_discount
+        };
+      });
 
     if (effectiveConfigs.length === 0) {
       return res.json({
         equipments: [],
+        day_price_type: priceType,
         ...selfExtraFields,
         allow_exceed_pax,
         show_equipment_live_stock,
@@ -163,6 +182,7 @@ export const getAvailableEquipment = async (req, res) => {
           ...c,
           available_qty: c.id === 'bring_own' ? 9999 : (c.visibility_status === 'MAINTENANCE' ? 0 : (c.total_stock || 0))
         })),
+        day_price_type: priceType,
         ...selfExtraFields,
         allow_exceed_pax,
         show_equipment_live_stock,
@@ -296,6 +316,7 @@ export const getAvailableEquipment = async (req, res) => {
 
     res.json({
       equipments: results,
+      day_price_type: priceType,
       ...selfExtraFields,
       allow_exceed_pax,
       show_equipment_live_stock,
@@ -344,6 +365,36 @@ export const getAdminEquipmentConfigs = async (req, res) => {
   }
 };
 
+function parseOptionalNonNegInt(raw, label) {
+  if (raw === null || raw === '') {
+    return { ok: true, value: null };
+  }
+  const str = String(raw).trim();
+  if (!/^-?\d+$/.test(str)) {
+    return { ok: false, error: `${label}必須為非負整數` };
+  }
+  const n = parseInt(str, 10);
+  if (!Number.isInteger(n) || n < 0) {
+    return { ok: false, error: `${label}必須為非負整數` };
+  }
+  return { ok: true, value: n };
+}
+
+function parseOptionalPositiveCap(raw, label) {
+  if (raw === null || raw === '') {
+    return { ok: true, value: null };
+  }
+  const str = String(raw).trim();
+  if (!/^-?\d+$/.test(str)) {
+    return { ok: false, error: `${label}格式不正確` };
+  }
+  const n = parseInt(str, 10);
+  if (!Number.isInteger(n)) {
+    return { ok: false, error: `${label}格式不正確` };
+  }
+  return { ok: true, value: n > 0 ? n : null };
+}
+
 // PUT /api/admin/equipment/:id
 export const updateEquipmentConfig = async (req, res) => {
   const { id } = req.params;
@@ -356,6 +407,10 @@ export const updateEquipmentConfig = async (req, res) => {
     daily_cap, 
     min_contiguous_hours,
     sort_order,
+    weekday_enabled,
+    holiday_enabled,
+    weekday_hourly_rate,
+    weekday_daily_cap,
     self_enabled,
     self_hourly_rate,
     self_daily_cap,
@@ -374,6 +429,24 @@ export const updateEquipmentConfig = async (req, res) => {
       ? (total_stock === null || total_stock === '' ? null : parseInt(total_stock, 10))
       : existing.total_stock;
     const newStatus = visibility_status || existing.visibility_status;
+
+    let parsedWeekdayHourlyRate = existing.weekday_hourly_rate;
+    if (weekday_hourly_rate !== undefined) {
+      const check = parseOptionalNonNegInt(weekday_hourly_rate, '平日每小時價格');
+      if (!check.ok) {
+        return res.status(422).json({ error: check.error });
+      }
+      parsedWeekdayHourlyRate = check.value;
+    }
+
+    let parsedWeekdayDailyCap = existing.weekday_daily_cap;
+    if (weekday_daily_cap !== undefined) {
+      const check = parseOptionalPositiveCap(weekday_daily_cap, '平日單日上限');
+      if (!check.ok) {
+        return res.status(422).json({ error: check.error });
+      }
+      parsedWeekdayDailyCap = check.value;
+    }
 
     let parsedSelfHourlyRate = existing.self_hourly_rate;
     if (self_hourly_rate !== undefined) {
@@ -510,6 +583,10 @@ export const updateEquipmentConfig = async (req, res) => {
         ...(daily_cap !== undefined && { daily_cap: (daily_cap === null || daily_cap === '' || isNaN(parseInt(daily_cap, 10)) || parseInt(daily_cap, 10) <= 0) ? null : parseInt(daily_cap, 10) }),
         ...(min_contiguous_hours !== undefined && { min_contiguous_hours: parseInt(min_contiguous_hours, 10) }),
         ...(sort_order !== undefined && { sort_order: parseInt(sort_order, 10) }),
+        ...(weekday_enabled !== undefined && { weekday_enabled: Boolean(weekday_enabled) }),
+        ...(holiday_enabled !== undefined && { holiday_enabled: Boolean(holiday_enabled) }),
+        ...(weekday_hourly_rate !== undefined && { weekday_hourly_rate: parsedWeekdayHourlyRate }),
+        ...(weekday_daily_cap !== undefined && { weekday_daily_cap: parsedWeekdayDailyCap }),
         ...(self_enabled !== undefined && { self_enabled: Boolean(self_enabled) }),
         ...(self_hourly_rate !== undefined && { self_hourly_rate: parsedSelfHourlyRate }),
         ...(self_daily_cap !== undefined && { self_daily_cap: parsedSelfDailyCap }),
@@ -539,6 +616,10 @@ export const createEquipmentConfig = async (req, res) => {
     daily_cap,
     min_contiguous_hours,
     sort_order,
+    weekday_enabled,
+    holiday_enabled,
+    weekday_hourly_rate,
+    weekday_daily_cap,
     self_enabled,
     self_hourly_rate,
     self_daily_cap,
@@ -547,6 +628,24 @@ export const createEquipmentConfig = async (req, res) => {
 
   if (!id || !name || hourly_rate === undefined) {
     return res.status(400).json({ error: '請提供完整的規格資料 (代碼、名稱與費率)' });
+  }
+
+  let parsedWeekdayRate = null;
+  if (weekday_hourly_rate !== undefined) {
+    const check = parseOptionalNonNegInt(weekday_hourly_rate, '平日每小時價格');
+    if (!check.ok) {
+      return res.status(422).json({ error: check.error });
+    }
+    parsedWeekdayRate = check.value;
+  }
+
+  let parsedWeekdayCap = null;
+  if (weekday_daily_cap !== undefined) {
+    const check = parseOptionalPositiveCap(weekday_daily_cap, '平日單日上限');
+    if (!check.ok) {
+      return res.status(422).json({ error: check.error });
+    }
+    parsedWeekdayCap = check.value;
   }
 
   const parsedTotalStock = (total_stock !== null && total_stock !== undefined && total_stock !== '') ? parseInt(total_stock, 10) : null;
@@ -584,6 +683,10 @@ export const createEquipmentConfig = async (req, res) => {
         daily_cap: (daily_cap === null || daily_cap === '' || isNaN(parseInt(daily_cap, 10)) || parseInt(daily_cap, 10) <= 0) ? null : parseInt(daily_cap, 10),
         min_contiguous_hours: parseInt(min_contiguous_hours || 2, 10),
         sort_order: parseInt(sort_order || 0, 10),
+        weekday_enabled: weekday_enabled !== undefined ? Boolean(weekday_enabled) : true,
+        holiday_enabled: holiday_enabled !== undefined ? Boolean(holiday_enabled) : true,
+        weekday_hourly_rate: parsedWeekdayRate,
+        weekday_daily_cap: parsedWeekdayCap,
         self_enabled: Boolean(self_enabled),
         self_hourly_rate: parsedSelfRate,
         self_daily_cap: parsedSelfCap,
@@ -909,7 +1012,11 @@ async function modifyBookingEquipmentCore(req, res, { actor }) {
       }
     }
 
-    // Verification 1: Visibility check for newly added or increased equipments
+    // Verification 1: Visibility & day-scope check for newly added or modified equipments
+    const dailySetting = await prisma.dailySetting.findUnique({ where: { date: dateOnly(sessionDateStr) } });
+    const isSelfServiceDay = Boolean(firstRes.is_self_service || dailySetting?.is_self_service);
+    const priceType = computeDayInfo({ date: sessionDateStr, dailySetting, bookableSessionCount: 1 }).price_type;
+
     const allConfigs = await prisma.equipmentConfig.findMany();
     const configMap = {};
     allConfigs.forEach(c => { configMap[c.id] = c; });
@@ -922,8 +1029,22 @@ async function modifyBookingEquipmentCore(req, res, { actor }) {
       }
 
       const oldQty = existingMap[eqId] || 0;
+      const oldItems = existingEquipments.filter(e => e.equipment_id === eqId);
+      const newItems = equipments.filter(e => e.equipment_id === eqId && (parseInt(e.quantity, 10) || 0) > 0);
+      const isModifiedForDayCheck = qty > oldQty || oldItems.length !== newItems.length || newItems.some((ni, idx) => {
+        const oi = oldItems[idx];
+        if (!oi) return true;
+        if (ni.rental_hours != null && Number(ni.rental_hours) !== Number(oi.rental_hours)) return true;
+        return false;
+      });
       if (qty > oldQty && !isAdmin && config.visibility_status !== 'ACTIVE') {
         return res.status(400).json({ error: `「${config.name}」目前未開放線上租借`, code: 'EQUIPMENT_UNAVAILABLE' });
+      }
+      if (isModifiedForDayCheck && !isAdmin && !isEquipmentOpenForDay(config, { isSelfService: isSelfServiceDay, priceType })) {
+        return res.status(400).json({
+          error: `智能板「${config.name}」於此營業日未開放租借`,
+          code: 'EQUIPMENT_DAY_NOT_OPEN'
+        });
       }
     }
 
@@ -1044,7 +1165,8 @@ async function modifyBookingEquipmentCore(req, res, { actor }) {
       if (eq.equipment_id === 'bring_own') continue;
 
       const config = configMap[eq.equipment_id];
-      const totalStock = config.total_stock || 0;
+      const eqTerms = resolveEquipmentTerms(config, { isSelfService: isSelfServiceDay, priceType });
+      const totalStock = eqTerms.stock || 0;
       const minHours = config.min_contiguous_hours || 2;
       const { windowSessions } = resolveEquipmentWindow(sortedBookingSessions, eq, minHours);
 
@@ -1100,15 +1222,16 @@ async function modifyBookingEquipmentCore(req, res, { actor }) {
       if (qty <= 0) continue;
 
       const config = configMap[eq.equipment_id];
+      const eqTerms = resolveEquipmentTerms(config, { isSelfService: isSelfServiceDay, priceType });
       const minHours = config.min_contiguous_hours || 2;
       const { rentalHours, coveredSessions: eqCoveredSessions } =
         resolveEquipmentWindow(sortedBookingSessions, eq, minHours);
 
       const chargeableHours = calculateEquipmentChargeableHours(rentalHours, discountConfig);
 
-      const singleBoardPrice = (config.daily_cap && config.daily_cap > 0)
-        ? Math.min(config.hourly_rate * chargeableHours, config.daily_cap)
-        : (config.hourly_rate * chargeableHours);
+      const singleBoardPrice = (eqTerms.daily_cap != null && eqTerms.daily_cap > 0)
+        ? Math.min(eqTerms.hourly_rate * chargeableHours, eqTerms.daily_cap)
+        : (eqTerms.hourly_rate * chargeableHours);
       const subtotalPrice = singleBoardPrice * qty;
 
       totalEquipmentFee += subtotalPrice;
@@ -1119,6 +1242,8 @@ async function modifyBookingEquipmentCore(req, res, { actor }) {
         equipment_name_snapshot: config.name,
         quantity: qty,
         rental_hours: rentalHours,
+        unit_rate: eqTerms.hourly_rate,
+        daily_cap_snapshot: eqTerms.daily_cap ?? null,
         subtotal_price: subtotalPrice,
         covered_sessions: eqCoveredSessions
       });

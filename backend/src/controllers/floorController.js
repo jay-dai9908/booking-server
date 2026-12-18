@@ -14,7 +14,9 @@ import {
 import { getAdminDeviceInfo } from '../utils/deviceParser.js';
 import { log as auditLog } from '../services/audit/auditService.js';
 import { refreshBillingCache, getBookingBill, saveDraft } from '../services/billing/billService.js';
-import { swapBoundaryOptions, toTaipeiDateString, formatTimeHHmm } from '../../../shared/time.js';
+import { swapBoundaryOptions, toTaipeiDateString, formatTimeHHmm, dateOnly } from '../../../shared/time.js';
+import { resolveEquipmentTerms } from '../../../shared/selfService.js';
+import { computeDayInfo } from '../../../shared/dayType.js';
 import { formatBookingRef } from '../../../shared/receipts.js';
 import { getReservationEntryPass } from '../services/kiosk/entryService.js';
 import { calculateBoardTotal } from '../../../shared/boardPricing.js';
@@ -1690,6 +1692,24 @@ async function resolveBoardSegStartMs(tx, activeSeg, bookingReservations) {
   return { segStartMs, coveredSessions, sessionDate };
 }
 
+async function resolveFloorDayEquipmentContext(tx, sessionDate, bookingIsSelfService = false) {
+  if (!sessionDate) {
+    return { isSelfService: Boolean(bookingIsSelfService), priceType: 'weekday' };
+  }
+  const ymd = typeof sessionDate === 'string'
+    ? sessionDate.slice(0, 10)
+    : toTaipeiDateString(sessionDate);
+  const dailySetting = await tx.dailySetting.findUnique({
+    where: { date: dateOnly(ymd) }
+  });
+  const isSelfService = Boolean(bookingIsSelfService || dailySetting?.is_self_service);
+  const dayInfo = computeDayInfo({ date: ymd, dailySetting, bookableSessionCount: 1 });
+  return {
+    isSelfService,
+    priceType: dayInfo.price_type
+  };
+}
+
 async function applySwapBoardTx(tx, { booking_ref, unit_group, to_equipment_id, boundary_at, now }) {
   const targetConfig = await tx.equipmentConfig.findUnique({
     where: { id: to_equipment_id }
@@ -1835,9 +1855,19 @@ async function applySwapBoardTx(tx, { booking_ref, unit_group, to_equipment_id, 
     });
   }
 
-  const nextRate = (to_equipment_id === activeSeg.equipment_id && activeSeg.unit_rate != null)
+  const eqCtx = await resolveFloorDayEquipmentContext(
+    tx,
+    bookingReservations[0]?.session?.session_date || sessionDate,
+    Boolean(bookingReservations[0]?.is_self_service)
+  );
+  const targetTerms = resolveEquipmentTerms(targetConfig, eqCtx);
+  const isSameBoard = to_equipment_id === activeSeg.equipment_id;
+  const nextRate = (isSameBoard && activeSeg.unit_rate != null)
     ? activeSeg.unit_rate
-    : targetConfig.hourly_rate;
+    : targetTerms.hourly_rate;
+  const nextCap = (isSameBoard && activeSeg.daily_cap_snapshot != null)
+    ? activeSeg.daily_cap_snapshot
+    : (targetTerms.daily_cap ?? null);
 
   if (isStartBoundary) {
     await tx.bookingEquipment.update({
@@ -1846,6 +1876,7 @@ async function applySwapBoardTx(tx, { booking_ref, unit_group, to_equipment_id, 
         equipment_id: to_equipment_id,
         equipment_name_snapshot: targetConfig.name,
         unit_rate: nextRate,
+        daily_cap_snapshot: nextCap,
         covered_sessions: newCoveredSessions
       }
     });
@@ -1874,7 +1905,7 @@ async function applySwapBoardTx(tx, { booking_ref, unit_group, to_equipment_id, 
         start_at: boundaryDt,
         end_at: null,
         unit_rate: nextRate,
-        daily_cap_snapshot: activeSeg.daily_cap_snapshot ?? null,
+        daily_cap_snapshot: nextCap,
         is_price_fixed: activeSeg.is_price_fixed !== false,
         planned_end_at: activeSeg.planned_end_at,
         added_after_payment: Boolean(activeSeg.added_after_payment)
@@ -2601,8 +2632,10 @@ export async function addBoardRental(req, res) {
 
       const diffMs = toDt.getTime() - fromDt.getTime();
       const rentalHours = Math.max(1, Math.ceil(diffMs / 3600000));
-      const unitRate = targetConfig.hourly_rate ?? 60;
-      const dailyCapSnapshot = targetConfig.daily_cap ?? null;
+      const eqCtx = await resolveFloorDayEquipmentContext(tx, sessionDate, Boolean(firstRes.is_self_service));
+      const targetTerms = resolveEquipmentTerms(targetConfig, eqCtx);
+      const unitRate = targetTerms.hourly_rate ?? 60;
+      const dailyCapSnapshot = targetTerms.daily_cap ?? null;
       const newUnitGroup = crypto.randomUUID();
 
       const newEquipment = await tx.bookingEquipment.create({

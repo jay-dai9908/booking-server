@@ -35,7 +35,8 @@ import {
   makePrepayError,
   lockPrepay
 } from '../services/selfService/prepayService.js';
-import { earliestEntry, ironText, resolveEffectiveDailyRates } from '../../../shared/selfService.js';
+import { earliestEntry, ironText, resolveEffectiveDailyRates, isEquipmentOpenForDay, resolveEquipmentTerms } from '../../../shared/selfService.js';
+import { computeDayInfo } from '../../../shared/dayType.js';
 import { getAdminDeviceInfo } from '../utils/deviceParser.js';
 import { dateOnly, toTaipeiDateString } from '../../../shared/time.js';
 import { getDayInfo } from '../services/calendar/dayType.js';
@@ -1039,6 +1040,7 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
           where: { booking_ref: { in: activeBookingRefs } }
         });
 
+        const priceType = computeDayInfo({ date: dateStr, dailySetting, bookableSessionCount: 1 }).price_type;
         const requestUsage = {};
 
         for (const eq of equipments) {
@@ -1051,14 +1053,18 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
           if (eq.equipment_id !== 'bring_own' && config.visibility_status !== 'ACTIVE') {
             throw new Error(`EQUIPMENT_UNAVAILABLE:智能板「${config.name}」目前維護中，暫停借用。`);
           }
+          if (!isEquipmentOpenForDay(config, { isSelfService: false, priceType })) {
+            throw new Error(`EQUIPMENT_UNAVAILABLE:智能板「${config.name}」於此營業日未開放租借。`);
+          }
 
+          const terms = resolveEquipmentTerms(config, { isSelfService: false, priceType });
           const minHours = config.min_contiguous_hours || 2;
           const { rentalHours, windowSessions, coveredSessions: eqCoveredSessions } =
             resolveEquipmentWindow(sortedReqSessions, eq, minHours);
 
           // Real-time stock verification across each covered session
           if (eq.equipment_id !== 'bring_own') {
-            const totalStock = config.total_stock || 0;
+            const totalStock = terms.stock ?? 0;
             for (const sess of windowSessions) {
               const sessTimeStr = `${sess.start_time}-${sess.end_time}`;
               const usageKey = `${eq.equipment_id}|${sess.start_time}`;
@@ -1089,9 +1095,9 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
 
           const chargeableHours = calculateEquipmentChargeableHours(rentalHours, discountConfig);
 
-          const singlePrice = (config.daily_cap && config.daily_cap > 0)
-            ? Math.min(config.hourly_rate * chargeableHours, config.daily_cap)
-            : (config.hourly_rate * chargeableHours);
+          const singlePrice = (terms.daily_cap != null && terms.daily_cap > 0)
+            ? Math.min(terms.hourly_rate * chargeableHours, terms.daily_cap)
+            : (terms.hourly_rate * chargeableHours);
           const subtotal = singlePrice * qty;
           totalEquipmentFee += subtotal;
 
@@ -1101,8 +1107,8 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
             equipment_name_snapshot: config.name,
             quantity: qty,
             rental_hours: rentalHours,
-            unit_rate: config.hourly_rate,
-            daily_cap_snapshot: config.daily_cap ?? null,
+            unit_rate: terms.hourly_rate,
+            daily_cap_snapshot: terms.daily_cap ?? null,
             subtotal_price: subtotal,
             covered_sessions: eqCoveredSessions
           });
@@ -2681,6 +2687,12 @@ export const adminCreateReservation = async (req, res) => {
       let totalEquipmentFee = 0;
       const newEquipmentRecords = [];
 
+      const adminDailySetting = await tx.dailySetting.findUnique({
+        where: { date: new Date(`${dateStr}T00:00:00.000Z`) }
+      });
+      const adminIsSelfServiceDay = Boolean(adminDailySetting?.is_self_service);
+      const adminPriceType = computeDayInfo({ date: dateStr, dailySetting: adminDailySetting, bookableSessionCount: 1 }).price_type;
+
       if (Array.isArray(equipments) && equipments.length > 0) {
         const allConfigs = await tx.equipmentConfig.findMany();
         const configMap = {};
@@ -2706,6 +2718,11 @@ export const adminCreateReservation = async (req, res) => {
           const config = configMap[eq.equipment_id];
           if (!config) continue;
 
+          const terms = resolveEquipmentTerms(config, {
+            isSelfService: adminIsSelfServiceDay,
+            priceType: adminPriceType
+          });
+
           const minHours = config.min_contiguous_hours || 2;
           const rentalHours = totalHours < minHours 
             ? totalHours 
@@ -2713,9 +2730,9 @@ export const adminCreateReservation = async (req, res) => {
 
           const chargeableHours = calculateEquipmentChargeableHours(rentalHours, discountConfig);
 
-          const singlePrice = (config.daily_cap && config.daily_cap > 0)
-            ? Math.min(config.hourly_rate * chargeableHours, config.daily_cap)
-            : (config.hourly_rate * chargeableHours);
+          const singlePrice = (terms.daily_cap != null && terms.daily_cap > 0)
+            ? Math.min(terms.hourly_rate * chargeableHours, terms.daily_cap)
+            : (terms.hourly_rate * chargeableHours);
           const subtotal = singlePrice * qty;
           totalEquipmentFee += subtotal;
 
@@ -2729,8 +2746,8 @@ export const adminCreateReservation = async (req, res) => {
             equipment_name_snapshot: config.name,
             quantity: qty,
             rental_hours: rentalHours,
-            unit_rate: config.hourly_rate,
-            daily_cap_snapshot: config.daily_cap ?? null,
+            unit_rate: terms.hourly_rate,
+            daily_cap_snapshot: terms.daily_cap ?? null,
             subtotal_price: subtotal,
             covered_sessions: coveredSessionsStrings
           });

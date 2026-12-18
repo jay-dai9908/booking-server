@@ -5,7 +5,9 @@ import {
   prepayDeadline,
   earliestEntry,
   ironText,
-  selfEquipmentTerms
+  selfEquipmentTerms,
+  isEquipmentOpenForDay,
+  resolveEquipmentTerms
 } from '../../../../shared/selfService.js';
 import { validatePassUsage, restorePass } from '../billing/passTender.js';
 import { buildBillInput } from '../billing/billInput.js';
@@ -270,6 +272,9 @@ export async function computeSelfServiceQuote(
   const targetDateForPass = new Date(`${dateStr}T00:00:00+08:00`);
   await assertDateBookable(client, dateStr);
 
+  const dayInfo = await getDayInfo(client, dateStr);
+  const priceType = dayInfo.price_type;
+
   const meta = buildSelfServiceMeta({
     dailySetting,
     kioskSetting,
@@ -292,13 +297,10 @@ export async function computeSelfServiceQuote(
   const validatedPasses = [];
   if (normalizedPassUses.length > 0) {
     const passIds = normalizedPassUses.map((x) => x.user_pass_id);
-    const [dbPasses, dayInfo] = await Promise.all([
-      client.userPass.findMany({
-        where: { id: { in: passIds } },
-        include: { plan: true }
-      }),
-      getDayInfo(client, dateStr)
-    ]);
+    const dbPasses = await client.userPass.findMany({
+      where: { id: { in: passIds } },
+      include: { plan: true }
+    });
     const dbPassMap = new Map(dbPasses.map((p) => [p.id, p]));
 
     for (const item of normalizedPassUses) {
@@ -408,18 +410,19 @@ export async function computeSelfServiceQuote(
           pushOrThrow('SELF_EQUIPMENT_NOT_OPEN', `找不到智能板設定 ${eq.equipment_id}`, 400);
           continue;
         }
-        if (eq.equipment_id !== 'bring_own') {
-          if (config.visibility_status !== 'ACTIVE' || !config.self_enabled) {
-            pushOrThrow(
-              'SELF_EQUIPMENT_NOT_OPEN',
-              `「${config.name}」目前未開放半自助日租借`,
-              400
-            );
-            continue;
-          }
+        if (
+          config.visibility_status !== 'ACTIVE' ||
+          !isEquipmentOpenForDay(config, { isSelfService: true, priceType })
+        ) {
+          pushOrThrow(
+            'SELF_EQUIPMENT_NOT_OPEN',
+            `「${config.name}」目前未開放半自助日租借`,
+            400
+          );
+          continue;
         }
 
-        const terms = selfEquipmentTerms(config);
+        const terms = resolveEquipmentTerms(config, { isSelfService: true, priceType });
         const minHours = config.min_contiguous_hours || 2;
         const { rentalHours, windowSessions, coveredSessions } = resolveEquipmentWindow(
           sortedSessions,
