@@ -3,7 +3,7 @@ import prisma from '../prismaClient.js';
 import auditService from '../services/audit/auditService.js';
 import { getAdminDeviceInfo } from '../utils/deviceParser.js';
 import { toTaipeiDateString } from '../../../shared/time.js';
-import { sanitizeKioskSetting } from './kioskSettingController.js';
+import { sanitizeKioskSetting, isSelfCashMethodOpen } from './kioskSettingController.js';
 import { ensureKioskSetting as ensureKioskSettingRow } from '../services/selfService/prepayService.js';
 import { processKioskSync, buildSevenDaysSchedule } from '../services/kiosk/syncService.js';
 import { processKioskAccess } from '../services/kiosk/accessService.js';
@@ -60,7 +60,7 @@ export const postKioskAccessHandler = async (req, res) => {
 export const getKioskAdminOverviewHandler = async (req, res) => {
   try {
     const now = new Date();
-    const [devices, kioskSetting, globalSetting, days] = await Promise.all([
+    const [devices, kioskSetting, globalSetting, days, selfCashOpen] = await Promise.all([
       prisma.kioskDevice.findMany({
         orderBy: [
           { is_active: 'desc' },
@@ -85,7 +85,8 @@ export const getKioskAdminOverviewHandler = async (req, res) => {
         where: { id: 1 },
         select: { official_line_url: true, line_button_url: true }
       }),
-      buildSevenDaysSchedule(prisma, now)
+      buildSevenDaysSchedule(prisma, now),
+      isSelfCashMethodOpen(prisma)
     ]);
 
     const mappedDevices = devices.map((d) => {
@@ -161,7 +162,7 @@ export const getKioskAdminOverviewHandler = async (req, res) => {
         is_set: Boolean(kioskSetting.setup_pin),
         rev: kioskSetting.setup_pin_rev ?? 0
       },
-      settings: sanitizeKioskSetting(kioskSetting, globalSetting)
+      settings: sanitizeKioskSetting(kioskSetting, globalSetting, { selfCashOpen })
     });
   } catch (err) {
     console.error('[kioskController] overview error:', err);

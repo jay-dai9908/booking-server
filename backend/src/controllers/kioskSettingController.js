@@ -4,6 +4,11 @@ import { isSafeHttpUrl, safeHttpUrl } from '../../../shared/safeUrl.js';
 import auditService from '../services/audit/auditService.js';
 import { diffFields } from '../services/audit/settingAudit.js';
 import { getAdminDeviceInfo } from '../utils/deviceParser.js';
+import {
+  DEFAULT_SELF_RULE_CONFIG,
+  SELF_RULE_CONFIG_KEYS,
+  extractSelfRuleConfig
+} from '../../../shared/selfService.js';
 
 export const DEFAULT_GUIDE_CONFIG = Object.freeze({
   wifi_ssid: '',
@@ -11,10 +16,11 @@ export const DEFAULT_GUIDE_CONFIG = Object.freeze({
   iron_pickup_note: '店員到店熨燙完成並裝袋後，將透過官方 LINE 通知您取件；可於營業時間內至門市自取。',
   food_rule: '可攜帶味道不要太重的食物與飲料。',
   smart_board_guide_enabled: true,
-  external_5f_guide_enabled: true
+  external_5f_guide_enabled: true,
+  ...DEFAULT_SELF_RULE_CONFIG
 });
 
-const GUIDE_STRING_KEYS = ['wifi_ssid', 'wifi_password', 'iron_pickup_note', 'food_rule'];
+const GUIDE_STRING_KEYS = ['wifi_ssid', 'wifi_password', 'iron_pickup_note', 'food_rule', ...SELF_RULE_CONFIG_KEYS];
 const GUIDE_BOOL_KEYS = ['smart_board_guide_enabled', 'external_5f_guide_enabled'];
 const GUIDE_ALLOWED_KEYS = new Set([...GUIDE_STRING_KEYS, ...GUIDE_BOOL_KEYS]);
 
@@ -41,7 +47,8 @@ export function mergeGuideConfig(raw) {
     external_5f_guide_enabled:
       typeof src.external_5f_guide_enabled === 'boolean'
         ? src.external_5f_guide_enabled
-        : DEFAULT_GUIDE_CONFIG.external_5f_guide_enabled
+        : DEFAULT_GUIDE_CONFIG.external_5f_guide_enabled,
+    ...extractSelfRuleConfig(src)
   };
 }
 
@@ -76,7 +83,19 @@ export function validateGuideConfigPatch(input) {
   return { patch };
 }
 
-export function sanitizeKioskSetting(setting, globalSetting = null) {
+export async function isSelfCashMethodOpen(client = prisma) {
+  const row = await client.paymentMethodConfig.findFirst({
+    where: {
+      is_enabled: true,
+      enabled_for_self_service: true,
+      OR: [{ method_type: 'SELF_CASH' }, { code: 'self_cash' }]
+    },
+    select: { id: true }
+  });
+  return Boolean(row);
+}
+
+export function sanitizeKioskSetting(setting, globalSetting = null, { selfCashOpen } = {}) {
   if (!setting) return null;
   const effectiveLineUrl =
     (setting.line_url && setting.line_url.trim()) ||
@@ -99,20 +118,22 @@ export function sanitizeKioskSetting(setting, globalSetting = null) {
     has_setup_pin: Boolean(setting.setup_pin),
     setup_pin_rev: setting.setup_pin_rev ?? 0,
     guide_config: mergeGuideConfig(setting.guide_config_json),
+    ...(selfCashOpen !== undefined ? { self_cash_open: Boolean(selfCashOpen) } : {}),
     updated_at: setting.updated_at
   };
 }
 
 export const getKioskSettings = async (req, res) => {
   try {
-    const [setting, globalSetting] = await Promise.all([
+    const [setting, globalSetting, selfCashOpen] = await Promise.all([
       ensureKioskSetting(prisma),
       prisma.globalSetting.findUnique({
         where: { id: 1 },
         select: { official_line_url: true, line_button_url: true }
-      })
+      }),
+      isSelfCashMethodOpen(prisma)
     ]);
-    res.json(sanitizeKioskSetting(setting, globalSetting));
+    res.json(sanitizeKioskSetting(setting, globalSetting, { selfCashOpen }));
   } catch (error) {
     console.error('Error fetching kiosk settings:', error);
     res.status(500).json({ error: '無法讀取報到機與半自助共用設定' });
@@ -180,7 +201,7 @@ export const updateKioskSettings = async (req, res) => {
   }
 
   try {
-    const [setting, globalSetting] = await Promise.all([
+    const [setting, globalSetting, selfCashOpen] = await Promise.all([
       prisma.$transaction(async (tx) => {
         const before = await tx.kioskSetting.findUnique({ where: { id: 1 } });
         const txUpdate = { ...dataToUpdate };
@@ -235,11 +256,12 @@ export const updateKioskSettings = async (req, res) => {
       prisma.globalSetting.findUnique({
         where: { id: 1 },
         select: { official_line_url: true, line_button_url: true }
-      })
+      }),
+      isSelfCashMethodOpen(prisma)
     ]);
     res.json({
       message: '半自助與進場共用設定已儲存',
-      setting: sanitizeKioskSetting(setting, globalSetting)
+      setting: sanitizeKioskSetting(setting, globalSetting, { selfCashOpen })
     });
   } catch (error) {
     console.error('Error updating kiosk settings:', error);

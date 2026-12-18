@@ -36,7 +36,14 @@ import {
   makePrepayError,
   lockPrepay
 } from '../services/selfService/prepayService.js';
-import { earliestEntry, ironText, resolveEffectiveDailyRates, isEquipmentOpenForDay, resolveEquipmentTerms } from '../../../shared/selfService.js';
+import {
+  earliestEntry,
+  ironText,
+  resolveEffectiveDailyRates,
+  isEquipmentOpenForDay,
+  resolveEquipmentTerms,
+  extractSelfRuleConfig
+} from '../../../shared/selfService.js';
 import { computeDayInfo } from '../../../shared/dayType.js';
 import { getAdminDeviceInfo } from '../utils/deviceParser.js';
 import { dateOnly, toTaipeiDateString } from '../../../shared/time.js';
@@ -951,10 +958,20 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
           });
         }
 
-        const allDaySess = await tx.session.findMany({
-          where: { session_date: sessionDate },
-          select: { end_time: true }
-        });
+        const [allDaySess, selfCashMethod] = await Promise.all([
+          tx.session.findMany({
+            where: { session_date: sessionDate },
+            select: { end_time: true }
+          }),
+          tx.paymentMethodConfig.findFirst({
+            where: {
+              is_enabled: true,
+              enabled_for_self_service: true,
+              OR: [{ method_type: 'SELF_CASH' }, { code: 'self_cash' }]
+            },
+            select: { id: true }
+          })
+        ]);
         const maxDayEnd = allDaySess.reduce((mx, s) => (s.end_time > mx ? s.end_time : mx), '') ||
           sortedRequestedSessions[sortedRequestedSessions.length - 1].end_time;
         const openAt = earliestEntry(
@@ -988,7 +1005,10 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
             earliest_entry: openAt,
             until: maxDayEnd,
             iron_text: iText,
-            early_minutes: kioskSetting.early_minutes ?? 30
+            early_minutes: kioskSetting.early_minutes ?? 30,
+            prepay_deadline_hour: kioskSetting.prepay_deadline_hour ?? 12,
+            cash_open: Boolean(selfCashMethod),
+            rule_config: extractSelfRuleConfig(kioskSetting?.guide_config_json)
           }
         };
       }

@@ -11,7 +11,11 @@ import {
   resolveEffectiveDailyRates,
   resolveSyncedPriceTable,
   isEquipmentOpenForDay,
-  resolveEquipmentTerms
+  resolveEquipmentTerms,
+  SELF_RULE_CONFIG_KEYS,
+  DEFAULT_SELF_RULE_CONFIG,
+  extractSelfRuleConfig,
+  resolveSelfServiceRuleTexts
 } from '../selfService.js';
 
 test('prepayDeadline computes previous day in Asia/Taipei including month and year boundaries', () => {
@@ -578,4 +582,83 @@ test('resolveSyncedPriceTable syncs 4 buckets with scope/weekday rules, priority
   });
   assert.equal(weekendTie.holiday.period?.id, 11);
   assert.equal(weekendTie.holiday.cap, 650);
+});
+
+test('extractSelfRuleConfig filters non-rule keys and trims rule_* strings', () => {
+  const extracted = extractSelfRuleConfig({
+    wifi_ssid: 'StoreWifi',
+    wifi_password: 'secret-password',
+    rule_card_title: '  自訂半自助標題  ',
+    rule_payment_text: 123,
+    extra: 'nope'
+  });
+
+  assert.deepEqual(Object.keys(extracted), [...SELF_RULE_CONFIG_KEYS]);
+  assert.equal(extracted.rule_card_title, '自訂半自助標題');
+  assert.equal(extracted.rule_payment_text, '');
+  assert.equal('wifi_password' in extracted, false);
+  assert.equal(DEFAULT_SELF_RULE_CONFIG.rule_card_title, '');
+});
+
+test('resolveSelfServiceRuleTexts switches default payment copy by cashOpen, applies variables, and falls back when blank', () => {
+  const withoutCash = resolveSelfServiceRuleTexts({
+    ironText: '店員會在隔天協助熨燙',
+    earlyMinutes: 45,
+    deadlineHour: 15,
+    cashOpen: false
+  });
+  assert.equal(withoutCash.title, '這天是半自助時段');
+  assert.equal(withoutCash.paymentRuleText, '需在前一日 15:00 前完成付款，可用匯款或計次不限時卡');
+  assert.ok(withoutCash.summaryText.includes('前一日 15:00 前付款'));
+  assert.ok(!withoutCash.summaryText.includes('當天現金'));
+  assert.ok(withoutCash.entryRuleText.includes('提前 45 分鐘進場'));
+  assert.ok(withoutCash.ironRuleText.startsWith('店員會在隔天協助熨燙。'));
+
+  const withCash = resolveSelfServiceRuleTexts({
+    ironText: '店員會在隔天協助熨燙',
+    earlyMinutes: 45,
+    deadlineHour: 15,
+    cashOpen: true
+  });
+  assert.equal(
+    withCash.paymentRuleText,
+    '可用匯款、計次不限時卡或當天現金結帳；選擇匯款需在前一日 15:00 前完成'
+  );
+  assert.ok(withCash.summaryText.includes('匯款前一日 15:00 前／可當天現金'));
+
+  const custom = resolveSelfServiceRuleTexts({
+    ruleConfig: {
+      rule_card_title: '假日半自助特別須知',
+      rule_summary_text: '自訂摘要：{提前分鐘}分／{付款期限}',
+      rule_audience_text: '自訂對象',
+      rule_teaching_text: '   ',
+      rule_iron_text: '{熨燙時間}（自訂後綴）',
+      rule_entry_text: '自訂進場 {提前分鐘}',
+      rule_payment_text: '自訂付款 {付款期限}'
+    },
+    ironText: '店員會在 12/25（五）協助熨燙',
+    earlyMinutes: 20,
+    deadlineHour: 9,
+    cashOpen: true
+  });
+  assert.equal(custom.title, '假日半自助特別須知');
+  assert.equal(custom.summaryText, '自訂摘要：20分／09:00');
+  assert.equal(custom.audienceText, '自訂對象');
+  assert.equal(custom.teachingText, '當天部分時段沒有店員，無法現場教學');
+  assert.equal(custom.ironRuleText, '店員會在 12/25（五）協助熨燙（自訂後綴）');
+  assert.equal(custom.entryRuleText, '自訂進場 20');
+  assert.equal(custom.paymentRuleText, '自訂付款 09:00');
+
+  const noCustomTitle = resolveSelfServiceRuleTexts({
+    ruleConfig: { rule_card_title: '會被忽略的標題' },
+    title: '半自助時段提醒',
+    useCustomTitle: false,
+    showPaymentLine: false,
+    ironText: '店員會在當天下午到店協助熨燙',
+    earlyMinutes: 30,
+    cashOpen: true
+  });
+  assert.equal(noCustomTitle.title, '半自助時段提醒');
+  assert.ok(!noCustomTitle.summaryText.includes('付款'));
+  assert.ok(!noCustomTitle.summaryText.includes('現金'));
 });

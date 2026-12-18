@@ -11,7 +11,7 @@ import {
 import { formatSessionsToTimeRange } from '../services/booking/cancelService.js';
 import { computeDayInfo } from '../../../shared/dayType.js';
 import { dateOnly, toTaipeiDateString } from '../../../shared/time.js';
-import { prepayDeadline, ironText, pickActivePricePeriod } from '../../../shared/selfService.js';
+import { prepayDeadline, ironText, pickActivePricePeriod, extractSelfRuleConfig } from '../../../shared/selfService.js';
 import displayBus from '../services/display/displayBus.js';
 import { isSafeHttpUrl, safeHttpUrl } from '../../../shared/safeUrl.js';
 import { normalizeMethodKey, RESERVED_PAYMENT_KEYS } from '../../../shared/paymentMethods.js';
@@ -158,7 +158,8 @@ export const getDailySetting = async (req, res) => {
       ]);
       self_service = {
         ...buildSelfServiceMeta(setting, kioskSetting, dateStr, nowMs),
-        cash_open: Boolean(selfCashMethod)
+        cash_open: Boolean(selfCashMethod),
+        rule_config: extractSelfRuleConfig(kioskSetting?.guide_config_json)
       };
     }
 

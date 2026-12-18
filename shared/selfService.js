@@ -497,3 +497,117 @@ export function resolveSyncedPriceTable({ globalSetting = {}, periods = [], refD
     has_self_section: hasSelfGlobal || Boolean(self_weekday.period) || Boolean(self_holiday.period)
   };
 }
+
+export const SELF_RULE_CONFIG_KEYS = Object.freeze([
+  'rule_card_title',
+  'rule_summary_text',
+  'rule_audience_text',
+  'rule_teaching_text',
+  'rule_iron_text',
+  'rule_entry_text',
+  'rule_payment_text'
+]);
+
+export const DEFAULT_SELF_RULE_CONFIG = Object.freeze({
+  rule_card_title: '',
+  rule_summary_text: '',
+  rule_audience_text: '',
+  rule_teaching_text: '',
+  rule_iron_text: '',
+  rule_entry_text: '',
+  rule_payment_text: ''
+});
+
+/**
+ * 僅抽取半自助說明卡 7 個 rule_* 字串設定，避免混入 wifi_password 等內部欄位
+ * @param {object|null} raw
+ * @returns {{ rule_card_title: string, rule_summary_text: string, rule_audience_text: string, rule_teaching_text: string, rule_iron_text: string, rule_entry_text: string, rule_payment_text: string }}
+ */
+export function extractSelfRuleConfig(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const result = {};
+  for (const key of SELF_RULE_CONFIG_KEYS) {
+    result[key] = typeof src[key] === 'string' ? src[key].trim() : '';
+  }
+  return result;
+}
+
+/**
+ * 解析半自助說明卡與圖文指南「本日半自助重點」文字，支援自訂覆寫、佔位變數與現金開關連動預設文案
+ */
+export function resolveSelfServiceRuleTexts({
+  ruleConfig = null,
+  title = null,
+  useCustomTitle = true,
+  ironText: ironTextOverride = null,
+  ironMode = 'today',
+  ironDate = null,
+  date = null,
+  earlyMinutes = 30,
+  deadlineHour = 12,
+  cashOpen = false,
+  showPaymentLine = true
+} = {}) {
+  const resolvedIronText =
+    (typeof ironTextOverride === 'string' && ironTextOverride.trim())
+      ? ironTextOverride.trim()
+      : ironText({ iron_mode: ironMode, iron_date: ironDate, date });
+  const resolvedEarlyMinutes = earlyMinutes ?? 30;
+  const resolvedDeadlineHour = deadlineHour ?? 12;
+  const deadlineStr = `${String(resolvedDeadlineHour).padStart(2, '0')}:00`;
+
+  const applyVars = (text) =>
+    String(text || '')
+      .replaceAll('{熨燙時間}', resolvedIronText)
+      .replaceAll('{提前分鐘}', String(resolvedEarlyMinutes))
+      .replaceAll('{付款期限}', deadlineStr);
+
+  const cfg = extractSelfRuleConfig(ruleConfig);
+  const customTitle = cfg.rule_card_title ? applyVars(cfg.rule_card_title) : '';
+  const resolvedTitle =
+    useCustomTitle === false
+      ? (title || '這天是半自助時段')
+      : (customTitle || title || '這天是半自助時段');
+
+  const audienceText = applyVars(
+    cfg.rule_audience_text || '僅限已經會玩拼豆的朋友'
+  );
+  const teachingText = applyVars(
+    cfg.rule_teaching_text || '當天部分時段沒有店員，無法現場教學'
+  );
+  const ironRuleText = applyVars(
+    cfg.rule_iron_text || '{熨燙時間}。作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌'
+  );
+  const entryRuleText = applyVars(
+    cfg.rule_entry_text || '當天在「我的預約」打開進場 QR，或輸入預約人手機號碼，在門口報到機報到；最早可提前 {提前分鐘} 分鐘進場'
+  );
+  const defaultPaymentTemplate = cashOpen
+    ? '可用匯款、計次不限時卡或當天現金結帳；選擇匯款需在前一日 {付款期限} 前完成'
+    : '需在前一日 {付款期限} 前完成付款，可用匯款或計次不限時卡';
+  const paymentRuleText = applyVars(cfg.rule_payment_text || defaultPaymentTemplate);
+
+  const summaryText = cfg.rule_summary_text
+    ? applyVars(cfg.rule_summary_text)
+    : [
+        '僅限已會拼豆',
+        `最早提前 ${resolvedEarlyMinutes} 分鐘進場`,
+        resolvedIronText,
+        ...(showPaymentLine !== false
+          ? [cashOpen ? `匯款前一日 ${deadlineStr} 前／可當天現金` : `前一日 ${deadlineStr} 前付款`]
+          : [])
+      ].join(' · ');
+
+  return {
+    title: resolvedTitle,
+    summaryText,
+    audienceText,
+    teachingText,
+    ironRuleText,
+    entryRuleText,
+    paymentRuleText,
+    resolvedIronText,
+    resolvedEarlyMinutes,
+    resolvedDeadlineHour,
+    deadlineStr
+  };
+}
