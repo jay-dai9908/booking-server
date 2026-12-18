@@ -7,6 +7,8 @@ export const ensureDefaultPaymentMethods = async () => {
       name: '中國信託 社群收款（專屬一次性帳號）',
       method_type: 'POOL_ACCOUNT',
       is_enabled: true,
+      enabled_for_shop: true,
+      enabled_for_self_service: true,
       display_instructions:
         '系統已自動為您分配專屬的「中國信託 一次性社群收款帳號」，請於期限內完成轉帳。轉帳後可點擊下方按鈕直接傳送 LINE 訊息至官方帳號進行對帳！',
       require_last5: true,
@@ -18,6 +20,8 @@ export const ensureDefaultPaymentMethods = async () => {
       name: '一般銀行匯款 / ATM 轉帳（多銀行選擇）',
       method_type: 'MULTI_BANK',
       is_enabled: true,
+      enabled_for_shop: true,
+      enabled_for_self_service: true,
       display_instructions:
         '請選擇以下任一銀行帳號完成轉帳，轉帳後請填寫「匯款帳號末五碼」，我們將由專人為您核對確認！',
       bank_accounts_json: [
@@ -49,6 +53,8 @@ export const ensureDefaultPaymentMethods = async () => {
       name: '街口支付 JKO Pay',
       method_type: 'EWALLET',
       is_enabled: true,
+      enabled_for_shop: true,
+      enabled_for_self_service: true,
       display_instructions:
         '請使用街口支付 App 轉帳至指定街口帳號（或掃描店家收款碼），轉帳後請於下方填寫「街口帳號末五碼或手機號碼」，謝謝！',
       bank_accounts_json: [
@@ -68,11 +74,26 @@ export const ensureDefaultPaymentMethods = async () => {
       name: '門市現場支付訂金',
       method_type: 'ONSITE',
       is_enabled: true,
+      enabled_for_shop: true,
+      enabled_for_self_service: false,
       display_instructions:
         '請於下單後 2 天內親至【拾光製所】門市現場出示預購單號並完成訂金支付，逾期系統將自動釋出名額。',
       require_last5: false,
       show_line_verify_btn: true,
       sort_order: 4
+    },
+    {
+      code: 'self_cash',
+      name: '當天現金結帳',
+      method_type: 'SELF_CASH',
+      is_enabled: true,
+      enabled_for_shop: false,
+      enabled_for_self_service: true,
+      display_instructions:
+        '預約成立後免匯款，當天可直接報到進場，現場由門市人員協助現金結帳。',
+      require_last5: false,
+      show_line_verify_btn: false,
+      sort_order: 5
     }
   ];
 

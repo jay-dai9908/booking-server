@@ -265,6 +265,8 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
       "name" TEXT NOT NULL,
       "method_type" TEXT NOT NULL,
       "is_enabled" BOOLEAN NOT NULL DEFAULT true,
+      "enabled_for_shop" BOOLEAN NOT NULL DEFAULT true,
+      "enabled_for_self_service" BOOLEAN NOT NULL DEFAULT true,
       "display_instructions" TEXT,
       "bank_accounts_json" JSONB,
       "require_last5" BOOLEAN NOT NULL DEFAULT true,
@@ -1001,14 +1003,42 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
       CONSTRAINT "PricePeriod_pkey" PRIMARY KEY ("id")
     )`,
     `ALTER TABLE "PricePeriod" ADD COLUMN IF NOT EXISTS "show_in_price_info" BOOLEAN NOT NULL DEFAULT false`,
-    `CREATE INDEX IF NOT EXISTS "PricePeriod_is_active_start_date_end_date_idx" ON "PricePeriod"("is_active", "start_date", "end_date")`
+    `CREATE INDEX IF NOT EXISTS "PricePeriod_is_active_start_date_end_date_idx" ON "PricePeriod"("is_active", "start_date", "end_date")`,
+    `ALTER TABLE "PaymentMethodConfig" ADD COLUMN IF NOT EXISTS "enabled_for_shop" BOOLEAN NOT NULL DEFAULT true`,
+    `ALTER TABLE "PaymentMethodConfig" ADD COLUMN IF NOT EXISTS "enabled_for_self_service" BOOLEAN NOT NULL DEFAULT true`
   ];
+
+  let shouldMigrateOnsiteScope = false;
+  try {
+    const existingCols = await prismaClient.$queryRawUnsafe(`
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND table_name = 'PaymentMethodConfig'
+        AND column_name = 'enabled_for_self_service'
+      LIMIT 1
+    `);
+    shouldMigrateOnsiteScope = !Array.isArray(existingCols) || existingCols.length === 0;
+  } catch (err) {
+    console.error('[Schema Check] Warning checking PaymentMethodConfig columns:', err.message);
+  }
 
   for (const sql of statements) {
     try {
       await prismaClient.$executeRawUnsafe(sql);
     } catch (err) {
       console.error('[Schema Check] Warning on statement:', err.message);
+    }
+  }
+
+  if (shouldMigrateOnsiteScope) {
+    try {
+      await prismaClient.$executeRawUnsafe(`
+        UPDATE "PaymentMethodConfig"
+        SET "enabled_for_self_service" = false
+        WHERE "code" = 'onsite' OR "method_type" = 'ONSITE'
+      `);
+    } catch (err) {
+      console.error('[Schema Check] Warning migrating PaymentMethodConfig scopes:', err.message);
     }
   }
   console.log('[Schema Check] Database schema verified successfully.');

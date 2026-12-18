@@ -58,7 +58,7 @@ export const getPublicPaymentMethods = async (req, res) => {
   try {
     const [methods, poolCountsRaw, globalSetting] = await Promise.all([
       prisma.paymentMethodConfig.findMany({
-        where: { is_enabled: true },
+        where: { is_enabled: true, enabled_for_shop: true },
         orderBy: [{ sort_order: 'asc' }, { id: 'asc' }]
       }),
       prisma.oneTimeAccountPool.groupBy({
@@ -143,6 +143,9 @@ export const createProductOrder = async (req, res) => {
     });
     if (!paymentMethod || !paymentMethod.is_enabled) {
       return res.status(400).json({ error: '選擇的付款方式不存在或未啟用' });
+    }
+    if (!paymentMethod.enabled_for_shop) {
+      return res.status(400).json({ error: '選擇的付款方式目前不適用於商城預購' });
     }
 
     let resolvedSelectedBankInfo = null;
@@ -1507,6 +1510,8 @@ export const updateAdminPaymentMethod = async (req, res) => {
   const {
     name,
     is_enabled,
+    enabled_for_shop,
+    enabled_for_self_service,
     display_instructions,
     bank_accounts_json,
     require_last5,
@@ -1533,6 +1538,10 @@ export const updateAdminPaymentMethod = async (req, res) => {
         data: {
           ...(name !== undefined ? { name } : {}),
           ...(is_enabled !== undefined ? { is_enabled: Boolean(is_enabled) } : {}),
+          ...(enabled_for_shop !== undefined ? { enabled_for_shop: Boolean(enabled_for_shop) } : {}),
+          ...(enabled_for_self_service !== undefined
+            ? { enabled_for_self_service: Boolean(enabled_for_self_service) }
+            : {}),
           ...(display_instructions !== undefined ? { display_instructions } : {}),
           ...(bank_accounts_json !== undefined ? { bank_accounts_json } : {}),
           ...(require_last5 !== undefined ? { require_last5: Boolean(require_last5) } : {}),
@@ -1541,7 +1550,17 @@ export const updateAdminPaymentMethod = async (req, res) => {
         }
       });
 
-      const auditKeys = ['name', 'is_enabled', 'display_instructions', 'bank_accounts_json', 'require_last5', 'show_line_verify_btn', 'sort_order'];
+      const auditKeys = [
+        'name',
+        'is_enabled',
+        'enabled_for_shop',
+        'enabled_for_self_service',
+        'display_instructions',
+        'bank_accounts_json',
+        'require_last5',
+        'show_line_verify_btn',
+        'sort_order'
+      ];
       const beforeAudit = {};
       const afterAudit = {};
       for (const k of auditKeys) {

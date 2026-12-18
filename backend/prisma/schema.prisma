@@ -386,8 +386,10 @@ model PaymentMethodConfig {
   id                   Int      @id @default(autoincrement())
   code                 String   @unique
   name                 String
-  method_type          String   // "POOL_ACCOUNT", "MULTI_BANK", "EWALLET", "ONSITE"
-  is_enabled           Boolean  @default(true)
+  method_type              String   // "POOL_ACCOUNT", "MULTI_BANK", "EWALLET", "ONSITE", "SELF_CASH"
+  is_enabled               Boolean  @default(true)
+  enabled_for_shop         Boolean  @default(true)
+  enabled_for_self_service Boolean  @default(true)
   display_instructions String?
   bank_accounts_json   Json?
   require_last5        Boolean  @default(true)
