@@ -39,6 +39,7 @@ export default function BottomSheet({
     // Esc key handling
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && dismissible && onClose) {
+        if (document.querySelector('dialog[open]')) return;
         window.history.back();
       }
     };
