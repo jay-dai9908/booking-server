@@ -31,6 +31,7 @@ import {
   ensureKioskSetting,
   computeSelfServiceQuote,
   settleSelfServiceBooking,
+  settleSelfServicePassPayments,
   attachSelfInfoToReservations,
   makePrepayError,
   lockPrepay
@@ -728,73 +729,78 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
         let selectedBankInfo = null;
         let assignedPoolAccount = null;
         let assignedPoolUrl = null;
+        let isSelfCashMethod = false;
 
         if (quote.transfer_amount > 0) {
-          if (!quote.transfer_open) {
-            throw makePrepayError('PREPAY_DEADLINE_PASSED', '已超過半自助日匯款期限，無法成立需要匯款的預約', 409);
-          }
-
-          // Serialize concurrent self-service bookings from the same member before counting unpaid orders
-          await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
-
-          if (!isStaffAccount) {
-            const maxUnpaid = kioskSetting.max_unpaid_self_bookings ?? 2;
-            const todayDateObj = new Date(`${toTaipeiDateString(new Date())}T00:00:00.000Z`);
-            const candidatePrepays = await tx.bookingPrepay.findMany({
-              where: {
-                user_id: userId,
-                status: { in: ['pending_payment', 'reported_pending_verify', 'mismatch'] }
-              },
-              select: { booking_ref: true }
-            });
-            let unpaidCount = 0;
-            if (candidatePrepays.length > 0) {
-              const activeUnpaidRefs = await tx.reservation.findMany({
-                where: {
-                  booking_ref: { in: candidatePrepays.map((p) => p.booking_ref) },
-                  status: 'confirmed',
-                  session: { session_date: { gte: todayDateObj } }
-                },
-                distinct: ['booking_ref'],
-                select: { booking_ref: true }
-              });
-              unpaidCount = activeUnpaidRefs.length;
-            }
-            if (unpaidCount >= maxUnpaid) {
-              throw makePrepayError('TOO_MANY_UNPAID', `待付款或待對帳的半自助預約已達上限（${maxUnpaid} 筆）`, 409);
-            }
-          }
-
           const transferInput = prepayPayload.transfer || {};
           paymentMethodCode = transferInput.payment_method_code || transferInput.code || null;
           selectedBankInfo = transferInput.selected_bank_info || transferInput.bank_info || null;
           if (!paymentMethodCode) {
-            throw makePrepayError('PREPAY_REQUIRED', '請選擇匯款方式', 400);
+            throw makePrepayError('PREPAY_REQUIRED', '請選擇付款方式', 400);
           }
 
           const methodCfg = await tx.paymentMethodConfig.findUnique({
             where: { code: String(paymentMethodCode) }
           });
-          if (!methodCfg || !methodCfg.is_enabled || methodCfg.method_type === 'ONSITE') {
-            throw makePrepayError('PREPAY_REQUIRED', '選擇的匯款方式無效或未啟用', 400);
+          if (!methodCfg || !methodCfg.is_enabled || !methodCfg.enabled_for_self_service) {
+            throw makePrepayError('PREPAY_REQUIRED', '選擇的付款方式無效或未啟用', 400);
           }
 
-          const needsPoolAccount =
-            methodCfg.method_type === 'POOL_ACCOUNT' || methodCfg.code === 'ctbc_pool';
-          if (needsPoolAccount) {
-            const allocated = await assignPoolAccount(tx, {
-              userId,
-              orderRef: booking_ref,
-              paymentMethodCode: methodCfg.code,
-              maxHolds: 2,
-              checkHoldLimit: !isStaffAccount,
-              holdLimitMessage: '您目前已有 2 筆待付款並佔用專屬收款帳號的訂單／預約，請先完成匯款回報，或聯繫門市人員協助！'
-            });
-            if (!allocated) {
-              throw makePrepayError('NO_POOL_ACCOUNT', '目前專屬收款帳號已發完，請改選其他匯款方式', 409);
+          isSelfCashMethod = methodCfg.method_type === 'SELF_CASH' || methodCfg.code === 'self_cash';
+
+          if (!isSelfCashMethod) {
+            if (!quote.transfer_open) {
+              throw makePrepayError('PREPAY_DEADLINE_PASSED', '已超過半自助日匯款期限，無法成立需要匯款的預約', 409);
             }
-            assignedPoolAccount = allocated.accountNumber;
-            assignedPoolUrl = allocated.paymentUrl;
+
+            // Serialize concurrent self-service bookings from the same member before counting unpaid orders
+            await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+
+            if (!isStaffAccount) {
+              const maxUnpaid = kioskSetting.max_unpaid_self_bookings ?? 2;
+              const todayDateObj = new Date(`${toTaipeiDateString(new Date())}T00:00:00.000Z`);
+              const candidatePrepays = await tx.bookingPrepay.findMany({
+                where: {
+                  user_id: userId,
+                  status: { in: ['pending_payment', 'reported_pending_verify', 'mismatch'] }
+                },
+                select: { booking_ref: true }
+              });
+              let unpaidCount = 0;
+              if (candidatePrepays.length > 0) {
+                const activeUnpaidRefs = await tx.reservation.findMany({
+                  where: {
+                    booking_ref: { in: candidatePrepays.map((p) => p.booking_ref) },
+                    status: 'confirmed',
+                    session: { session_date: { gte: todayDateObj } }
+                  },
+                  distinct: ['booking_ref'],
+                  select: { booking_ref: true }
+                });
+                unpaidCount = activeUnpaidRefs.length;
+              }
+              if (unpaidCount >= maxUnpaid) {
+                throw makePrepayError('TOO_MANY_UNPAID', `待付款或待對帳的半自助預約已達上限（${maxUnpaid} 筆）`, 409);
+              }
+            }
+
+            const needsPoolAccount =
+              methodCfg.method_type === 'POOL_ACCOUNT' || methodCfg.code === 'ctbc_pool';
+            if (needsPoolAccount) {
+              const allocated = await assignPoolAccount(tx, {
+                userId,
+                orderRef: booking_ref,
+                paymentMethodCode: methodCfg.code,
+                maxHolds: 2,
+                checkHoldLimit: !isStaffAccount,
+                holdLimitMessage: '您目前已有 2 筆待付款並佔用專屬收款帳號的訂單／預約，請先完成匯款回報，或聯繫門市人員協助！'
+              });
+              if (!allocated) {
+                throw makePrepayError('NO_POOL_ACCOUNT', '目前專屬收款帳號已發完，請改選其他匯款方式', 409);
+              }
+              assignedPoolAccount = allocated.accountNumber;
+              assignedPoolUrl = allocated.paymentUrl;
+            }
           }
         }
 
@@ -921,8 +927,8 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
               is_weekend: dailyRates.is_weekend
             },
             amount_due: quote.transfer_amount,
-            status: 'pending_payment',
-            deadline_at: quote.deadline_at,
+            status: isSelfCashMethod ? 'pay_at_store' : 'pending_payment',
+            deadline_at: isSelfCashMethod ? null : quote.deadline_at,
             payment_method_code: paymentMethodCode,
             selected_bank_info: selectedBankInfo,
             assigned_pool_account: assignedPoolAccount,
@@ -937,6 +943,12 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
             staffName: '系統'
           });
           createdPrepay = settleResult.prepay;
+        } else if (isSelfCashMethod && passHolds.length > 0) {
+          await settleSelfServicePassPayments(tx, {
+            booking_ref,
+            prepay: createdPrepay,
+            staffName: '系統'
+          });
         }
 
         const allDaySess = await tx.session.findMany({

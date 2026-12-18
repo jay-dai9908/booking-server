@@ -129,7 +129,7 @@ export async function getPrepayOptions(txOrPrisma = prisma, { userId, dateStr, p
       client.paymentMethodConfig.findMany({
         where: {
           is_enabled: true,
-          method_type: { not: 'ONSITE' }
+          enabled_for_self_service: true
         },
         orderBy: [{ sort_order: 'asc' }, { id: 'asc' }]
       }),
@@ -194,6 +194,7 @@ export async function getPrepayOptions(txOrPrisma = prisma, { userId, dateStr, p
     deadline_hour: meta.deadline_hour,
     deadline_at: meta.deadline_at,
     transfer_open: meta.transfer_open,
+    cash_open: transferMethods.some((m) => m.method_type === 'SELF_CASH' || m.code === 'self_cash'),
     iron_text: meta.iron_text,
     transfer_methods: transferMethods,
     ctbc_pool_available_count: ctbcPoolAvailableCount,
@@ -705,34 +706,47 @@ export async function lockPrepay(tx, booking_ref) {
 /**
  * 預約建立/對帳確認後內部一次性入帳（不使用 collectPayment，避免二次扣卡或重複累加優惠碼）
  */
-export async function settleSelfServiceBooking(
+/**
+ * 結算半自助預約的計次卡預留折抵（供全額結算與 pay_at_store 混用計次卡共用）
+ */
+export async function settleSelfServicePassPayments(
   tx,
   {
     booking_ref,
+    prepay = null,
     staffName = '系統',
     staffId = null,
     deviceInfo = null,
-    note = null
+    billData: passedBillData = null,
+    batchNo: passedBatchNo = null,
+    now: passedNow = null,
+    refreshCache = true
   }
 ) {
-  const prepay = await lockPrepay(tx, booking_ref);
-  if (!prepay) {
+  const effectivePrepay = prepay || (await lockPrepay(tx, booking_ref));
+  if (!effectivePrepay) {
     throw makePrepayError('PREPAY_NOT_FOUND', '找不到此筆預約的預付紀錄', 404);
   }
-  if (prepay.status === 'verified' && prepay.settled_at) {
-    const existingRes = await tx.reservation.findFirst({ where: { booking_ref } });
-    return { alreadySettled: true, prepay, billing_status: existingRes?.billing_status || 'paid' };
+
+  const passHolds = Array.isArray(effectivePrepay.pass_holds) ? effectivePrepay.pass_holds : [];
+  if (passHolds.length === 0) {
+    const emptyBillData = passedBillData || (await getBookingBill(booking_ref, tx));
+    return {
+      billData: emptyBillData,
+      totalPassDiscount: 0,
+      passCoverByPerson: new Map(),
+      createdPayments: [],
+      billing_status: null
+    };
   }
 
-  const billData = await getBookingBill(booking_ref, tx);
-  const { bill } = billData;
-  const pricing = billData.pricing;
-  const now = new Date();
-  const batchNo = await nextSerialNo(tx, 'payment', now);
+  const billData = passedBillData || (await getBookingBill(booking_ref, tx));
+  const { bill, pricing } = billData;
+  const now = passedNow || new Date();
+  const batchNo = passedBatchNo || (await nextSerialNo(tx, 'payment', now));
 
-  const passHolds = Array.isArray(prepay.pass_holds) ? prepay.pass_holds : [];
   const personPassMap = new Map();
-  let nextFallbackPassPersonNo = Math.max(1, (bill.persons?.length || 1) - (prepay.pass_persons || 0) + 1);
+  let nextFallbackPassPersonNo = Math.max(1, (bill.persons?.length || 1) - (effectivePrepay.pass_persons || 0) + 1);
 
   for (const hold of passHolds) {
     const pNos = Array.isArray(hold.person_nos) && hold.person_nos.length > 0
@@ -811,6 +825,65 @@ export async function settleSelfServiceBooking(
       device_label: deviceInfo?.device_label || '系統'
     });
   }
+
+  let finalBillingStatus = null;
+  if (refreshCache) {
+    const { status: finalStatus } = await refreshBillingCache(tx, booking_ref);
+    finalBillingStatus = finalStatus?.code || null;
+  }
+
+  return {
+    billData,
+    totalPassDiscount,
+    passCoverByPerson,
+    createdPayments,
+    billing_status: finalBillingStatus
+  };
+}
+
+/**
+ * 正式結算半自助預約（於 0 元全卡券成立當下，或後台對帳確認時呼叫）
+ * 建立對應的 pass / transfer Payment 紀錄並刷新 billing_status
+ */
+export async function settleSelfServiceBooking(
+  tx,
+  {
+    booking_ref,
+    staffName = '系統',
+    staffId = null,
+    deviceInfo = null,
+    note = null
+  }
+) {
+  const prepay = await lockPrepay(tx, booking_ref);
+  if (!prepay) {
+    throw makePrepayError('PREPAY_NOT_FOUND', '找不到此筆預約的預付紀錄', 404);
+  }
+  if (prepay.status === 'verified' && prepay.settled_at) {
+    const existingRes = await tx.reservation.findFirst({ where: { booking_ref } });
+    return { alreadySettled: true, prepay, billing_status: existingRes?.billing_status || 'paid' };
+  }
+
+  const billData = await getBookingBill(booking_ref, tx);
+  const { bill, pricing } = billData;
+  const now = new Date();
+  const batchNo = await nextSerialNo(tx, 'payment', now);
+
+  const {
+    totalPassDiscount,
+    passCoverByPerson,
+    createdPayments
+  } = await settleSelfServicePassPayments(tx, {
+    booking_ref,
+    prepay,
+    staffName,
+    staffId,
+    deviceInfo,
+    billData,
+    batchNo,
+    now,
+    refreshCache: false
+  });
 
   const totalDue = bill.summary?.amount_due ?? 0;
   const remainderAmount = Math.max(0, totalDue - totalPassDiscount);

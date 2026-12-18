@@ -73,7 +73,17 @@ export async function cancelBooking(
     (lockedPrepay.amount_due ?? 0) === 0 &&
     !reservations.some((r) => r.amount_received && r.amount_received > 0);
 
-  if (!isAdmin && lockedPrepay && lockedPrepay.status !== 'pending_payment' && !isSelfCustomerAllPassVerified) {
+  const isSelfPayAtStoreUncollected =
+    Boolean(lockedPrepay) &&
+    lockedPrepay.status === 'pay_at_store' &&
+    !reservations.some((r) => r.amount_received && r.amount_received > 0);
+
+  if (
+    !isAdmin &&
+    lockedPrepay &&
+    !['pending_payment', 'pay_at_store'].includes(lockedPrepay.status) &&
+    !isSelfCustomerAllPassVerified
+  ) {
     return { errorStatus: 400, errorBody: { error: '這筆預約已經付款或正在對帳，如需取消請用 LINE 聯絡我們' } };
   }
 
@@ -95,6 +105,7 @@ export async function cancelBooking(
 
   const isCollected =
     !isSelfCustomerAllPassVerified &&
+    !isSelfPayAtStoreUncollected &&
     reservations.some((r) => r.amount_received && r.amount_received > 0);
   if (isCollected) {
     const amt = reservations[0].amount_received || 0;
@@ -137,7 +148,12 @@ export async function cancelBooking(
   }
 
   if (lockedPrepay && lockedPrepay.status !== 'cancelled' && lockedPrepay.status !== 'expired') {
-    if (isSelfCustomerAllPassVerified) {
+    if (isSelfCustomerAllPassVerified || isSelfPayAtStoreUncollected) {
+      const cancelActor = isAdmin ? effectiveOperatorName : 'customer';
+      const cancelDeviceLabel = isAdmin ? '後台取消' : '線上取消';
+      const cancelReason = isSelfPayAtStoreUncollected
+        ? '取消半自助當天現金結帳預約（退回混合計次卡）'
+        : '顧客取消半自助卡券預約';
       const validPayments = await tx.payment.findMany({
         where: { booking_ref, status: 'valid' }
       });
@@ -148,8 +164,8 @@ export async function cancelBooking(
           data: {
             status: 'voided',
             voided_at: nowVoid,
-            voided_by_name: 'customer',
-            void_reason: '顧客取消半自助卡券預約'
+            voided_by_name: cancelActor,
+            void_reason: cancelReason
           }
         });
         if (vp.method === 'pass' && Array.isArray(vp.pass_json)) {
@@ -161,7 +177,7 @@ export async function cancelBooking(
                 booking_ref,
                 payment_no: vp.payment_no,
                 person_no: pj.person_no ?? null,
-                staff_name: 'customer'
+                staff_name: cancelActor
               });
               await auditLog(tx, {
                 booking_ref,
@@ -169,8 +185,8 @@ export async function cancelBooking(
                 category: 'pass',
                 summary: `卡券退回（取消預約）· ${pj.plan_name || '計次卡'} · ${pj.units || 1} 次`,
                 payment_id: vp.id,
-                staff_name: 'customer',
-                device_label: '線上取消'
+                staff_name: cancelActor,
+                device_label: cancelDeviceLabel
               });
             }
           }
@@ -181,10 +197,10 @@ export async function cancelBooking(
           category: 'payment',
           summary: `作廢收款（取消預約）· ${vp.payment_no}`,
           amount: -(vp.amount || 0),
-          reason: '顧客取消半自助卡券預約',
+          reason: cancelReason,
           payment_id: vp.id,
-          staff_name: 'customer',
-          device_label: '線上取消'
+          staff_name: cancelActor,
+          device_label: cancelDeviceLabel
         });
       }
       await refreshBillingCache(tx, booking_ref);

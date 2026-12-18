@@ -145,8 +145,21 @@ export const getDailySetting = async (req, res) => {
 
     let self_service = null;
     if (setting.is_self_service) {
-      const kioskSetting = await ensureKioskSetting(prisma);
-      self_service = buildSelfServiceMeta(setting, kioskSetting, dateStr, nowMs);
+      const [kioskSetting, selfCashMethod] = await Promise.all([
+        ensureKioskSetting(prisma),
+        prisma.paymentMethodConfig.findFirst({
+          where: {
+            is_enabled: true,
+            enabled_for_self_service: true,
+            OR: [{ method_type: 'SELF_CASH' }, { code: 'self_cash' }]
+          },
+          select: { id: true }
+        })
+      ]);
+      self_service = {
+        ...buildSelfServiceMeta(setting, kioskSetting, dateStr, nowMs),
+        cash_open: Boolean(selfCashMethod)
+      };
     }
 
     res.json({

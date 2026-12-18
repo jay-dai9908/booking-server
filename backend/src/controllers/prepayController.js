@@ -183,9 +183,10 @@ const PREPAY_SORT_PRIORITY = {
   reported_pending_verify: 0,
   mismatch: 1,
   pending_payment: 2,
-  verified: 3,
-  expired: 4,
-  cancelled: 5
+  pay_at_store: 3,
+  verified: 4,
+  expired: 5,
+  cancelled: 6
 };
 
 /**
@@ -210,7 +211,7 @@ export const getAdminPrepaysHandler = async (req, res) => {
       if (dateBookingRefs.length === 0) {
         return res.json({
           items: [],
-          counts: { pending_payment: 0, reported_pending_verify: 0, verified: 0, expired: 0 },
+          counts: { pending_payment: 0, reported_pending_verify: 0, verified: 0, expired: 0, pay_at_store: 0 },
           total: 0,
           page,
           total_pages: 1
@@ -266,7 +267,8 @@ export const getAdminPrepaysHandler = async (req, res) => {
       reported_pending_verify:
         (gtZeroCountMap.get('reported_pending_verify') || 0) + (gtZeroCountMap.get('mismatch') || 0),
       verified: allCountMap.get('verified') || 0,
-      expired: allCountMap.get('expired') || 0
+      expired: allCountMap.get('expired') || 0,
+      pay_at_store: allCountMap.get('pay_at_store') || 0
     };
 
     const methodMap = new Map(methodConfigs.map((m) => [m.code, m.name]));

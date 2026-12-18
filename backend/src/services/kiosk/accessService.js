@@ -12,7 +12,7 @@ import { getDayInfo } from '../calendar/dayType.js';
 
 export function isBookingClearedForEntry(firstRes, prepay) {
   if (!firstRes) return false;
-  if (prepay?.status === 'verified') return true;
+  if (prepay?.status === 'verified' || prepay?.status === 'pay_at_store') return true;
   if (firstRes.billing_status === 'paid' || firstRes.billing_status === 'waived') return true;
   return false;
 }
