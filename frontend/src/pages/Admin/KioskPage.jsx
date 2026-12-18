@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams, useLocation } from 'react-router-dom';
 import {
   MonitorSmartphone,
   RefreshCw,
@@ -27,11 +28,32 @@ import { toTaipeiDateString } from '@shared/time.js';
 import { rgbaToRgb565, rgb565ToRgba, SLIDE_WIDTH, SLIDE_HEIGHT } from '../../utils/admin/rgb565';
 import { METHOD_LABELS, RESULT_LABELS, RESULT_STYLES } from '../../utils/admin/kioskLabels';
 import {
+  DEFAULT_SELF_RULE_CONFIG,
+  extractSelfRuleConfig,
+  resolveSelfServiceRuleTexts
+} from '@shared/selfService.js';
+import SelfServiceInfoCard from '../../components/customer/SelfServiceInfoCard';
+import {
   DEFAULT_GUIDE_CONFIG,
   SELF_GUIDE_SLOTS,
   invalidatePublicSelfGuideCache,
   resolveSelfGuideAssetUrl
 } from '../../utils/customer/selfGuideDefaults';
+
+const KIOSK_TAB_ALIAS = Object.freeze({
+  overview: 'overview',
+  devices: 'overview',
+  settings: 'overview',
+  carousel: 'carousel',
+  firmware: 'firmware',
+  logs: 'logs',
+  guide: 'guide'
+});
+
+function resolveKioskTab(rawTab) {
+  if (!rawTab) return '';
+  return KIOSK_TAB_ALIAS[String(rawTab).trim().toLowerCase()] || '';
+}
 
 const MODE_LABELS = {
   self: '半自助日',
@@ -88,7 +110,10 @@ function formatRelativeSync(iso) {
 }
 
 export default function KioskPage() {
-  const [activeTab, setActiveTab] = useState('overview');
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const tabParam = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState(() => resolveKioskTab(tabParam) || 'overview');
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState(null);
   const [logDate, setLogDate] = useState(() => toTaipeiDateString(new Date()));
@@ -147,6 +172,8 @@ export default function KioskPage() {
   // 進店引導設定與 9 張實景圖片（Round 61）
   const [guideForm, setGuideForm] = useState(() => ({ ...DEFAULT_GUIDE_CONFIG }));
   const [savingGuideConfig, setSavingGuideConfig] = useState(false);
+  const [ruleCopyForm, setRuleCopyForm] = useState(() => ({ ...DEFAULT_SELF_RULE_CONFIG }));
+  const [savingRuleCopy, setSavingRuleCopy] = useState(false);
   const [guideSlots, setGuideSlots] = useState([]);
   const [loadingGuideAssets, setLoadingGuideAssets] = useState(false);
   const [uploadingGuideSlot, setUploadingGuideSlot] = useState('');
@@ -181,6 +208,7 @@ export default function KioskPage() {
             ? data.settings.guide_config
             : {})
         });
+        setRuleCopyForm(extractSelfRuleConfig(data.settings.guide_config));
       }
     } catch (err) {
       showNotice('error', err.response?.data?.error || '載入報到機總覽失敗');
@@ -267,6 +295,24 @@ export default function KioskPage() {
   useEffect(() => {
     fetchLogs(logDate);
   }, [logDate, fetchLogs]);
+
+  useEffect(() => {
+    const resolved = resolveKioskTab(tabParam);
+    if (resolved) {
+      setActiveTab(resolved);
+    }
+  }, [tabParam]);
+
+  useEffect(() => {
+    if (loading || activeTab !== 'guide' || location.hash !== '#sec-self-rule-copy') return;
+    const rafId = window.requestAnimationFrame(() => {
+      const el = document.getElementById('sec-self-rule-copy');
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [loading, activeTab, location.hash]);
 
   // 處理圖片選擇與裁切預覽（Cover / Contain 轉 800x480）
   const processImageFile = (file, mode = slideCropMode) => {
@@ -684,6 +730,41 @@ export default function KioskPage() {
     } finally {
       setSavingGuideConfig(false);
     }
+  };
+
+  const handleSaveRuleCopy = async () => {
+    setSavingRuleCopy(true);
+    try {
+      const payload = extractSelfRuleConfig(ruleCopyForm);
+      const res = await api.put('/kiosk/settings', {
+        guide_config_json: payload
+      });
+      const updatedGuide = res.data?.setting?.guide_config;
+      if (updatedGuide && typeof updatedGuide === 'object') {
+        setRuleCopyForm(extractSelfRuleConfig(updatedGuide));
+        setOverview((prev) =>
+          prev
+            ? {
+                ...prev,
+                settings: {
+                  ...prev.settings,
+                  guide_config: updatedGuide
+                }
+              }
+            : prev
+        );
+      }
+      invalidatePublicSelfGuideCache();
+      showNotice('success', '半自助日說明卡文案已儲存');
+    } catch (err) {
+      showNotice('error', err.response?.data?.error || '儲存說明卡文案失敗');
+    } finally {
+      setSavingRuleCopy(false);
+    }
+  };
+
+  const handleResetRuleCopy = () => {
+    setRuleCopyForm({ ...DEFAULT_SELF_RULE_CONFIG });
   };
 
   const handleUploadGuideAsset = async (slotKey, file) => {
@@ -1752,9 +1833,175 @@ export default function KioskPage() {
             const uploadedCount = SELF_GUIDE_SLOTS.filter((spec) => Boolean(serverSlotMap.get(spec.slot_key)?.uploaded)).length;
             const totalSlots = SELF_GUIDE_SLOTS.length;
             const pct = Math.round((uploadedCount / totalSlots) * 100);
+            const selfCashOpen = Boolean(overview?.settings?.self_cash_open);
+            const defaultRulePreview = resolveSelfServiceRuleTexts({
+              ruleConfig: null,
+              earlyMinutes: rulesForm.early_minutes,
+              deadlineHour: rulesForm.prepay_deadline_hour,
+              cashOpen: selfCashOpen,
+              showPaymentLine: true
+            });
 
             return (
               <div data-testid="kiosk-guide-section" className="lg:col-span-2 space-y-5">
+                {/* 0. 半自助日預約說明卡文案（預約頁／預覽頁） */}
+                <section
+                  id="sec-self-rule-copy"
+                  data-testid="kiosk-self-rule-copy-section"
+                  className="bg-white border border-stone-200 rounded-xl shadow-sm p-4 sm:p-5 space-y-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-bold text-stone-800">
+                        半自助日預約說明卡文案（預約頁／預覽頁）
+                      </h2>
+                      <p className="text-xs text-stone-500 mt-0.5">
+                        任何一欄留空皆自動顯示系統預設文字（會依「當天現金結帳」是否啟用自動切換付款說明）。
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900">
+                      可用佔位變數：<code className="font-mono font-bold">{'{熨燙時間}'}</code>、
+                      <code className="font-mono font-bold">{'{提前分鐘}'}</code>、
+                      <code className="font-mono font-bold">{'{付款期限}'}</code>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+                    <div className="xl:col-span-7 space-y-3 text-sm">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <label className="block space-y-1">
+                          <span className="text-xs font-semibold text-stone-700">說明卡標題（選填）</span>
+                          <input
+                            type="text"
+                            maxLength={300}
+                            data-testid="self-rule-input-title"
+                            value={ruleCopyForm.rule_card_title || ''}
+                            onChange={(e) => setRuleCopyForm((f) => ({ ...f, rule_card_title: e.target.value }))}
+                            placeholder={defaultRulePreview.title}
+                            className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                          />
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="text-xs font-semibold text-stone-700">摺疊精簡摘要（選填）</span>
+                          <input
+                            type="text"
+                            maxLength={300}
+                            data-testid="self-rule-input-summary"
+                            value={ruleCopyForm.rule_summary_text || ''}
+                            onChange={(e) => setRuleCopyForm((f) => ({ ...f, rule_summary_text: e.target.value }))}
+                            placeholder={defaultRulePreview.summaryText}
+                            className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <label className="block space-y-1">
+                          <span className="text-xs font-semibold text-stone-700">對象（選填）</span>
+                          <input
+                            type="text"
+                            maxLength={300}
+                            data-testid="self-rule-input-audience"
+                            value={ruleCopyForm.rule_audience_text || ''}
+                            onChange={(e) => setRuleCopyForm((f) => ({ ...f, rule_audience_text: e.target.value }))}
+                            placeholder={defaultRulePreview.audienceText}
+                            className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                          />
+                        </label>
+                        <label className="block space-y-1">
+                          <span className="text-xs font-semibold text-stone-700">教學（選填）</span>
+                          <input
+                            type="text"
+                            maxLength={300}
+                            data-testid="self-rule-input-teaching"
+                            value={ruleCopyForm.rule_teaching_text || ''}
+                            onChange={(e) => setRuleCopyForm((f) => ({ ...f, rule_teaching_text: e.target.value }))}
+                            placeholder={defaultRulePreview.teachingText}
+                            className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                          />
+                        </label>
+                      </div>
+
+                      <label className="block space-y-1">
+                        <span className="text-xs font-semibold text-stone-700">燙豆區規則（選填）</span>
+                        <textarea
+                          rows={2}
+                          maxLength={300}
+                          data-testid="self-rule-input-iron"
+                          value={ruleCopyForm.rule_iron_text || ''}
+                          onChange={(e) => setRuleCopyForm((f) => ({ ...f, rule_iron_text: e.target.value }))}
+                          placeholder="{熨燙時間}。作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌"
+                          className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                        />
+                      </label>
+
+                      <label className="block space-y-1">
+                        <span className="text-xs font-semibold text-stone-700">進場方式（選填）</span>
+                        <textarea
+                          rows={2}
+                          maxLength={300}
+                          data-testid="self-rule-input-entry"
+                          value={ruleCopyForm.rule_entry_text || ''}
+                          onChange={(e) => setRuleCopyForm((f) => ({ ...f, rule_entry_text: e.target.value }))}
+                          placeholder="當天在「我的預約」打開進場 QR，或輸入預約人手機號碼，在門口報到機報到；最早可提前 {提前分鐘} 分鐘進場"
+                          className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                        />
+                      </label>
+
+                      <label className="block space-y-1">
+                        <span className="text-xs font-semibold text-stone-700">付款規定（選填）</span>
+                        <textarea
+                          rows={2}
+                          maxLength={300}
+                          data-testid="self-rule-input-payment"
+                          value={ruleCopyForm.rule_payment_text || ''}
+                          onChange={(e) => setRuleCopyForm((f) => ({ ...f, rule_payment_text: e.target.value }))}
+                          placeholder={defaultRulePreview.paymentRuleText}
+                          className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                        />
+                      </label>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={savingRuleCopy}
+                          data-testid="self-rule-copy-save-btn"
+                          onClick={handleSaveRuleCopy}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-sg-brown text-white text-sm font-medium hover:opacity-95 disabled:opacity-50"
+                        >
+                          <Save className="w-4 h-4" />
+                          {savingRuleCopy ? '儲存中...' : '儲存說明卡文案'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingRuleCopy}
+                          data-testid="self-rule-copy-reset-btn"
+                          onClick={handleResetRuleCopy}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-sm font-medium text-stone-700 disabled:opacity-50"
+                        >
+                          一鍵清空（還原系統預設）
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="xl:col-span-5 space-y-2 min-w-0">
+                      <div className="text-xs font-semibold text-stone-600">
+                        即時預覽（已展開狀態{selfCashOpen ? '・含當天現金結帳' : '・未開當天現金結帳'}）
+                      </div>
+                      <div data-testid="self-rule-live-preview" className="min-w-0">
+                        <SelfServiceInfoCard
+                          defaultExpanded
+                          ruleConfig={ruleCopyForm}
+                          earlyMinutes={rulesForm.early_minutes}
+                          deadlineHour={rulesForm.prepay_deadline_hour}
+                          cashOpen={selfCashOpen}
+                          showPaymentLine
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
                 {/* 1. 半自助進店小抄與教學開關 */}
                 <section className="bg-white border border-stone-200 rounded-xl shadow-sm p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">

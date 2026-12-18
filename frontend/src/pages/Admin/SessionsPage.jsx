@@ -147,7 +147,9 @@ export default function SessionsPage() {
     prepay_deadline_hour: 12,
     early_minutes: 30,
     after_close_minutes: 60,
-    max_unpaid_self_bookings: 2
+    max_unpaid_self_bookings: 2,
+    guide_config: null,
+    self_cash_open: false
   });
   const [anySelfEquipmentEnabled, setAnySelfEquipmentEnabled] = useState(false);
 
@@ -270,7 +272,9 @@ export default function SessionsPage() {
           prepay_deadline_hour: res.data.prepay_deadline_hour ?? 12,
           early_minutes: res.data.early_minutes ?? 30,
           after_close_minutes: res.data.after_close_minutes ?? 60,
-          max_unpaid_self_bookings: res.data.max_unpaid_self_bookings ?? 2
+          max_unpaid_self_bookings: res.data.max_unpaid_self_bookings ?? 2,
+          guide_config: res.data.guide_config || null,
+          self_cash_open: Boolean(res.data.self_cash_open)
         });
       }
     } catch (err) {
@@ -1941,9 +1945,20 @@ export default function SessionsPage() {
 
               {/* Preview InfoCard */}
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-gray-500">預覽：顧客在預約頁會看到的說明卡</div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-gray-500">預覽：顧客在預約頁會看到的說明卡</div>
+                  <Link
+                    to="/admin/kiosk?tab=guide#sec-self-rule-copy"
+                    data-testid="sessions-edit-self-rule-link"
+                    className="text-xs font-bold text-[#8B5B43] hover:underline shrink-0"
+                  >
+                    編輯說明卡文字 →
+                  </Link>
+                </div>
                 <div className="max-w-sm">
                   <SelfServiceInfoCard
+                    ruleConfig={kioskSettings.guide_config}
+                    cashOpen={Boolean(kioskSettings.self_cash_open)}
                     ironText={buildIronText({ iron_mode: ironMode, iron_date: ironDate, date: listDate })}
                     earlyMinutes={kioskSettings.early_minutes}
                     deadlineHour={kioskSettings.prepay_deadline_hour}
