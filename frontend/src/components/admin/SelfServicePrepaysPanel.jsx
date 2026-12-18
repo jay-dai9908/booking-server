@@ -8,6 +8,7 @@ const PREPAY_STATUS_BADGES = {
   pending_payment: { label: '待付款', cls: 'bg-amber-100 text-amber-800 border-amber-200' },
   reported_pending_verify: { label: '已回報待對帳', cls: 'bg-orange-100 text-orange-800 border-orange-200' },
   mismatch: { label: '金額不符', cls: 'bg-red-100 text-red-700 border-red-200' },
+  pay_at_store: { label: '當天現場現金結帳', cls: 'bg-sky-100 text-sky-800 border-sky-200' },
   verified: { label: '已確認', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
   expired: { label: '逾期已取消', cls: 'bg-gray-100 text-gray-600 border-gray-200' },
   cancelled: { label: '已取消', cls: 'bg-gray-100 text-gray-500 border-gray-200' }
@@ -28,6 +29,7 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
   const [counts, setCounts] = useState({
     pending_payment: 0,
     reported_pending_verify: 0,
+    pay_at_store: 0,
     verified: 0,
     expired: 0
   });
@@ -71,6 +73,7 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
       const nextCounts = res.data?.counts || {
         pending_payment: 0,
         reported_pending_verify: 0,
+        pay_at_store: 0,
         verified: 0,
         expired: 0
       };
@@ -286,12 +289,13 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
         </div>
       </div>
 
-      {/* 4 Filter Tabs */}
+      {/* 5 Filter Tabs */}
       <div className="w-full max-w-full overflow-x-auto pb-1 text-xs font-bold">
         <div className="inline-flex items-center gap-1.5 min-w-max">
           {[
             { key: 'reported_pending_verify', label: `待對帳 (${counts.reported_pending_verify || 0})` },
             { key: 'pending_payment', label: `待付款 (${counts.pending_payment || 0})` },
+            { key: 'pay_at_store', label: `當天現結 (${counts.pay_at_store || 0})` },
             { key: 'verified', label: `已確認 (${counts.verified || 0})` },
             { key: 'expired', label: `逾期已取消 (${counts.expired || 0})` }
           ].map((tab) => (
@@ -438,6 +442,11 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
                           >
                             確認沒有入帳，釋放帳號
                           </button>
+                        )}
+                        {item.status === 'pay_at_store' && (
+                          <span className="text-[11px] font-semibold text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1">
+                            免對帳（於「今日帶位」收現金）
+                          </span>
                         )}
                         {canAct(item.status) && (
                           <>
@@ -618,6 +627,11 @@ export default function SelfServicePrepaysPanel({ onCountsChange, onToast }) {
                               >
                                 確認沒有入帳，釋放帳號
                               </button>
+                            )}
+                            {item.status === 'pay_at_store' && (
+                              <span className="text-[11px] font-semibold text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-2 py-1">
+                                免對帳（於「今日帶位」收現金）
+                              </span>
                             )}
                             {canAct(item.status) && (
                               <>

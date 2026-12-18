@@ -499,6 +499,14 @@ export default function ShopAdminPage() {
       editData.display_instructions !== undefined
         ? editData.display_instructions
         : method.display_instructions;
+    const enabledForShop =
+      editData.enabled_for_shop !== undefined
+        ? Boolean(editData.enabled_for_shop)
+        : method.enabled_for_shop !== false;
+    const enabledForSelfService =
+      editData.enabled_for_self_service !== undefined
+        ? Boolean(editData.enabled_for_self_service)
+        : method.enabled_for_self_service !== false;
 
     let bankAccounts = method.bank_accounts_json;
     if (
@@ -533,7 +541,9 @@ export default function ShopAdminPage() {
     try {
       await api.put(`/shop/admin/payment-methods/${method.id}`, {
         display_instructions: displayInstructions,
-        bank_accounts_json: bankAccounts
+        bank_accounts_json: bankAccounts,
+        enabled_for_shop: enabledForShop,
+        enabled_for_self_service: enabledForSelfService
       });
       showToast(`「${method.name}」設定已成功儲存！`, 'success');
       fetchPaymentSettings();
@@ -1697,20 +1707,40 @@ export default function ShopAdminPage() {
                       ? editData.bank_account_name
                       : firstBank.account_name || '';
 
+                  const isSelfCash = method.method_type === 'SELF_CASH' || method.code === 'self_cash';
                   const isBankOrEwallet =
-                    method.code === 'bank_transfer' ||
-                    method.code === 'jkopay' ||
-                    (method.bank_accounts_json && method.bank_accounts_json.length > 0);
+                    !isSelfCash &&
+                    (method.code === 'bank_transfer' ||
+                      method.code === 'jkopay' ||
+                      (method.bank_accounts_json && method.bank_accounts_json.length > 0));
+                  const enabledForShop =
+                    editData.enabled_for_shop !== undefined
+                      ? Boolean(editData.enabled_for_shop)
+                      : method.enabled_for_shop !== false;
+                  const enabledForSelfService =
+                    editData.enabled_for_self_service !== undefined
+                      ? Boolean(editData.enabled_for_self_service)
+                      : method.enabled_for_self_service !== false;
                   const isSaving = savingPaymentId === method.id;
 
                   return (
                     <div key={method.id} className="p-4 bg-[#FAF7F2] rounded-2xl border border-[#E8DEC8] space-y-3">
-                      <div className="flex items-center justify-between pb-2 border-b border-[#E8DEC8]">
-                        <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E8DEC8]">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-black text-sm text-[#3E332B]">{method.name}</span>
                           <span className="text-[10px] px-2 py-0.5 rounded bg-white border border-[#E8DEC8] text-[#8C8279] font-mono">
                             {method.code}
                           </span>
+                          {enabledForShop && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 font-bold">
+                              商城
+                            </span>
+                          )}
+                          {enabledForSelfService && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold">
+                              半自助
+                            </span>
+                          )}
                         </div>
                         <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-[#6D5D52]">
                           <span>{method.is_enabled ? '已啟用' : '已停用'}</span>
@@ -1720,6 +1750,34 @@ export default function ShopAdminPage() {
                             onChange={() => handleTogglePaymentMethod(method)}
                             className="w-4 h-4 accent-[#8B5B43] cursor-pointer"
                           />
+                        </label>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-4 text-xs text-[#57493E] bg-white px-3 py-2 rounded-xl border border-[#E8DEC8]">
+                        <span className="font-bold text-[#6D5D52]">適用通路（按下方儲存按鈕生效）：</span>
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                          <input
+                            type="checkbox"
+                            data-testid={`pm-scope-shop-${method.code}`}
+                            checked={enabledForShop}
+                            onChange={e =>
+                              handleUpdatePaymentMethodField(method.id, 'enabled_for_shop', e.target.checked)
+                            }
+                            className="w-4 h-4 accent-[#8B5B43] cursor-pointer"
+                          />
+                          <span>商城預購可用</span>
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                          <input
+                            type="checkbox"
+                            data-testid={`pm-scope-self-${method.code}`}
+                            checked={enabledForSelfService}
+                            onChange={e =>
+                              handleUpdatePaymentMethodField(method.id, 'enabled_for_self_service', e.target.checked)
+                            }
+                            className="w-4 h-4 accent-[#8B5B43] cursor-pointer"
+                          />
+                          <span>半自助日可用</span>
                         </label>
                       </div>
 
@@ -1807,6 +1865,7 @@ export default function ShopAdminPage() {
                       <div className="flex justify-end pt-1">
                         <button
                           type="button"
+                          data-testid={`pm-save-btn-${method.code}`}
                           disabled={isSaving}
                           onClick={() => handleSavePaymentMethodConfig(method)}
                           className="px-3.5 py-1.5 bg-[#8B5B43] hover:bg-[#724a35] text-white rounded-xl text-xs font-bold transition shadow-2xs flex items-center gap-1.5 disabled:opacity-50"
