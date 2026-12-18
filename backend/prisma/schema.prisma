@@ -273,6 +273,10 @@ model EquipmentConfig {
   min_contiguous_hours Int                @default(2)
   allow_exceed_pax     Boolean            @default(false)
   sort_order           Int                @default(0)
+  weekday_enabled      Boolean            @default(true)
+  holiday_enabled      Boolean            @default(true)
+  weekday_hourly_rate  Int?
+  weekday_daily_cap    Int?
   self_enabled         Boolean            @default(false)
   self_hourly_rate     Int?
   self_daily_cap       Int?

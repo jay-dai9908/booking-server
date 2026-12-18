@@ -8,7 +8,9 @@ import {
   selfEquipmentTerms,
   matchesPricePeriod,
   pickActivePricePeriod,
-  resolveEffectiveDailyRates
+  resolveEffectiveDailyRates,
+  isEquipmentOpenForDay,
+  resolveEquipmentTerms
 } from '../selfService.js';
 
 test('prepayDeadline computes previous day in Asia/Taipei including month and year boundaries', () => {
@@ -320,4 +322,122 @@ test('resolveEffectiveDailyRates prioritizes DailySetting > PricePeriod > Global
   assert.equal(resDailyWins.unlimited_price, 600);
   assert.equal(resDailyWins.allow_unlimited, false);
   assert.equal(resDailyWins.has_daily_override, true);
+});
+
+test('isEquipmentOpenForDay covers all 8 flag combinations across weekday, holiday, and self-service', () => {
+  for (let mask = 0; mask < 8; mask++) {
+    const weekday_enabled = Boolean(mask & 1);
+    const holiday_enabled = Boolean(mask & 2);
+    const self_enabled = Boolean(mask & 4);
+    const cfg = { weekday_enabled, holiday_enabled, self_enabled };
+
+    assert.equal(isEquipmentOpenForDay(cfg, { isSelfService: false, priceType: 'weekday' }), weekday_enabled);
+    assert.equal(isEquipmentOpenForDay(cfg, { isSelfService: false, priceType: 'holiday' }), holiday_enabled);
+    assert.equal(isEquipmentOpenForDay(cfg, { isSelfService: true, priceType: 'weekday' }), self_enabled);
+    assert.equal(isEquipmentOpenForDay(cfg, { isSelfService: true, priceType: 'holiday' }), self_enabled);
+  }
+
+  // Defaults when boolean flags undefined: weekday/holiday true, self false
+  assert.equal(isEquipmentOpenForDay({}, { isSelfService: false, priceType: 'weekday' }), true);
+  assert.equal(isEquipmentOpenForDay({}, { isSelfService: false, priceType: 'holiday' }), true);
+  assert.equal(isEquipmentOpenForDay({}, { isSelfService: true, priceType: 'weekday' }), false);
+  assert.equal(isEquipmentOpenForDay(null, { isSelfService: false, priceType: 'weekday' }), false);
+});
+
+test('resolveEquipmentTerms enforces self > weekday > base priority, 0-dollar safety, and cap fallback', () => {
+  const cfg = {
+    id: 'pegboard_m',
+    hourly_rate: 120,
+    daily_cap: 600,
+    total_stock: 5,
+    weekday_hourly_rate: 80,
+    weekday_daily_cap: 400,
+    self_hourly_rate: 60,
+    self_daily_cap: 300,
+    self_stock: 3
+  };
+
+  // Normal weekday uses weekday_* discount
+  assert.deepEqual(resolveEquipmentTerms(cfg, { isSelfService: false, priceType: 'weekday' }), {
+    hourly_rate: 80,
+    daily_cap: 400,
+    stock: 5,
+    base_hourly_rate: 120,
+    base_daily_cap: 600,
+    is_weekday_discount: true
+  });
+
+  // Holiday (or Friday overridden to holiday) ignores weekday_* discount
+  assert.deepEqual(resolveEquipmentTerms(cfg, { isSelfService: false, priceType: 'holiday' }), {
+    hourly_rate: 120,
+    daily_cap: 600,
+    stock: 5,
+    base_hourly_rate: 120,
+    base_daily_cap: 600,
+    is_weekday_discount: false
+  });
+
+  // Self-service weekday: self_* beats weekday_* and is_weekday_discount=false
+  assert.deepEqual(resolveEquipmentTerms(cfg, { isSelfService: true, priceType: 'weekday' }), {
+    hourly_rate: 60,
+    daily_cap: 300,
+    stock: 3,
+    base_hourly_rate: 120,
+    base_daily_cap: 600,
+    is_weekday_discount: false
+  });
+
+  // Self-service weekday with null self_* falls back to weekday_*
+  const selfFallbackCfg = {
+    ...cfg,
+    self_hourly_rate: null,
+    self_daily_cap: null,
+    self_stock: 10
+  };
+  assert.deepEqual(resolveEquipmentTerms(selfFallbackCfg, { isSelfService: true, priceType: 'weekday' }), {
+    hourly_rate: 80,
+    daily_cap: 400,
+    stock: 5,
+    base_hourly_rate: 120,
+    base_daily_cap: 600,
+    is_weekday_discount: true
+  });
+
+  // Self-service holiday with null self_* falls back to base (never weekday_*)
+  assert.deepEqual(resolveEquipmentTerms(selfFallbackCfg, { isSelfService: true, priceType: 'holiday' }), {
+    hourly_rate: 120,
+    daily_cap: 600,
+    stock: 5,
+    base_hourly_rate: 120,
+    base_daily_cap: 600,
+    is_weekday_discount: false
+  });
+
+  // 0-dollar safety & <= 0 cap fallback & bring_own stock null
+  const zeroRateCfg = {
+    id: 'bring_own',
+    hourly_rate: 50,
+    daily_cap: 400,
+    total_stock: 99,
+    weekday_hourly_rate: 0,
+    weekday_daily_cap: 0,
+    self_hourly_rate: 0,
+    self_daily_cap: -1
+  };
+  assert.deepEqual(resolveEquipmentTerms(zeroRateCfg, { isSelfService: false, priceType: 'weekday' }), {
+    hourly_rate: 0,
+    daily_cap: 400,
+    stock: null,
+    base_hourly_rate: 50,
+    base_daily_cap: 400,
+    is_weekday_discount: true
+  });
+  assert.deepEqual(resolveEquipmentTerms(zeroRateCfg, { isSelfService: true, priceType: 'holiday' }), {
+    hourly_rate: 0,
+    daily_cap: 400,
+    stock: null,
+    base_hourly_rate: 50,
+    base_daily_cap: 400,
+    is_weekday_discount: false
+  });
 });

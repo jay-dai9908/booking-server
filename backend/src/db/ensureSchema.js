@@ -689,6 +689,10 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
     `ALTER TABLE "DailySetting" ADD COLUMN IF NOT EXISTS "day_type_updated_at" TIMESTAMP(3)`,
     `ALTER TABLE "DailySetting" ADD COLUMN IF NOT EXISTS "closed_note" TEXT`,
 
+    `ALTER TABLE "EquipmentConfig" ADD COLUMN IF NOT EXISTS "weekday_enabled" BOOLEAN NOT NULL DEFAULT true`,
+    `ALTER TABLE "EquipmentConfig" ADD COLUMN IF NOT EXISTS "holiday_enabled" BOOLEAN NOT NULL DEFAULT true`,
+    `ALTER TABLE "EquipmentConfig" ADD COLUMN IF NOT EXISTS "weekday_hourly_rate" INTEGER`,
+    `ALTER TABLE "EquipmentConfig" ADD COLUMN IF NOT EXISTS "weekday_daily_cap" INTEGER`,
     `ALTER TABLE "EquipmentConfig" ADD COLUMN IF NOT EXISTS "self_enabled" BOOLEAN NOT NULL DEFAULT false`,
     `ALTER TABLE "EquipmentConfig" ADD COLUMN IF NOT EXISTS "self_hourly_rate" INTEGER`,
     `ALTER TABLE "EquipmentConfig" ADD COLUMN IF NOT EXISTS "self_daily_cap" INTEGER`,

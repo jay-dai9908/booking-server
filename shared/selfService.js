@@ -111,6 +111,98 @@ export function selfEquipmentTerms(config = {}) {
   return { hourly_rate, daily_cap, stock };
 }
 
+function positiveCapOrNull(val) {
+  if (val == null || val === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * 判斷指定智能板規格於該營業日別是否開放線上租借
+ * @param {object|null} config
+ * @param {{ isSelfService?: boolean, priceType?: 'weekday'|'holiday' }} [options]
+ * @returns {boolean}
+ */
+export function isEquipmentOpenForDay(config, { isSelfService = false, priceType = 'weekday' } = {}) {
+  if (!config) return false;
+  if (isSelfService) {
+    return Boolean(config.self_enabled);
+  }
+  if (priceType === 'weekday') {
+    return config.weekday_enabled !== false;
+  }
+  return config.holiday_enabled !== false;
+}
+
+/**
+ * 解析智能板於指定營業日別的有效費率、單日上限、可租庫存與平日優惠標記
+ * 優先序：半自助專屬價 (self_*) > 平日優惠價 (weekday_*，僅 priceType==='weekday') > 原價 (hourly_rate / daily_cap)
+ * 一律使用 != null / ?? 確保 0 元設定不被當成空值；daily_cap <= 0 或 null 視為未設、退回下一層。
+ *
+ * @param {object} config
+ * @param {{ isSelfService?: boolean, priceType?: 'weekday'|'holiday' }} [options]
+ * @returns {{ hourly_rate: number, daily_cap: number|null, stock: number|null, base_hourly_rate: number, base_daily_cap: number|null, is_weekday_discount: boolean }}
+ */
+export function resolveEquipmentTerms(config = {}, { isSelfService = false, priceType = 'weekday' } = {}) {
+  const base_hourly_rate = Number(config?.hourly_rate ?? 0);
+  const base_daily_cap = positiveCapOrNull(config?.daily_cap);
+  const isWeekday = priceType === 'weekday';
+
+  let hourly_rate;
+  let hourlySource = 'base';
+  if (isSelfService && config?.self_hourly_rate != null) {
+    hourly_rate = Number(config.self_hourly_rate);
+    hourlySource = 'self';
+  } else if (isWeekday && config?.weekday_hourly_rate != null) {
+    hourly_rate = Number(config.weekday_hourly_rate);
+    hourlySource = 'weekday';
+  } else {
+    hourly_rate = base_hourly_rate;
+  }
+
+  const selfCap = positiveCapOrNull(config?.self_daily_cap);
+  const weekdayCap = positiveCapOrNull(config?.weekday_daily_cap);
+  let daily_cap;
+  let capSource = 'base';
+  if (isSelfService && selfCap !== null) {
+    daily_cap = selfCap;
+    capSource = 'self';
+  } else if (isWeekday && weekdayCap !== null) {
+    daily_cap = weekdayCap;
+    capSource = 'weekday';
+  } else {
+    daily_cap = base_daily_cap;
+  }
+
+  let stock = null;
+  if (config?.id === 'bring_own') {
+    stock = null;
+  } else if (isSelfService) {
+    const baseStock = config?.total_stock != null ? Number(config.total_stock) : null;
+    const selfStock = config?.self_stock != null ? Number(config.self_stock) : null;
+    if (baseStock != null && selfStock != null) {
+      stock = Math.min(baseStock, selfStock);
+    } else if (selfStock != null) {
+      stock = selfStock;
+    } else {
+      stock = baseStock;
+    }
+  } else {
+    stock = config?.total_stock != null ? Number(config.total_stock) : null;
+  }
+
+  const is_weekday_discount = Boolean(isWeekday && (hourlySource === 'weekday' || capSource === 'weekday'));
+
+  return {
+    hourly_rate,
+    daily_cap,
+    stock,
+    base_hourly_rate,
+    base_daily_cap,
+    is_weekday_discount
+  };
+}
+
 /**
  * 計算台北日期 YYYY-MM-DD 對應的星期幾（0=日..6=六）
  * @param {string} ymd
