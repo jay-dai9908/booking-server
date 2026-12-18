@@ -7,6 +7,8 @@ import api from '../../../api/axios';
 import { boardDiscountTexts } from '../../../utils/customer/discountText';
 import { buildDiscountConfig, shortBoardName } from '../../../utils/customer/pricing';
 import { formatMoney, formatDateShort } from '../../../utils/customer/format';
+import { taipeiToday } from '../../../utils/customer/taipeiTime';
+import { resolveSyncedPriceTable } from '../../../../../shared/selfService.js';
 
 /**
  * PriceInfoSheet (Section 6.11)
@@ -19,11 +21,14 @@ export default function PriceInfoSheet({
   dayPricing = null,
   dateStr = '',
   equipmentConfigs = [],
+  activePeriods = null,
+  publicPeriods = null,
   error = null,
   onReload,
 }) {
   const [internalConfigs, setInternalConfigs] = useState([]);
-  const [publicPeriods, setPublicPeriods] = useState([]);
+  const [internalPublicPeriods, setInternalPublicPeriods] = useState([]);
+  const [internalActivePeriods, setInternalActivePeriods] = useState([]);
 
   useEffect(() => {
     if (!isOpen || (equipmentConfigs && equipmentConfigs.length > 0)) return;
@@ -36,38 +41,44 @@ export default function PriceInfoSheet({
 
   useEffect(() => {
     if (!isOpen) return;
+    if (Array.isArray(activePeriods) && Array.isArray(publicPeriods)) return;
     let active = true;
     api.get('/daily-settings/price-periods/public')
       .then((res) => {
         if (active) {
-          setPublicPeriods(Array.isArray(res.data?.periods) ? res.data.periods : []);
+          setInternalPublicPeriods(Array.isArray(res.data?.periods) ? res.data.periods : []);
+          setInternalActivePeriods(
+            Array.isArray(res.data?.active_periods)
+              ? res.data.active_periods
+              : (Array.isArray(res.data?.periods) ? res.data.periods : [])
+          );
         }
       })
       .catch(() => {
-        if (active) setPublicPeriods([]);
+        if (active) {
+          setInternalPublicPeriods([]);
+          setInternalActivePeriods([]);
+        }
       });
     return () => { active = false; };
-  }, [isOpen]);
+  }, [isOpen, activePeriods, publicPeriods]);
 
+  const effectivePublicPeriods = Array.isArray(publicPeriods) ? publicPeriods : internalPublicPeriods;
+  const effectiveActivePeriods = Array.isArray(activePeriods) ? activePeriods : internalActivePeriods;
   const effectiveConfigs = (equipmentConfigs && equipmentConfigs.length > 0) ? equipmentConfigs : internalConfigs;
 
   const g = globalSettings || {};
-  const weekdayHourly = g.weekday_hourly_price;
-  const weekdayCap = g.weekday_unlimited_price;
-  const weekendHourly = g.weekend_hourly_price;
-  const weekendCap = g.weekend_unlimited_price;
-  const hasPricing = weekdayHourly != null;
-
-  const hasSelfDefaults = [
-    g.self_weekday_hourly_price,
-    g.self_weekday_unlimited_price,
-    g.self_weekend_hourly_price,
-    g.self_weekend_unlimited_price
-  ].some((v) => v !== null && v !== undefined);
-  const selfWeekdayHourly = g.self_weekday_hourly_price;
-  const selfWeekdayCap = g.self_weekday_unlimited_price ?? weekdayCap;
-  const selfWeekendHourly = g.self_weekend_hourly_price;
-  const selfWeekendCap = g.self_weekend_unlimited_price ?? weekendCap;
+  const hasPricing = g.weekday_hourly_price != null;
+  const refDate = dateStr || taipeiToday();
+  const priceTable = resolveSyncedPriceTable({
+    globalSetting: g,
+    periods: effectiveActivePeriods,
+    refDate
+  });
+  const wd = priceTable.weekday;
+  const hd = priceTable.holiday;
+  const swd = priceTable.self_weekday;
+  const shd = priceTable.self_holiday;
 
   const discountCfg = buildDiscountConfig(g);
   const discountTexts = hasPricing ? boardDiscountTexts(discountCfg) : null;
@@ -95,6 +106,22 @@ export default function PriceInfoSheet({
 
   const isSpecial = dayPricing?.dayType === 'special';
   const isSpecialSelf = Boolean(isSpecial && dayPricing?.isSelfService);
+  const targetBucket = isSpecialSelf
+    ? (dayPricing?.isWeekend ? shd : swd)
+    : (dayPricing?.isWeekend ? hd : wd);
+  const isTargetRendered = isSpecialSelf ? priceTable.has_self_section : true;
+  const isSyncedToStandardCard = Boolean(
+    isSpecial &&
+    !dayPricing?.hasDailyOverride &&
+    isTargetRendered &&
+    targetBucket.cap === dayPricing?.cap &&
+    targetBucket.allow_unlimited === dayPricing?.allowUnlimited &&
+    (isSpecialSelf
+      ? (dayPricing?.allowHourly === false || targetBucket.hourly === dayPricing?.hourly)
+      : targetBucket.hourly === dayPricing?.hourly) &&
+    (!dayPricing?.pricePeriod?.id || targetBucket.period?.id === dayPricing.pricePeriod.id)
+  );
+  const showSpecialBanner = isSpecial && !isSyncedToStandardCard;
   const specialName = dayPricing?.specialLabel || '';
   const specialTitle = dateStr
     ? `${formatDateShort(dateStr)}${specialName ? ` ${specialName}` : (isSpecialSelf ? '半自助特別價' : '特別價')}`
@@ -111,8 +138,11 @@ export default function PriceInfoSheet({
           />
         ) : (
           <>
-            {isSpecial && (
-              <div className="grid gap-[2px] rounded-[12px] bg-sg-brown-soft p-[10px]">
+            {showSpecialBanner && (
+              <div
+                data-testid="price-info-special-banner"
+                className="grid gap-[2px] rounded-[12px] bg-sg-brown-soft p-[10px]"
+              >
                 <div className="text-[13px] font-bold text-sg-brown">
                   {specialTitle}
                 </div>
@@ -153,35 +183,91 @@ export default function PriceInfoSheet({
               <>
                 <div className="grid grid-cols-2 gap-2">
                   {/* Weekday */}
-                  <div className="grid gap-[2px] rounded-[12px] bg-sg-bg p-[10px]">
-                    <div className="text-[13px] font-bold">平日（一到五）</div>
-                    <div className="flex items-baseline">
-                      <span className="font-num font-extrabold text-[18px] text-sg-brown">
-                        {formatMoney(weekdayHourly)}
-                      </span>
-                      <span className="text-[12px] font-bold"> / 小時</span>
+                  <div className="grid gap-[3px] rounded-[12px] bg-sg-bg p-[10px] min-w-0">
+                    <div className="flex items-center justify-between gap-1.5 flex-wrap min-w-0">
+                      <span className="text-[13px] font-bold">平日（一到五）</span>
+                      {wd.period && (
+                        <span
+                          data-testid="price-table-period-badge-weekday"
+                          className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-white border border-[#E8DEC8] text-sg-brown truncate max-w-full"
+                        >
+                          {wd.period.name}
+                        </span>
+                      )}
                     </div>
-                    <div className="sg-small">
-                      不限時封頂 {formatMoney(weekdayCap)} / 人
+                    <div className="flex flex-wrap items-baseline gap-x-1">
+                      <span className="inline-flex items-baseline whitespace-nowrap">
+                        <span className="font-num font-extrabold text-[18px] text-sg-brown">
+                          {formatMoney(wd.hourly)}
+                        </span>
+                        <span className="text-[12px] font-bold"> / 小時</span>
+                      </span>
+                      {wd.hourly != null && wd.base_hourly != null && wd.hourly < wd.base_hourly && (
+                        <span className="text-[11px] text-sg-muted line-through font-num whitespace-nowrap">
+                          {formatMoney(wd.base_hourly)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="sg-small flex flex-wrap items-baseline gap-x-1">
+                      {wd.allow_unlimited === false ? (
+                        <span>當日不開放不限時</span>
+                      ) : (
+                        <>
+                          <span>不限時封頂 {formatMoney(wd.cap)} / 人</span>
+                          {wd.cap != null && wd.base_cap != null && wd.cap < wd.base_cap && (
+                            <span className="text-[11px] text-sg-muted line-through font-num whitespace-nowrap">
+                              {formatMoney(wd.base_cap)}
+                            </span>
+                          )}
+                        </>
+                      )}
                     </div>
                   </div>
 
                   {/* Weekend */}
-                  <div className="grid gap-[2px] rounded-[12px] bg-sg-peach-soft p-[10px]">
-                    <div className="text-[13px] font-bold text-sg-peach-ink">假日（六、日）</div>
-                    <div className="flex items-baseline">
-                      <span className="font-num font-extrabold text-[18px] text-sg-brown">
-                        {formatMoney(weekendHourly)}
-                      </span>
-                      <span className="text-[12px] font-bold"> / 小時</span>
+                  <div className="grid gap-[3px] rounded-[12px] bg-sg-peach-soft p-[10px] min-w-0">
+                    <div className="flex items-center justify-between gap-1.5 flex-wrap min-w-0">
+                      <span className="text-[13px] font-bold text-sg-peach-ink">假日（六、日）</span>
+                      {hd.period && (
+                        <span
+                          data-testid="price-table-period-badge-holiday"
+                          className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-white/90 border border-[#F0D5C8] text-sg-peach-ink truncate max-w-full"
+                        >
+                          {hd.period.name}
+                        </span>
+                      )}
                     </div>
-                    <div className="sg-small">
-                      不限時封頂 {formatMoney(weekendCap)} / 人
+                    <div className="flex flex-wrap items-baseline gap-x-1">
+                      <span className="inline-flex items-baseline whitespace-nowrap">
+                        <span className="font-num font-extrabold text-[18px] text-sg-brown">
+                          {formatMoney(hd.hourly)}
+                        </span>
+                        <span className="text-[12px] font-bold"> / 小時</span>
+                      </span>
+                      {hd.hourly != null && hd.base_hourly != null && hd.hourly < hd.base_hourly && (
+                        <span className="text-[11px] text-sg-muted line-through font-num whitespace-nowrap">
+                          {formatMoney(hd.base_hourly)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="sg-small flex flex-wrap items-baseline gap-x-1">
+                      {hd.allow_unlimited === false ? (
+                        <span>當日不開放不限時</span>
+                      ) : (
+                        <>
+                          <span>不限時封頂 {formatMoney(hd.cap)} / 人</span>
+                          {hd.cap != null && hd.base_cap != null && hd.cap < hd.base_cap && (
+                            <span className="text-[11px] text-sg-muted line-through font-num whitespace-nowrap">
+                              {formatMoney(hd.base_cap)}
+                            </span>
+                          )}
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
 
-                {hasSelfDefaults && (
+                {priceTable.has_self_section && (
                   <div
                     data-testid="price-info-self-section"
                     className="grid gap-2 rounded-[12px] border border-[#DFDDD7] bg-[#FAF7F2] p-[10px]"
@@ -190,39 +276,63 @@ export default function PriceInfoSheet({
                       半自助日（須提前預約預付）
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <div className="grid gap-[2px] rounded-[10px] bg-white border border-[#E8DEC8] p-2.5">
-                        <div className="text-[12.5px] font-bold text-sg-ink">平日半自助</div>
-                        <div className="flex items-baseline">
-                          <span className="font-num font-extrabold text-[17px] text-sg-brown">
-                            {selfWeekdayCap != null ? formatMoney(selfWeekdayCap) : '—'}
-                          </span>
-                          <span className="text-[11.5px] font-bold text-sg-muted ml-0.5">/ 人（不限時）</span>
-                        </div>
-                        {selfWeekdayHourly != null && (
-                          <div className="text-[11.5px] text-sg-muted">
-                            計時 {formatMoney(selfWeekdayHourly)} / 小時
+                      {[
+                        { key: 'self_weekday', label: '平日半自助', labelCls: 'text-sg-ink', bucket: swd },
+                        { key: 'self_holiday', label: '假日半自助', labelCls: 'text-sg-peach-ink', bucket: shd }
+                      ].map(({ key, label, labelCls, bucket }) => (
+                        <div key={key} className="grid gap-1 rounded-[10px] bg-white border border-[#E8DEC8] p-2.5 min-w-0 content-start">
+                          <div className="flex items-center justify-between gap-1.5 flex-wrap min-w-0">
+                            <span className={`text-[12.5px] font-bold ${labelCls}`}>{label}</span>
+                            {bucket.period && (
+                              <span
+                                data-testid={`price-table-period-badge-${key}`}
+                                className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[#F6EFEA] border border-[#E8DEC8] text-sg-brown truncate max-w-full"
+                              >
+                                {bucket.period.name}
+                              </span>
+                            )}
                           </div>
-                        )}
-                      </div>
-                      <div className="grid gap-[2px] rounded-[10px] bg-white border border-[#E8DEC8] p-2.5">
-                        <div className="text-[12.5px] font-bold text-sg-peach-ink">假日半自助</div>
-                        <div className="flex items-baseline">
-                          <span className="font-num font-extrabold text-[17px] text-sg-brown">
-                            {selfWeekendCap != null ? formatMoney(selfWeekendCap) : '—'}
-                          </span>
-                          <span className="text-[11.5px] font-bold text-sg-muted ml-0.5">/ 人（不限時）</span>
+                          {bucket.allow_unlimited === false ? (
+                            <div className="text-[12px] font-bold text-sg-muted">
+                              當日不開放不限時
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex flex-wrap items-baseline gap-x-1.5">
+                                <span className="inline-flex items-baseline whitespace-nowrap">
+                                  <span className="font-num font-extrabold text-[17px] text-sg-brown">
+                                    {bucket.cap != null ? formatMoney(bucket.cap) : '—'}
+                                  </span>
+                                  <span className="text-[11.5px] font-bold text-sg-muted ml-0.5">/ 人</span>
+                                </span>
+                                {bucket.cap != null && bucket.base_cap != null && bucket.cap < bucket.base_cap && (
+                                  <span className="text-[11px] text-sg-muted line-through font-num whitespace-nowrap">
+                                    {formatMoney(bucket.base_cap)}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11.5px] font-medium text-sg-muted">
+                                當日不限時
+                              </div>
+                            </>
+                          )}
+                          {bucket.hourly != null && (
+                            <div className="text-[11.5px] text-sg-muted flex flex-wrap items-baseline gap-x-1">
+                              <span>計時 {formatMoney(bucket.hourly)} / 小時</span>
+                              {bucket.base_hourly != null && bucket.hourly < bucket.base_hourly && (
+                                <span className="text-[10.5px] line-through font-num">
+                                  {formatMoney(bucket.base_hourly)}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
-                        {selfWeekendHourly != null && (
-                          <div className="text-[11.5px] text-sg-muted">
-                            計時 {formatMoney(selfWeekendHourly)} / 小時
-                          </div>
-                        )}
-                      </div>
+                      ))}
                     </div>
                   </div>
                 )}
 
-                {publicPeriods.length > 0 && (
+                {effectivePublicPeriods.length > 0 && (
                   <div
                     data-testid="price-info-periods-section"
                     className="grid gap-1.5 rounded-[12px] border border-[#DDD3EE] bg-[#FAF8FE] p-[10px] min-w-0"
@@ -231,7 +341,7 @@ export default function PriceInfoSheet({
                       近期特價檔期
                     </div>
                     <div className="grid gap-1.5 min-w-0">
-                      {publicPeriods.map((p) => {
+                      {effectivePublicPeriods.map((p) => {
                         const scopeText =
                           p.day_scope === 'weekday' ? '僅平日'
                             : p.day_scope === 'holiday' ? '僅假日'

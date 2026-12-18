@@ -4,12 +4,15 @@ import Button from './Button.jsx';
 import Skeleton from './Skeleton.jsx';
 import { formatMoney, formatDateShort } from '../../utils/customer/format.js';
 import { DAY_TYPE_LABEL } from '../../utils/customer/pricing.js';
+import { taipeiToday } from '../../utils/customer/taipeiTime.js';
+import { resolveSyncedPriceTable } from '../../../../shared/selfService.js';
 
 export default function PriceCard({
   variant = 'full', // 'full' | 'compact'
   todayStr: todayStrProp = '',
   todayPricing: todayPricingProp,
   globalSettings,
+  activePeriods = [],
   selectedDateStr: selectedDateStrProp = '',
   selectedDayPricing: selectedDayPricingProp,
   onOpenPriceInfo,
@@ -130,33 +133,36 @@ export default function PriceCard({
   let allowUnlimited = todayPricing?.allowUnlimited !== false;
   let allowHourly = todayPricing?.allowHourly !== false;
 
+  const g = globalSettings || {};
+  const priceTable = resolveSyncedPriceTable({
+    globalSetting: g,
+    periods: activePeriods,
+    refDate: todayStr || taipeiToday()
+  });
+
   if (viewOverride === 'weekend') {
-    titleText = '假日（六、日）';
+    const hBucket = priceTable.holiday;
+    titleText = hBucket.period?.name ? `假日（六、日） · ${hBucket.period.name}` : '假日（六、日）';
     toggleText = '看今天價格';
     isPinkHeader = true;
-    hourly = globalSettings?.weekend_hourly_price;
-    unlimited = globalSettings?.weekend_unlimited_price;
-    allowUnlimited = true;
+    hourly = hBucket.hourly;
+    unlimited = hBucket.cap;
+    allowUnlimited = hBucket.allow_unlimited !== false;
     allowHourly = true;
   } else if (viewOverride === 'weekday') {
-    titleText = '平日（一到五）';
+    const wBucket = priceTable.weekday;
+    titleText = wBucket.period?.name ? `平日（一到五） · ${wBucket.period.name}` : '平日（一到五）';
     toggleText = '看今天價格';
     isPinkHeader = false;
-    hourly = globalSettings?.weekday_hourly_price;
-    unlimited = globalSettings?.weekday_unlimited_price;
-    allowUnlimited = true;
+    hourly = wBucket.hourly;
+    unlimited = wBucket.cap;
+    allowUnlimited = wBucket.allow_unlimited !== false;
     allowHourly = true;
   }
 
-  const g = globalSettings || {};
-  const hasSelfPricing = [
-    g.self_weekday_hourly_price,
-    g.self_weekday_unlimited_price,
-    g.self_weekend_hourly_price,
-    g.self_weekend_unlimited_price
-  ].some((v) => v !== null && v !== undefined);
-  const selfWdCap = g.self_weekday_unlimited_price ?? g.weekday_unlimited_price;
-  const selfWeCap = g.self_weekend_unlimited_price ?? g.weekend_unlimited_price;
+  const hasSelfPricing = priceTable.has_self_section;
+  const selfWdCap = priceTable.self_weekday.cap;
+  const selfWeCap = priceTable.self_holiday.cap;
 
   const handleToggle = () => {
     if (viewOverride !== null) {

@@ -40,6 +40,9 @@ export default function Home({ userRole }) {
   const [isPriceInfoOpen, setIsPriceInfoOpen] = useState(false);
   const [equipmentConfigs, setEquipmentConfigs] = useState([]);
   const [equipmentsLoaded, setEquipmentsLoaded] = useState(false);
+  const [publicPeriods, setPublicPeriods] = useState([]);
+  const [activePeriods, setActivePeriods] = useState([]);
+  const [periodsLoaded, setPeriodsLoaded] = useState(false);
   const hasProcessedRef = useRef(false);
 
   const todayStr = useMemo(() => taipeiToday(), []);
@@ -229,6 +232,24 @@ export default function Home({ userRole }) {
       });
   }, [todayStr]);
 
+  // Non-blocking fetch of public/active promo periods
+  useEffect(() => {
+    let active = true;
+    api.get('/daily-settings/price-periods/public')
+      .then((res) => {
+        if (!active) return;
+        const pub = Array.isArray(res.data?.periods) ? res.data.periods : [];
+        const act = Array.isArray(res.data?.active_periods) ? res.data.active_periods : pub;
+        setPublicPeriods(pub);
+        setActivePeriods(act);
+        setPeriodsLoaded(true);
+      })
+      .catch(() => {
+        if (active) setPeriodsLoaded(false);
+      });
+    return () => { active = false; };
+  }, []);
+
   const initiateLineLogin = () => {
     hasProcessedRef.current = false;
     setAuthErrorMsg('');
@@ -382,6 +403,7 @@ export default function Home({ userRole }) {
       selectedDate={todayStr}
       dayPricing={dayPricing}
       globalSettings={globalSettings}
+      activePeriods={activePeriods}
       onOpenPriceInfo={() => setIsPriceInfoOpen(true)}
     />
   );
@@ -516,6 +538,8 @@ export default function Home({ userRole }) {
         dayPricing={dayPricing}
         dateStr={todayStr}
         equipmentConfigs={equipmentConfigs}
+        activePeriods={periodsLoaded ? activePeriods : null}
+        publicPeriods={periodsLoaded ? publicPeriods : null}
         error={globalError}
         onReload={reloadGlobalSettings}
       />
