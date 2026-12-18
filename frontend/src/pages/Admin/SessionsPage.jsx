@@ -1608,6 +1608,18 @@ export default function SessionsPage() {
                     <option value="weekday">平日</option>
                     <option value="holiday">假日</option>
                   </select>
+                  {batchDayType === 'self' && (
+                    <div className="space-y-1 pt-0.5 text-[11px] text-gray-600">
+                      <p>決定這天要套用「平日半自助價」或「假日半自助價」（平常選依星期即可）。</p>
+                      <Link
+                        to="/admin/settings"
+                        data-testid="batch-self-price-settings-link"
+                        className="font-bold text-[#8B5B43] hover:underline inline-block"
+                      >
+                        前往系統設定修改全店半自助預設價 →
+                      </Link>
+                    </div>
+                  )}
                 </div>
               )}
               {batchDayType === 'closed' && (
@@ -1626,6 +1638,21 @@ export default function SessionsPage() {
               )}
               {batchDayType === 'self' && (
                 <div className="space-y-2.5 pt-1 text-xs">
+                  {batchMode === 'selected' && (() => {
+                    const missingDates = selectedDates.filter((d) => (monthSessionsMap[d] || 0) === 0);
+                    if (missingDates.length === 0) return null;
+                    return (
+                      <div
+                        data-testid="batch-self-no-sessions-warning"
+                        className="bg-amber-50 border border-amber-300 text-amber-900 rounded-lg px-2.5 py-2 flex items-start gap-2 font-medium"
+                      >
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <span>
+                          提醒：所選日期中有 {missingDates.length} 天尚未建立營業時段，顧客端月曆會顯示灰掉無法點選，請記得替這些日期建立營業時段。
+                        </span>
+                      </div>
+                    );
+                  })()}
                   <label className="flex items-center gap-2 cursor-pointer font-semibold text-gray-700">
                     <input
                       type="checkbox"
@@ -1776,6 +1803,30 @@ export default function SessionsPage() {
                   <option value="weekday">平日</option>
                   <option value="holiday">假日</option>
                 </select>
+                {selectedDayType === 'self' && (
+                  <div className="space-y-1 text-xs text-gray-600">
+                    <p>決定這天要套用「平日半自助價」或「假日半自助價」（平常選依星期即可）。</p>
+                    <Link
+                      to="/admin/settings"
+                      data-testid="self-price-settings-link"
+                      className="font-bold text-[#8B5B43] hover:underline inline-block"
+                    >
+                      前往系統設定修改全店半自助預設價 →
+                    </Link>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {selectedDayType === 'self' && !isLoading && (monthSessionsMap[listDate] || 0) === 0 && sessions.length === 0 && (
+              <div
+                data-testid="self-day-no-sessions-warning"
+                className="bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold rounded-xl px-3.5 py-2.5 flex items-start gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  提醒：{listDate} 尚未建立任何營業時段，顧客端月曆會顯示灰掉無法點選，請先至上方建立營業時段。
+                </span>
               </div>
             )}
 
