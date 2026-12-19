@@ -113,6 +113,7 @@ export default function SessionsPage() {
   const [batchDayType, setBatchDayType] = useState('unchanged'); // 'unchanged' | 'auto' | 'weekday' | 'holiday' | 'self' | 'closed'
   const [batchPriceType, setBatchPriceType] = useState('');
   const [batchClosedNote, setBatchClosedNote] = useState('');
+  const [batchSelfAllowHourly, setBatchSelfAllowHourly] = useState(false);
   const [batchSelfAllowEquipment, setBatchSelfAllowEquipment] = useState(false);
   const [batchIronMode, setBatchIronMode] = useState('today');
   const [batchIronDate, setBatchIronDate] = useState('');
@@ -505,6 +506,7 @@ export default function SessionsPage() {
         payload.closed_note = batchClosedNote || null;
       }
       if (batchDayType === 'self') {
+        payload.self_allow_hourly = batchSelfAllowHourly;
         payload.self_allow_equipment = batchSelfAllowEquipment;
         payload.iron_mode = batchIronMode;
         payload.iron_date = batchIronMode === 'date' ? batchIronDate : null;
@@ -537,7 +539,10 @@ export default function SessionsPage() {
       hourlySummary,
       unlimitedSummary,
       allowUnlimitedSummary,
-      selfServiceSummary: DAY_TYPE_LABELS[batchDayType] || '不變'
+      selfServiceSummary:
+        batchDayType === 'self'
+          ? `半自助日（計時：${batchSelfAllowHourly ? '開放' : '未開放'}；智能板：${batchSelfAllowEquipment ? '開放' : '未開放'}）`
+          : (DAY_TYPE_LABELS[batchDayType] || '不變')
     });
   };
 
@@ -1666,6 +1671,16 @@ export default function SessionsPage() {
                   <label className="flex items-center gap-2 cursor-pointer font-semibold text-gray-700">
                     <input
                       type="checkbox"
+                      data-testid="batch-self-allow-hourly-toggle"
+                      checked={batchSelfAllowHourly}
+                      onChange={(e) => setBatchSelfAllowHourly(e.target.checked)}
+                      className="w-4 h-4 accent-[#8B5B43]"
+                    />
+                    <span>開放一般計時（可只預約幾個小時）</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer font-semibold text-gray-700">
+                    <input
+                      type="checkbox"
                       checked={batchSelfAllowEquipment}
                       onChange={(e) => setBatchSelfAllowEquipment(e.target.checked)}
                       className="w-4 h-4 accent-[#8B5B43]"
@@ -1887,7 +1902,7 @@ export default function SessionsPage() {
                       className="w-4 h-4 accent-[#8B5B43]"
                     />
                     <span>一般計時</span>
-                    <span className="text-xs text-gray-400">前期先不開放</span>
+                    <span className="text-xs text-gray-400">可只預約幾個小時</span>
                   </label>
                 </div>
               </div>

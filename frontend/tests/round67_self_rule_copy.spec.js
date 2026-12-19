@@ -238,6 +238,7 @@ async function run() {
       await prevDayBtn.click();
       const prevCard = custPage.getByTestId('self-service-info-card');
       await prevCard.waitFor({ state: 'visible', timeout: 8000 });
+      await prevCard.locator('text=R67 假日半自助說明').waitFor({ state: 'visible', timeout: 8000 });
       assert.ok((await prevCard.innerText()).includes('R67 假日半自助說明'), `[${vp.name}] Preview card title should match custom copy`);
       await assertNoHorizontalOverflow(custPage, `[${vp.name}] preview`);
 
