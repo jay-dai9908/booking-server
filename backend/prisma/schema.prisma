@@ -223,6 +223,8 @@ model GlobalSetting {
   store_phone                 String?
   store_address               String?
   store_map_url               String?
+  store_latitude              Float?
+  store_longitude             Float?
   store_hours_text            String?
   cancel_policy_text          String?
   privacy_notice_text         String?
@@ -1235,6 +1237,26 @@ model SelfServiceWork {
 
   @@index([session_date, work_type, status])
   @@index([booking_ref])
+}
+
+model LineAutoReplyRule {
+  id                 Int       @id @default(autoincrement())
+  name               String
+  trigger_type       String    @default("keyword") // keyword | follow | postback
+  keywords           String[]  @default([])
+  match_mode         String    @default("contains") // exact | contains
+  postback_key       String?
+  priority           Int       @default(100)
+  is_active          Boolean   @default(true)
+  mark_unread        Boolean   @default(false)
+  bubbles_json       Json
+  quick_replies_json Json?
+  hit_count          Int       @default(0)
+  last_hit_at        DateTime?
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @updatedAt
+
+  @@index([trigger_type, is_active, priority])
 }
 
 

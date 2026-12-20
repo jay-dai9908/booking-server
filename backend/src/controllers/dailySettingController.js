@@ -1103,6 +1103,8 @@ export const getGlobalSetting = async (req, res) => {
       store_phone: setting.store_phone ?? null,
       store_address: setting.store_address ?? null,
       store_map_url: setting.store_map_url ?? null,
+      store_latitude: setting.store_latitude ?? null,
+      store_longitude: setting.store_longitude ?? null,
       store_hours_text: setting.store_hours_text ?? null,
       cancel_policy_text: setting.cancel_policy_text ?? null,
       privacy_notice_text: setting.privacy_notice_text ?? null,
@@ -1188,7 +1190,25 @@ const GLOBAL_NULLABLE_PRICE_FIELDS = new Set([
   'self_weekend_unlimited_price',
 ]);
 
+const GLOBAL_NULLABLE_FLOAT_FIELDS = new Set([
+  'store_latitude',
+  'store_longitude',
+]);
+
 const HH_MM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function parseStrictFiniteNumber(val) {
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? val : null;
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed || !/^-?\d+(?:\.\d+)?$/.test(trimmed)) return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
 
 function parseStrictInt(val) {
   if (typeof val === 'number') {
@@ -1267,6 +1287,8 @@ function getEffectiveOldSetting(oldSetting) {
     store_phone: oldSetting?.store_phone ?? null,
     store_address: oldSetting?.store_address ?? null,
     store_map_url: oldSetting?.store_map_url ?? null,
+    store_latitude: oldSetting?.store_latitude ?? null,
+    store_longitude: oldSetting?.store_longitude ?? null,
     store_hours_text: oldSetting?.store_hours_text ?? null,
     cancel_policy_text: oldSetting?.cancel_policy_text ?? null,
     privacy_notice_text: oldSetting?.privacy_notice_text ?? null,
@@ -1374,6 +1396,15 @@ function didGlobalSettingFieldChange(field, incoming, oldSetting, effectiveOld) 
     if (parsed === null) return true;
     return parsed !== prevVal;
   }
+  if (GLOBAL_NULLABLE_FLOAT_FIELDS.has(field)) {
+    const prevVal = effectiveOld[field] ?? null;
+    if (incoming === null || (typeof incoming === 'string' && incoming.trim() === '')) {
+      return prevVal !== null;
+    }
+    const parsed = parseStrictFiniteNumber(incoming);
+    if (parsed === null) return true;
+    return parsed !== prevVal;
+  }
   if (field === 'receipt_footer_text') {
     const normalizedIn = typeof incoming === 'string' ? (incoming.trim() || null) : null;
     const normalizedOld = typeof effectiveOld.receipt_footer_text === 'string'
@@ -1415,6 +1446,8 @@ export const updateGlobalSetting = async (req, res) => {
     line_button_url,
     official_line_url,
     store_phone,
+    store_latitude,
+    store_longitude,
     require_line_login_every_time,
     enable_preview_page,
     preview_disabled_text,
@@ -1684,6 +1717,29 @@ export const updateGlobalSetting = async (req, res) => {
       }
     }
 
+    if (store_latitude !== undefined) {
+      if (store_latitude === null || (typeof store_latitude === 'string' && store_latitude.trim() === '')) {
+        dataToUpdate.store_latitude = null;
+      } else {
+        const parsedLat = parseStrictFiniteNumber(store_latitude);
+        if (parsedLat === null || parsedLat < -90 || parsedLat > 90) {
+          return res.status(422).json({ field: 'store_latitude', error: '門市緯度必須為 -90 至 90 的數值' });
+        }
+        dataToUpdate.store_latitude = parsedLat;
+      }
+    }
+    if (store_longitude !== undefined) {
+      if (store_longitude === null || (typeof store_longitude === 'string' && store_longitude.trim() === '')) {
+        dataToUpdate.store_longitude = null;
+      } else {
+        const parsedLng = parseStrictFiniteNumber(store_longitude);
+        if (parsedLng === null || parsedLng < -180 || parsedLng > 180) {
+          return res.status(422).json({ field: 'store_longitude', error: '門市經度必須為 -180 至 180 的數值' });
+        }
+        dataToUpdate.store_longitude = parsedLng;
+      }
+    }
+
     for (const spec of STORE_TEXT_FIELD_SPECS) {
       const rawVal = req.body[spec.key];
       if (rawVal === undefined) continue;
@@ -1945,6 +2001,8 @@ export const updateGlobalSetting = async (req, res) => {
           store_phone: dataToUpdate.store_phone ?? null,
           store_address: dataToUpdate.store_address ?? null,
           store_map_url: dataToUpdate.store_map_url ?? null,
+          store_latitude: dataToUpdate.store_latitude ?? null,
+          store_longitude: dataToUpdate.store_longitude ?? null,
           store_hours_text: dataToUpdate.store_hours_text ?? null,
           cancel_policy_text: dataToUpdate.cancel_policy_text ?? null,
           privacy_notice_text: dataToUpdate.privacy_notice_text ?? null,

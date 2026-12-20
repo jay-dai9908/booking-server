@@ -409,7 +409,7 @@ export const listLineConversations = async (req, res) => {
     const q = String(req.query.q || '').trim().toLowerCase();
 
     const where = {};
-    if (filter === 'unread') {
+    if (filter === 'unread' || req.query.unread_only === 'true') {
       where.unread_count = { gt: 0 };
     }
 

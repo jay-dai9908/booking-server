@@ -36,6 +36,8 @@ export const GLOBAL_SETTING_FIELD_GROUPS = {
     'store_phone',
     'store_address',
     'store_map_url',
+    'store_latitude',
+    'store_longitude',
     'store_hours_text',
     'cancel_policy_text',
     'privacy_notice_text',

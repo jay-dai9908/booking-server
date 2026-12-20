@@ -38,6 +38,8 @@ export const SETTING_FIELD_LABELS = {
   line_media_retention_days: 'LINE 圖片保存天數',
   self_work_iron_retention_days: '已完成作品圖片保存天數',
   self_work_storage_retention_days: '未完成存版圖片保存天數',
+  store_latitude: '門市緯度',
+  store_longitude: '門市經度',
   show_shop_button: '顯示商城按鈕',
   shop_enabled: '商城總開關',
   business_hours_json: '預設營業時間',

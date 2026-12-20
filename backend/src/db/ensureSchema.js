@@ -82,6 +82,8 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "line_last_webhook_at" TIMESTAMP(3)`,
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "self_work_iron_retention_days" INTEGER NOT NULL DEFAULT 14`,
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "self_work_storage_retention_days" INTEGER NOT NULL DEFAULT 30`,
+    `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "store_latitude" DOUBLE PRECISION`,
+    `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "store_longitude" DOUBLE PRECISION`,
 
     `ALTER TABLE "Reservation" ADD COLUMN IF NOT EXISTS "checked_in_by" TEXT`,
     `ALTER TABLE "Reservation" ADD COLUMN IF NOT EXISTS "seat_source" TEXT`,
@@ -1155,7 +1157,26 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
       CONSTRAINT "SelfServiceWork_pkey" PRIMARY KEY ("id")
     )`,
     `CREATE INDEX IF NOT EXISTS "SelfServiceWork_session_date_work_type_status_idx" ON "SelfServiceWork"("session_date", "work_type", "status")`,
-    `CREATE INDEX IF NOT EXISTS "SelfServiceWork_booking_ref_idx" ON "SelfServiceWork"("booking_ref")`
+    `CREATE INDEX IF NOT EXISTS "SelfServiceWork_booking_ref_idx" ON "SelfServiceWork"("booking_ref")`,
+    `CREATE TABLE IF NOT EXISTS "LineAutoReplyRule" (
+      "id" SERIAL NOT NULL,
+      "name" TEXT NOT NULL,
+      "trigger_type" TEXT NOT NULL DEFAULT 'keyword',
+      "keywords" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+      "match_mode" TEXT NOT NULL DEFAULT 'contains',
+      "postback_key" TEXT,
+      "priority" INTEGER NOT NULL DEFAULT 100,
+      "is_active" BOOLEAN NOT NULL DEFAULT true,
+      "mark_unread" BOOLEAN NOT NULL DEFAULT false,
+      "bubbles_json" JSONB NOT NULL,
+      "quick_replies_json" JSONB,
+      "hit_count" INTEGER NOT NULL DEFAULT 0,
+      "last_hit_at" TIMESTAMP(3),
+      "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "LineAutoReplyRule_pkey" PRIMARY KEY ("id")
+    )`,
+    `CREATE INDEX IF NOT EXISTS "LineAutoReplyRule_trigger_type_is_active_priority_idx" ON "LineAutoReplyRule"("trigger_type", "is_active", "priority")`
   ];
 
   let shouldMigrateOnsiteScope = false;
