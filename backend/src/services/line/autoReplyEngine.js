@@ -10,6 +10,7 @@ import { getDayInfo } from '../calendar/dayType.js';
 import { ensureKioskSetting } from '../selfService/prepayService.js';
 import { signSelfWorkToken } from '../selfService/workToken.js';
 import { buildBrandFlexMessage } from '../../utils/lineMessaging.js';
+import { validateCardThemePatch } from './cardTheme.js';
 
 export const VALID_TRIGGER_TYPES = new Set(['keyword', 'follow', 'postback']);
 export const VALID_MATCH_MODES = new Set(['exact', 'contains']);
@@ -135,80 +136,30 @@ function normalizeBubbleActionButton(btn, idx) {
   throw err;
 }
 
-/**
- * Validate & normalize LineAutoReplyRule payload (create / update).
- */
-export async function validateAutoReplyRulePayload(body, db = prisma) {
-  const name = String(body?.name || '').trim();
-  if (!name || name.length > 40) {
-    const err = new Error('規則名稱必須為 1 至 40 字');
-    err.status = 422;
-    throw err;
-  }
-
-  const triggerType = String(body?.trigger_type || 'keyword').trim();
-  if (!VALID_TRIGGER_TYPES.has(triggerType)) {
-    const err = new Error('觸發類型必須為 keyword、follow 或 postback');
-    err.status = 422;
-    throw err;
-  }
-
-  const matchModeRaw = String(body?.match_mode || 'contains').trim();
-  const matchMode = VALID_MATCH_MODES.has(matchModeRaw) ? matchModeRaw : 'contains';
-
-  let keywords = [];
-  if (Array.isArray(body?.keywords)) {
-    keywords = body.keywords;
-  } else if (typeof body?.keywords === 'string') {
-    keywords = body.keywords.split(/[,，\n\r]+/);
-  }
-  const seenKw = new Set();
-  const cleanKeywords = [];
-  for (const rawKw of keywords) {
-    const trimmed = String(rawKw || '').trim();
-    const norm = normalizeKeyword(trimmed);
-    if (!norm || seenKw.has(norm)) continue;
-    seenKw.add(norm);
-    cleanKeywords.push(trimmed.slice(0, 60));
-    if (cleanKeywords.length >= 30) break;
-  }
-
-  if (triggerType === 'keyword' && cleanKeywords.length === 0) {
-    const err = new Error('關鍵字規則至少需填寫 1 個有效關鍵字');
-    err.status = 422;
-    throw err;
-  }
-
-  let postbackKey = body?.postback_key != null ? String(body.postback_key).trim() : null;
-  if (postbackKey) {
-    postbackKey = postbackKey.replace(/^sg:rule:/i, '').trim().slice(0, 60);
-  }
-  if (triggerType === 'postback' && !postbackKey) {
-    const err = new Error('Postback 規則必須填寫自訂觸發鍵（如 menu）');
-    err.status = 422;
-    throw err;
-  }
-
-  const rawPriority = body?.priority !== undefined && body?.priority !== null && body?.priority !== ''
-    ? Number(body.priority)
-    : 100;
-  if (!Number.isInteger(rawPriority) || rawPriority < 0 || rawPriority > 9999) {
-    const err = new Error('優先序必須為 0 至 9999 的整數');
-    err.status = 422;
-    throw err;
-  }
-
-  const isActive = body?.is_active !== false;
-  const markUnread = Boolean(body?.mark_unread);
-
-  const rawBubbles = Array.isArray(body?.bubbles_json) ? body.bubbles_json : [];
-  if (rawBubbles.length < 1) {
+export async function validateBubblesList(
+  rawBubblesInput,
+  { db = prisma, minBubbles = 1, maxBubbles = 5, allowEmpty = false } = {}
+) {
+  if (rawBubblesInput === undefined || rawBubblesInput === null) {
+    if (allowEmpty || minBubbles === 0) return [];
     const err = new Error('至少需要設定 1 則回覆氣泡');
     err.status = 422;
     throw err;
   }
-  if (rawBubbles.length > 5) {
-    const err = new Error('LINE Reply API 單次最多只能傳送 5 則氣泡');
+  if (!Array.isArray(rawBubblesInput)) {
+    const err = new Error('氣泡清單格式無效，必須為陣列');
+    err.status = 422;
+    throw err;
+  }
+
+  const rawBubbles = rawBubblesInput;
+  if (rawBubbles.length < minBubbles) {
+    const err = new Error(`至少需要設定 ${minBubbles} 則回覆氣泡`);
+    err.status = 422;
+    throw err;
+  }
+  if (rawBubbles.length > maxBubbles) {
+    const err = new Error(`最多只能設定 ${maxBubbles} 則氣泡`);
     err.status = 422;
     throw err;
   }
@@ -284,6 +235,9 @@ export async function validateAutoReplyRulePayload(body, db = prisma) {
         throw err;
       }
       const buttons = rawBtns.map((btn, btnIdx) => normalizeBubbleActionButton(btn, btnIdx));
+      const style = b.style !== undefined
+        ? validateCardThemePatch(b.style, { allowNull: true, fieldName: 'bubbles_json' })
+        : null;
 
       cleanBubbles.push({
         type: 'flex',
@@ -293,7 +247,8 @@ export async function validateAutoReplyRulePayload(body, db = prisma) {
         body_text: bodyText,
         hero_asset_id: heroAssetId,
         info_rows: infoRows,
-        buttons
+        buttons,
+        ...(style ? { style } : {})
       });
     } else if (bType === 'location') {
       const title = String(b.title || '').trim().slice(0, 100);
@@ -347,18 +302,98 @@ export async function validateAutoReplyRulePayload(body, db = prisma) {
     }
   }
 
-  let cleanQuickReplies = null;
-  if (body?.quick_replies_json != null) {
-    const rawQr = Array.isArray(body.quick_replies_json) ? body.quick_replies_json : [];
-    if (rawQr.length > 13) {
-      const err = new Error('LINE Quick Reply 快捷按鈕最多只能設定 13 顆');
-      err.status = 422;
-      throw err;
-    }
-    if (rawQr.length > 0) {
-      cleanQuickReplies = rawQr.map((item, idx) => normalizeBubbleActionButton(item, idx));
-    }
+  return cleanBubbles;
+}
+
+export function validateQuickRepliesList(rawQuickRepliesInput) {
+  if (rawQuickRepliesInput === undefined || rawQuickRepliesInput === null) return null;
+  if (!Array.isArray(rawQuickRepliesInput)) {
+    const err = new Error('LINE Quick Reply 格式無效，必須為陣列');
+    err.status = 422;
+    throw err;
   }
+  if (rawQuickRepliesInput.length > 13) {
+    const err = new Error('LINE Quick Reply 快捷按鈕最多只能設定 13 顆');
+    err.status = 422;
+    throw err;
+  }
+  if (rawQuickRepliesInput.length === 0) return null;
+  return rawQuickRepliesInput.map((item, idx) => normalizeBubbleActionButton(item, idx));
+}
+
+/**
+ * Validate & normalize LineAutoReplyRule payload (create / update).
+ */
+export async function validateAutoReplyRulePayload(body, db = prisma) {
+  const name = String(body?.name || '').trim();
+  if (!name || name.length > 40) {
+    const err = new Error('規則名稱必須為 1 至 40 字');
+    err.status = 422;
+    throw err;
+  }
+
+  const triggerType = String(body?.trigger_type || 'keyword').trim();
+  if (!VALID_TRIGGER_TYPES.has(triggerType)) {
+    const err = new Error('觸發類型必須為 keyword、follow 或 postback');
+    err.status = 422;
+    throw err;
+  }
+
+  const matchModeRaw = String(body?.match_mode || 'contains').trim();
+  const matchMode = VALID_MATCH_MODES.has(matchModeRaw) ? matchModeRaw : 'contains';
+
+  let keywords = [];
+  if (Array.isArray(body?.keywords)) {
+    keywords = body.keywords;
+  } else if (typeof body?.keywords === 'string') {
+    keywords = body.keywords.split(/[,，\n\r]+/);
+  }
+  const seenKw = new Set();
+  const cleanKeywords = [];
+  for (const rawKw of keywords) {
+    const trimmed = String(rawKw || '').trim();
+    const norm = normalizeKeyword(trimmed);
+    if (!norm || seenKw.has(norm)) continue;
+    seenKw.add(norm);
+    cleanKeywords.push(trimmed.slice(0, 60));
+    if (cleanKeywords.length >= 30) break;
+  }
+
+  if (triggerType === 'keyword' && cleanKeywords.length === 0) {
+    const err = new Error('關鍵字規則至少需填寫 1 個有效關鍵字');
+    err.status = 422;
+    throw err;
+  }
+
+  let postbackKey = body?.postback_key != null ? String(body.postback_key).trim() : null;
+  if (postbackKey) {
+    postbackKey = postbackKey.replace(/^sg:rule:/i, '').trim().slice(0, 60);
+  }
+  if (triggerType === 'postback' && !postbackKey) {
+    const err = new Error('Postback 規則必須填寫自訂觸發鍵（如 menu）');
+    err.status = 422;
+    throw err;
+  }
+
+  const rawPriority = body?.priority !== undefined && body?.priority !== null && body?.priority !== ''
+    ? Number(body.priority)
+    : 100;
+  if (!Number.isInteger(rawPriority) || rawPriority < 0 || rawPriority > 9999) {
+    const err = new Error('優先序必須為 0 至 9999 的整數');
+    err.status = 422;
+    throw err;
+  }
+
+  const isActive = body?.is_active !== false;
+  const markUnread = Boolean(body?.mark_unread);
+
+  const cleanBubbles = await validateBubblesList(body?.bubbles_json, {
+    db,
+    minBubbles: 1,
+    maxBubbles: 5,
+    allowEmpty: false
+  });
+  const cleanQuickReplies = validateQuickRepliesList(body?.quick_replies_json);
 
   return {
     name,
@@ -412,7 +447,39 @@ export function matchKeywordRule(text, rules = []) {
   return null;
 }
 
-function buildQuickReplyItems(quickRepliesJson, vars) {
+export function buildStoreLocationBubble(globalSetting = null, { title, address, latitude, longitude, vars = {} } = {}) {
+  const resolvedTitle = String(title || '拾光製所門市位置').trim().slice(0, 100) || '拾光製所門市位置';
+  const resolvedAddress = String(address || globalSetting?.store_address || '').trim();
+  const lat = latitude != null && latitude !== '' ? Number(latitude) : globalSetting?.store_latitude;
+  const lng = longitude != null && longitude !== '' ? Number(longitude) : globalSetting?.store_longitude;
+  if (Number.isFinite(lat) && Number.isFinite(lng) && resolvedAddress) {
+    return {
+      isLocationBubble: true,
+      message: {
+        type: 'location',
+        title: resolvedTitle,
+        address: resolvedAddress.slice(0, 100),
+        latitude: lat,
+        longitude: lng
+      }
+    };
+  }
+  const hoursSummary = vars.store_hours || formatStoreHoursSummary(globalSetting);
+  const mapLink = globalSetting?.store_map_url
+    || (Number.isFinite(lat) && Number.isFinite(lng) ? `https://maps.google.com/?q=${lat},${lng}` : '');
+  const lines = [
+    resolvedTitle,
+    resolvedAddress ? `地址：${resolvedAddress}` : '門市地址尚未設定',
+    `營業時間：${hoursSummary}`,
+    ...(mapLink ? [`地圖連結：${mapLink}`] : [])
+  ];
+  return {
+    isLocationBubble: false,
+    message: { type: 'text', text: lines.join('\n') }
+  };
+}
+
+export function buildQuickReplyItems(quickRepliesJson, vars = {}) {
   if (!Array.isArray(quickRepliesJson) || quickRepliesJson.length === 0) return [];
   return quickRepliesJson.slice(0, 13).map((item) => {
     const label = String(item?.label || '').trim().slice(0, 20);
@@ -451,22 +518,25 @@ function buildQuickReplyItems(quickRepliesJson, vars) {
 }
 
 /**
- * Assemble up to 5 LINE message bubbles + optional Quick Reply items from a LineAutoReplyRule.
+ * Shared builder for multi-bubble arrays (used by auto-reply rules, templates, and multi-bubble quick replies).
  */
-export async function buildReplyMessagesFromRule(
-  rule,
+export async function buildMessagesFromBubbles(
+  rawBubblesInput = [],
   {
     db = prisma,
     globalSetting = null,
     user = null,
     conv = null,
-    httpsOrigin = null
+    httpsOrigin = null,
+    extraVars = {},
+    quickRepliesJson = null,
+    maxBubbles = 5
   } = {}
 ) {
   const warnings = [];
-  const rawBubbles = Array.isArray(rule?.bubbles_json) ? rule.bubbles_json : [];
-  if (rawBubbles.length > 5) {
-    const err = new Error('單次自動回覆最多只能包含 5 則氣泡');
+  const rawBubbles = Array.isArray(rawBubblesInput) ? rawBubblesInput : [];
+  if (rawBubbles.length > maxBubbles) {
+    const err = new Error(`單次訊息最多只能包含 ${maxBubbles} 則氣泡`);
     err.status = 422;
     throw err;
   }
@@ -483,7 +553,8 @@ export async function buildReplyMessagesFromRule(
     store_phone: resolvedGlobal?.store_phone || '請透過官方 LINE 聯繫',
     booking_url: `${siteBase}/booking`,
     history_url: `${siteBase}/history?tab=bookings`,
-    guide_url: `${siteBase}/guide/self-service`
+    guide_url: `${siteBase}/guide/self-service`,
+    ...(extraVars && typeof extraVars === 'object' ? extraVars : {})
   };
 
   const assetIds = new Set();
@@ -562,34 +633,25 @@ export async function buildReplyMessagesFromRule(
           tagText: b.tag_text ? interpolateAutoReplyText(b.tag_text, vars) : undefined,
           heroUrl,
           infoRows,
-          buttons: buttons.length > 0 ? buttons : null
+          buttons: buttons.length > 0 ? buttons : null,
+          theme: resolvedGlobal?.line_card_theme_json || null,
+          styleOverride: b.style || null
         })
       );
     } else if (b.type === 'location') {
-      const title = interpolateAutoReplyText(b.title || '拾光製所門市位置', vars).trim() || '拾光製所門市位置';
-      const address = interpolateAutoReplyText(b.address || resolvedGlobal?.store_address || '', vars).trim();
-      const lat = b.latitude != null && b.latitude !== '' ? Number(b.latitude) : resolvedGlobal?.store_latitude;
-      const lng = b.longitude != null && b.longitude !== '' ? Number(b.longitude) : resolvedGlobal?.store_longitude;
-      if (Number.isFinite(lat) && Number.isFinite(lng) && address) {
-        messages.push({
-          type: 'location',
-          title: title.slice(0, 100),
-          address: address.slice(0, 100),
-          latitude: lat,
-          longitude: lng
-        });
-      } else {
+      const locTitle = interpolateAutoReplyText(b.title || '拾光製所門市位置', vars).trim() || '拾光製所門市位置';
+      const locAddress = interpolateAutoReplyText(b.address || resolvedGlobal?.store_address || '', vars).trim();
+      const locRes = buildStoreLocationBubble(resolvedGlobal, {
+        title: locTitle,
+        address: locAddress,
+        latitude: b.latitude,
+        longitude: b.longitude,
+        vars
+      });
+      if (!locRes.isLocationBubble) {
         warnings.push('尚未設定完整門市地址與座標，已自動降級為純文字位置說明');
-        const mapLink = resolvedGlobal?.store_map_url
-          || (Number.isFinite(lat) && Number.isFinite(lng) ? `https://maps.google.com/?q=${lat},${lng}` : '');
-        const lines = [
-          title,
-          address ? `地址：${address}` : '門市地址尚未設定',
-          `營業時間：${vars.store_hours}`,
-          ...(mapLink ? [`地圖連結：${mapLink}`] : [])
-        ];
-        messages.push({ type: 'text', text: lines.join('\n') });
       }
+      messages.push(locRes.message);
     } else if (b.type === 'sticker') {
       messages.push({
         type: 'sticker',
@@ -599,8 +661,8 @@ export async function buildReplyMessagesFromRule(
     }
   }
 
-  if (messages.length > 0 && Array.isArray(rule?.quick_replies_json) && rule.quick_replies_json.length > 0) {
-    const items = buildQuickReplyItems(rule.quick_replies_json, vars);
+  if (messages.length > 0 && Array.isArray(quickRepliesJson) && quickRepliesJson.length > 0) {
+    const items = buildQuickReplyItems(quickRepliesJson, vars);
     if (items.length > 0) {
       messages[messages.length - 1] = {
         ...messages[messages.length - 1],
@@ -609,7 +671,31 @@ export async function buildReplyMessagesFromRule(
     }
   }
 
-  return { messages: messages.slice(0, 5), warnings };
+  return { messages: messages.slice(0, maxBubbles), warnings };
+}
+
+/**
+ * Assemble up to 5 LINE message bubbles + optional Quick Reply items from a LineAutoReplyRule.
+ */
+export async function buildReplyMessagesFromRule(
+  rule,
+  {
+    db = prisma,
+    globalSetting = null,
+    user = null,
+    conv = null,
+    httpsOrigin = null
+  } = {}
+) {
+  return buildMessagesFromBubbles(rule?.bubbles_json || [], {
+    db,
+    globalSetting,
+    user,
+    conv,
+    httpsOrigin,
+    quickRepliesJson: rule?.quick_replies_json || null,
+    maxBubbles: 5
+  });
 }
 
 function formatDayTypeLabel(dayInfo) {
@@ -776,7 +862,8 @@ export async function handleBuiltinPostback(
       buttons: [
         { type: 'uri', label: '立即線上預約', uri: `${siteBase}/booking` },
         { type: 'uri', label: '查看空位預覽', uri: `${siteBase}/preview` }
-      ]
+      ],
+      theme: resolvedGlobal?.line_card_theme_json || null
     });
 
     return {
@@ -825,7 +912,8 @@ export async function handleBuiltinPostback(
       buttons: [
         { type: 'uri', label: '打開圖文進店指南', uri: `${siteBase}/guide/self-service` },
         { type: 'postback', label: '查詢我的預約', data: 'sg:my_bookings', displayText: '查詢我的預約' }
-      ]
+      ],
+      theme: resolvedGlobal?.line_card_theme_json || null
     });
 
     return {
@@ -854,7 +942,8 @@ export async function handleBuiltinPostback(
         buttons: [
           { type: 'uri', label: '前往我的預約', uri: `${siteBase}/history?tab=bookings` },
           { type: 'uri', label: '立即線上預約', uri: `${siteBase}/booking` }
-        ]
+        ],
+        theme: resolvedGlobal?.line_card_theme_json || null
       });
       return {
         matched: true,
@@ -900,7 +989,8 @@ export async function handleBuiltinPostback(
         buttons: [
           { type: 'uri', label: '立即線上預約', uri: `${siteBase}/booking` },
           { type: 'uri', label: '查看歷史紀錄', uri: `${siteBase}/history?tab=bookings` }
-        ]
+        ],
+        theme: resolvedGlobal?.line_card_theme_json || null
       });
       return {
         matched: true,
@@ -971,7 +1061,8 @@ export async function handleBuiltinPostback(
           { label: '預約人數', value: `${first.pax} 位` },
           { label: '目前狀態', value: statusLabel }
         ],
-        buttons
+        buttons,
+        theme: resolvedGlobal?.line_card_theme_json || null
       });
       flexBubbles.push(msg);
     }

@@ -5,6 +5,8 @@ import { toTaipeiDateString } from '../../../shared/time.js';
 import { signSelfWorkToken } from '../services/selfService/workToken.js';
 import { resolveLineTemplate, TEMPLATE_KEY_MAP } from '../services/line/templates.js';
 import { mergeCardTheme } from '../services/line/cardTheme.js';
+import { resolveLinePublicHttpsOrigin } from '../services/line/publicOrigin.js';
+import { buildMessagesFromBubbles, buildQuickReplyItems } from '../services/line/autoReplyEngine.js';
 
 /**
  * Get active LINE Messaging API Channel Access Token
@@ -740,6 +742,92 @@ export const buildBrandFlexMessage = ({
 };
 
 /**
+ * Assemble main Brand Flex card (with theme + style_json + hero_asset_id) + extra_bubbles_json (<=4) + quick_replies_json.
+ * Total messages are capped at 5 bubbles so the entire notification sends in ONE LINE Push call.
+ */
+export async function assembleTemplateMessages({
+  mainFlexParams,
+  tpl = null,
+  vars = {},
+  client = prisma,
+  httpsOrigin = null
+}) {
+  const warnings = [];
+  const gs = client?.globalSetting?.findUnique
+    ? await client.globalSetting.findUnique({ where: { id: 1 } }).catch(() => null)
+    : null;
+
+  const resolvedHttpsOrigin = httpsOrigin || resolveLinePublicHttpsOrigin(null);
+  let heroUrl = mainFlexParams?.heroUrl || null;
+
+  if (!heroUrl && tpl?.hero_asset_id && client?.lineAsset?.findUnique) {
+    const asset = await client.lineAsset.findUnique({
+      where: { id: Number(tpl.hero_asset_id) },
+      select: { id: true, title: true, public_token: true }
+    }).catch(() => null);
+    if (!asset) {
+      warnings.push(`範本封面素材 #${tpl.hero_asset_id} 不存在，已略過封面圖`);
+    } else if (!resolvedHttpsOrigin) {
+      warnings.push(`未設定公開 HTTPS 網域，已略過封面圖「${asset.title}」`);
+    } else {
+      heroUrl = `${resolvedHttpsOrigin}/api/line/assets/${asset.public_token}`;
+    }
+  }
+
+  const mainFlex = buildBrandFlexMessage({
+    ...mainFlexParams,
+    heroUrl,
+    theme: gs?.line_card_theme_json || null,
+    styleOverride: tpl?.style_json || null
+  });
+
+  const messages = [mainFlex];
+  const rawExtras = Array.isArray(tpl?.extra_bubbles_json) ? tpl.extra_bubbles_json.slice(0, 4) : [];
+  if (rawExtras.length > 0) {
+    const extraBuilt = await buildMessagesFromBubbles(rawExtras, {
+      db: client,
+      globalSetting: gs,
+      httpsOrigin: resolvedHttpsOrigin,
+      extraVars: vars,
+      maxBubbles: 4
+    });
+    if (Array.isArray(extraBuilt?.messages) && extraBuilt.messages.length > 0) {
+      messages.push(...extraBuilt.messages);
+    }
+    if (Array.isArray(extraBuilt?.warnings) && extraBuilt.warnings.length > 0) {
+      warnings.push(...extraBuilt.warnings);
+    }
+  }
+
+  const cappedMessages = messages.slice(0, 5);
+  const rawQrs = Array.isArray(tpl?.quick_replies_json) ? tpl.quick_replies_json : [];
+  if (cappedMessages.length > 0 && rawQrs.length > 0) {
+    const siteBase = String(process.env.FRONTEND_URL || resolvedHttpsOrigin || 'https://shiguangstudio.com')
+      .trim()
+      .replace(/\/+$/, '');
+    const qrVars = {
+      booking_url: `${siteBase}/booking`,
+      history_url: `${siteBase}/history?tab=bookings`,
+      guide_url: `${siteBase}/guide/self-service`,
+      ...vars
+    };
+    const qrItems = buildQuickReplyItems(rawQrs, qrVars);
+    if (qrItems.length > 0) {
+      cappedMessages[cappedMessages.length - 1] = {
+        ...cappedMessages[cappedMessages.length - 1],
+        quickReply: { items: qrItems }
+      };
+    }
+  }
+
+  return {
+    messages: cappedMessages,
+    flexMessage: cappedMessages[0],
+    warnings
+  };
+}
+
+/**
  * Format booking reference to consistent BK-XXXX-XXXX display
  */
 export const formatBookingRef = (ref) => {
@@ -766,23 +854,25 @@ export const formatDateStr = (dateVal) => {
 /**
  * Build booking confirmation Flex card using centralized template
  */
-export const buildBookingConfirmationFlex = async (reservation, user = {}, { client = prisma, overrideDraft = null, force = false } = {}) => {
+export const buildBookingConfirmationFlex = async (reservation, user = {}, { client = prisma, overrideDraft = null, force = false, httpsOrigin = null } = {}) => {
   const shortRef = formatBookingRef(reservation.booking_ref);
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
   const historyUrl = `${frontendUrl}/history`;
   const dateDisplay = formatDateStr(reservation.session_date);
 
+  const vars = {
+    name: user?.name || '貴賓',
+    booking_ref: shortRef,
+    date: dateDisplay,
+    time_range: reservation.time_range || '已排定時段',
+    pax: String(reservation.pax ?? ''),
+    equipment_summary: reservation.equipment_summary || '',
+    total_amount: reservation.total_amount != null ? reservation.total_amount.toLocaleString() : ''
+  };
+
   const tpl = await resolveLineTemplate(
     'booking_confirmed',
-    {
-      name: user?.name || '貴賓',
-      booking_ref: shortRef,
-      date: dateDisplay,
-      time_range: reservation.time_range || '已排定時段',
-      pax: String(reservation.pax ?? ''),
-      equipment_summary: reservation.equipment_summary || '',
-      total_amount: reservation.total_amount != null ? reservation.total_amount.toLocaleString() : ''
-    },
+    vars,
     client,
     overrideDraft
   );
@@ -810,17 +900,23 @@ export const buildBookingConfirmationFlex = async (reservation, user = {}, { cli
     });
   }
 
-  const flexMessage = buildBrandFlexMessage({
-    title: tpl.title,
-    subtitle: tpl.subtitle,
-    bodyText: tpl.body_text,
-    infoRows,
-    buttonLabel: tpl.button_label || '查看 / 管理我的預約',
-    buttonUrl: historyUrl,
-    tagText: tpl.tag_text
+  const assembled = await assembleTemplateMessages({
+    mainFlexParams: {
+      title: tpl.title,
+      subtitle: tpl.subtitle,
+      bodyText: tpl.body_text,
+      infoRows,
+      buttonLabel: tpl.button_label || '查看 / 管理我的預約',
+      buttonUrl: historyUrl,
+      tagText: tpl.tag_text
+    },
+    tpl,
+    vars,
+    client,
+    httpsOrigin
   });
 
-  return { skipped: false, tpl, flexMessage };
+  return { skipped: false, tpl, flexMessage: assembled.flexMessage, messages: assembled.messages, warnings: assembled.warnings };
 };
 
 /**
@@ -832,7 +928,7 @@ export const sendBookingConfirmationNotification = async (reservation, user, opt
   const built = await buildBookingConfirmationFlex(reservation, user, options);
   if (built.skipped) return { skipped: true, reason: built.reason };
 
-  return sendLinePushMessage(user.line_user_id, [built.flexMessage], {
+  return sendLinePushMessage(user.line_user_id, built.messages || [built.flexMessage], {
     isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'booking_confirmed',
     userId: user.id || null,
@@ -853,17 +949,20 @@ export const sendBookingCancellationNotification = async (reservation, user, can
   const bookingUrl = `${frontendUrl}/booking`;
   const dateDisplay = formatDateStr(reservation.session_date);
   const cancelledSource = cancelledBy === 'admin' ? '門市人員取消' : '顧客自行取消';
+  const client = options.client || prisma;
+
+  const vars = {
+    name: user.name || '貴賓',
+    booking_ref: shortRef,
+    date: dateDisplay,
+    time_range: reservation.time_range || '原時段',
+    cancelled_by: cancelledSource
+  };
 
   const tpl = await resolveLineTemplate(
     'booking_cancelled',
-    {
-      name: user.name || '貴賓',
-      booking_ref: shortRef,
-      date: dateDisplay,
-      time_range: reservation.time_range || '原時段',
-      cancelled_by: cancelledSource
-    },
-    options.client || prisma,
+    vars,
+    client,
     options.overrideDraft || null
   );
   if (!options.force && !options.overrideDraft && tpl.template_row_disabled) {
@@ -877,17 +976,23 @@ export const sendBookingCancellationNotification = async (reservation, user, can
     { label: '取消來源', value: cancelledSource }
   ];
 
-  const flexMessage = buildBrandFlexMessage({
-    title: tpl.title,
-    subtitle: tpl.subtitle,
-    bodyText: tpl.body_text,
-    infoRows,
-    buttonLabel: tpl.button_label || '前往重新線上預約',
-    buttonUrl: bookingUrl,
-    tagText: tpl.tag_text
+  const assembled = await assembleTemplateMessages({
+    mainFlexParams: {
+      title: tpl.title,
+      subtitle: tpl.subtitle,
+      bodyText: tpl.body_text,
+      infoRows,
+      buttonLabel: tpl.button_label || '前往重新線上預約',
+      buttonUrl: bookingUrl,
+      tagText: tpl.tag_text
+    },
+    tpl,
+    vars,
+    client,
+    httpsOrigin: options.httpsOrigin || null
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+  return sendLinePushMessage(user.line_user_id, assembled.messages, {
     isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'booking_cancelled',
     userId: user.id || null,
@@ -908,21 +1013,24 @@ export const sendBookingReminderNotification = async (info, user, options = {}) 
   const templateKey = isSelf ? 'booking_reminder_1d_self' : 'booking_reminder_1d_regular';
   const shortRef = formatBookingRef(info.booking_ref);
   const dateDisplay = formatDateStr(info.session_date);
+  const client = options.client || prisma;
+
+  const vars = {
+    name: user.name || '貴賓',
+    booking_ref: shortRef,
+    date: dateDisplay,
+    time_range: info.time_range || '',
+    pax: String(info.pax ?? ''),
+    open_at: info.open_at || '',
+    iron_text: info.iron_text || '店員會在今天下午到店協助熨燙',
+    store_address: info.store_address || '請依門市公告地址前往',
+    store_hours_text: info.store_hours_text || ''
+  };
 
   const tpl = await resolveLineTemplate(
     templateKey,
-    {
-      name: user.name || '貴賓',
-      booking_ref: shortRef,
-      date: dateDisplay,
-      time_range: info.time_range || '',
-      pax: String(info.pax ?? ''),
-      open_at: info.open_at || '',
-      iron_text: info.iron_text || '店員會在今天下午到店協助熨燙',
-      store_address: info.store_address || '請依門市公告地址前往',
-      store_hours_text: info.store_hours_text || ''
-    },
-    options.client || prisma,
+    vars,
+    client,
     options.overrideDraft || null
   );
 
@@ -943,17 +1051,23 @@ export const sendBookingReminderNotification = async (info, user, options = {}) 
     infoRows.push({ label: '門市地址', value: info.store_address });
   }
 
-  const flexMessage = buildBrandFlexMessage({
-    title: tpl.title,
-    subtitle: tpl.subtitle,
-    bodyText: tpl.body_text,
-    infoRows,
-    buttonLabel: tpl.button_label || (isSelf ? '打開我的預約 / 進場 QR' : '查看我的預約'),
-    buttonUrl: `${frontendUrl}/history?tab=bookings`,
-    tagText: tpl.tag_text
+  const assembled = await assembleTemplateMessages({
+    mainFlexParams: {
+      title: tpl.title,
+      subtitle: tpl.subtitle,
+      bodyText: tpl.body_text,
+      infoRows,
+      buttonLabel: tpl.button_label || (isSelf ? '打開我的預約 / 進場 QR' : '查看我的預約'),
+      buttonUrl: `${frontendUrl}/history?tab=bookings`,
+      tagText: tpl.tag_text
+    },
+    tpl,
+    vars,
+    client,
+    httpsOrigin: options.httpsOrigin || null
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+  return sendLinePushMessage(user.line_user_id, assembled.messages, {
     isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: options.eventType || 'booking_reminder_1d',
     userId: user.id || null,
@@ -971,21 +1085,24 @@ export const sendProductOrderDepositVerifiedNotification = async (order, user, o
 
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
   const historyUrl = `${frontendUrl}/history?tab=orders`;
+  const client = options.client || prisma;
 
   const itemsSummary = (order.items || [])
     .map(i => `${i.product_name_snapshot} x${i.quantity}`)
     .join('、') || '預購商品';
 
+  const vars = {
+    name: user.name || '貴賓',
+    order_ref: order.order_ref,
+    items_summary: itemsSummary,
+    paid_amount: (order.paid_amount || 0).toLocaleString(),
+    balance_amount: (order.balance_amount || 0).toLocaleString()
+  };
+
   const tpl = await resolveLineTemplate(
     'shop_deposit_verified',
-    {
-      name: user.name || '貴賓',
-      order_ref: order.order_ref,
-      items_summary: itemsSummary,
-      paid_amount: (order.paid_amount || 0).toLocaleString(),
-      balance_amount: (order.balance_amount || 0).toLocaleString()
-    },
-    options.client || prisma,
+    vars,
+    client,
     options.overrideDraft || null
   );
   if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
@@ -1003,17 +1120,23 @@ export const sendProductOrderDepositVerifiedNotification = async (order, user, o
     infoRows.push({ label: '預計到貨', value: order.estimated_arrival });
   }
 
-  const flexMessage = buildBrandFlexMessage({
-    title: tpl.title,
-    subtitle: tpl.subtitle,
-    bodyText: tpl.body_text,
-    infoRows,
-    buttonLabel: tpl.button_label || '查看我的預購訂單',
-    buttonUrl: historyUrl,
-    tagText: tpl.tag_text
+  const assembled = await assembleTemplateMessages({
+    mainFlexParams: {
+      title: tpl.title,
+      subtitle: tpl.subtitle,
+      bodyText: tpl.body_text,
+      infoRows,
+      buttonLabel: tpl.button_label || '查看我的預購訂單',
+      buttonUrl: historyUrl,
+      tagText: tpl.tag_text
+    },
+    tpl,
+    vars,
+    client,
+    httpsOrigin: options.httpsOrigin || null
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+  return sendLinePushMessage(user.line_user_id, assembled.messages, {
     isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'shop_deposit_verified',
     userId: user.id || null,
@@ -1031,11 +1154,12 @@ export const sendProductArrivalNotification = async (order, user, options = {}) 
 
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
   const historyUrl = `${frontendUrl}/history?tab=orders`;
+  const client = options.client || prisma;
 
   let storeHoursText = order?.store_hours_text ? String(order.store_hours_text).trim() : '';
   if (!storeHoursText) {
     try {
-      const gs = await prisma.globalSetting.findUnique({
+      const gs = await client.globalSetting.findUnique({
         where: { id: 1 },
         select: { store_hours_text: true }
       });
@@ -1053,17 +1177,19 @@ export const sendProductArrivalNotification = async (order, user, options = {}) 
     ? `可於門市營業時間（${storeHoursText}）內`
     : '歡迎於門市營業時間內';
 
+  const vars = {
+    name: user.name || '貴賓',
+    order_ref: order.order_ref,
+    items_summary: itemsSummary,
+    hours_reminder: hoursReminder,
+    store_hours_text: storeHoursText,
+    balance_amount: (order.balance_amount || 0).toLocaleString()
+  };
+
   const tpl = await resolveLineTemplate(
     'shop_arrival',
-    {
-      name: user.name || '貴賓',
-      order_ref: order.order_ref,
-      items_summary: itemsSummary,
-      hours_reminder: hoursReminder,
-      store_hours_text: storeHoursText,
-      balance_amount: (order.balance_amount || 0).toLocaleString()
-    },
-    options.client || prisma,
+    vars,
+    client,
     options.overrideDraft || null
   );
   if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
@@ -1088,17 +1214,23 @@ export const sendProductArrivalNotification = async (order, user, options = {}) 
     });
   }
 
-  const flexMessage = buildBrandFlexMessage({
-    title: tpl.title,
-    subtitle: tpl.subtitle,
-    bodyText: tpl.body_text,
-    infoRows,
-    buttonLabel: tpl.button_label || '查看預購單號與取貨詳情',
-    buttonUrl: historyUrl,
-    tagText: tpl.tag_text
+  const assembled = await assembleTemplateMessages({
+    mainFlexParams: {
+      title: tpl.title,
+      subtitle: tpl.subtitle,
+      bodyText: tpl.body_text,
+      infoRows,
+      buttonLabel: tpl.button_label || '查看預購單號與取貨詳情',
+      buttonUrl: historyUrl,
+      tagText: tpl.tag_text
+    },
+    tpl,
+    vars,
+    client,
+    httpsOrigin: options.httpsOrigin || null
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+  return sendLinePushMessage(user.line_user_id, assembled.messages, {
     isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'shop_arrival',
     userId: user.id || null,
@@ -1140,41 +1272,50 @@ export const sendSelfServiceTransferPendingNotification = async (info, user, opt
   const deadlineDisplay = formatTaipeiDateTimeZh(info.deadline_at);
   const amountText = `NT$ ${(info.amount_due || 0).toLocaleString()}`;
   const dateStr = toTaipeiDateString(info.session_date) || '指定日期';
+  const client = options.client || prisma;
+
+  const vars = {
+    name: user.name || '貴賓',
+    booking_ref: formatBookingRef(info.booking_ref),
+    date: dateStr,
+    time_range: info.time_range || '',
+    amount_due: (info.amount_due || 0).toLocaleString(),
+    deadline: deadlineDisplay
+  };
 
   const tpl = await resolveLineTemplate(
     'self_prepay_pending',
-    {
-      name: user.name || '貴賓',
-      booking_ref: formatBookingRef(info.booking_ref),
-      date: dateStr,
-      time_range: info.time_range || '',
-      amount_due: (info.amount_due || 0).toLocaleString(),
-      deadline: deadlineDisplay
-    },
-    options.client || prisma,
+    vars,
+    client,
     options.overrideDraft || null
   );
   if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
     return { skipped: true, reason: 'template_disabled' };
   }
 
-  const flexMessage = buildBrandFlexMessage({
-    title: tpl.title,
-    subtitle: tpl.subtitle,
-    bodyText: tpl.body_text,
-    infoRows: [
-      { label: '預約編號', value: formatBookingRef(info.booking_ref) },
-      { label: '預約日期', value: dateStr },
-      { label: '預約時段', value: info.time_range || '' },
-      { label: '需匯金額', value: amountText, color: '#8B5B43' },
-      { label: '付款期限', value: deadlineDisplay, color: '#C65332' }
-    ],
-    buttonLabel: tpl.button_label || '查看匯款帳號與回報末五碼',
-    buttonUrl: `${frontendUrl}/history?tab=bookings`,
-    tagText: tpl.tag_text
+  const assembled = await assembleTemplateMessages({
+    mainFlexParams: {
+      title: tpl.title,
+      subtitle: tpl.subtitle,
+      bodyText: tpl.body_text,
+      infoRows: [
+        { label: '預約編號', value: formatBookingRef(info.booking_ref) },
+        { label: '預約日期', value: dateStr },
+        { label: '預約時段', value: info.time_range || '' },
+        { label: '需匯金額', value: amountText, color: '#8B5B43' },
+        { label: '付款期限', value: deadlineDisplay, color: '#C65332' }
+      ],
+      buttonLabel: tpl.button_label || '查看匯款帳號與回報末五碼',
+      buttonUrl: `${frontendUrl}/history?tab=bookings`,
+      tagText: tpl.tag_text
+    },
+    tpl,
+    vars,
+    client,
+    httpsOrigin: options.httpsOrigin || null
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+  return sendLinePushMessage(user.line_user_id, assembled.messages, {
     isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'self_prepay_pending',
     userId: user.id || null,
@@ -1192,17 +1333,20 @@ export const sendSelfServiceExpiredNotification = async (info, user, options = {
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
   const dateStr = toTaipeiDateString(info.session_date) || '';
   const passRestoredLine = info.pass_restored ? '\n\n先前扣除的計次不限時卡次數已退回您的帳戶。' : '';
+  const client = options.client || prisma;
+
+  const vars = {
+    name: user.name || '貴賓',
+    booking_ref: formatBookingRef(info.booking_ref),
+    date: dateStr,
+    time_range: info.time_range || '',
+    pass_restored_line: passRestoredLine
+  };
 
   const tpl = await resolveLineTemplate(
     'self_prepay_expired',
-    {
-      name: user.name || '貴賓',
-      booking_ref: formatBookingRef(info.booking_ref),
-      date: dateStr,
-      time_range: info.time_range || '',
-      pass_restored_line: passRestoredLine
-    },
-    options.client || prisma,
+    vars,
+    client,
     options.overrideDraft || null
   );
   if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
@@ -1218,17 +1362,23 @@ export const sendSelfServiceExpiredNotification = async (info, user, options = {
     infoRows.push({ label: '卡券次數', value: '計次不限時卡的次數已退回', color: '#2E7D32' });
   }
 
-  const flexMessage = buildBrandFlexMessage({
-    title: tpl.title,
-    subtitle: tpl.subtitle,
-    bodyText: tpl.body_text,
-    infoRows,
-    buttonLabel: tpl.button_label || '前往重新線上預約',
-    buttonUrl: `${frontendUrl}/booking`,
-    tagText: tpl.tag_text
+  const assembled = await assembleTemplateMessages({
+    mainFlexParams: {
+      title: tpl.title,
+      subtitle: tpl.subtitle,
+      bodyText: tpl.body_text,
+      infoRows,
+      buttonLabel: tpl.button_label || '前往重新線上預約',
+      buttonUrl: `${frontendUrl}/booking`,
+      tagText: tpl.tag_text
+    },
+    tpl,
+    vars,
+    client,
+    httpsOrigin: options.httpsOrigin || null
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+  return sendLinePushMessage(user.line_user_id, assembled.messages, {
     isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'self_prepay_expired',
     userId: user.id || null,
@@ -1245,39 +1395,48 @@ export const sendSelfServiceVerifiedNotification = async (info, user, options = 
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
   const dateStr = toTaipeiDateString(info.session_date) || '';
+  const client = options.client || prisma;
+
+  const vars = {
+    name: user.name || '貴賓',
+    booking_ref: formatBookingRef(info.booking_ref),
+    date: dateStr,
+    time_range: info.time_range || '',
+    open_at: info.open_at || ''
+  };
 
   const tpl = await resolveLineTemplate(
     'self_prepay_verified',
-    {
-      name: user.name || '貴賓',
-      booking_ref: formatBookingRef(info.booking_ref),
-      date: dateStr,
-      time_range: info.time_range || '',
-      open_at: info.open_at || ''
-    },
-    options.client || prisma,
+    vars,
+    client,
     options.overrideDraft || null
   );
   if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
     return { skipped: true, reason: 'template_disabled' };
   }
 
-  const flexMessage = buildBrandFlexMessage({
-    title: tpl.title,
-    subtitle: tpl.subtitle,
-    bodyText: tpl.body_text,
-    infoRows: [
-      { label: '預約編號', value: formatBookingRef(info.booking_ref) },
-      { label: '預約日期', value: dateStr },
-      { label: '預約時段', value: info.time_range || '' },
-      { label: '最早進場', value: `${info.open_at || ''} 起`, color: '#2E7D32' }
-    ],
-    buttonLabel: tpl.button_label || '查看預約詳情',
-    buttonUrl: `${frontendUrl}/history?tab=bookings`,
-    tagText: tpl.tag_text
+  const assembled = await assembleTemplateMessages({
+    mainFlexParams: {
+      title: tpl.title,
+      subtitle: tpl.subtitle,
+      bodyText: tpl.body_text,
+      infoRows: [
+        { label: '預約編號', value: formatBookingRef(info.booking_ref) },
+        { label: '預約日期', value: dateStr },
+        { label: '預約時段', value: info.time_range || '' },
+        { label: '最早進場', value: `${info.open_at || ''} 起`, color: '#2E7D32' }
+      ],
+      buttonLabel: tpl.button_label || '查看預約詳情',
+      buttonUrl: `${frontendUrl}/history?tab=bookings`,
+      tagText: tpl.tag_text
+    },
+    tpl,
+    vars,
+    client,
+    httpsOrigin: options.httpsOrigin || null
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+  return sendLinePushMessage(user.line_user_id, assembled.messages, {
     isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'self_prepay_verified',
     userId: user.id || null,
@@ -1293,37 +1452,46 @@ export const sendSelfServiceVerifiedNotification = async (info, user, options = 
 export const sendSelfServiceMismatchNotification = async (info, user, options = {}) => {
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
+  const client = options.client || prisma;
+
+  const vars = {
+    name: user.name || '貴賓',
+    booking_ref: formatBookingRef(info.booking_ref),
+    amount_due: (info.amount_due || 0).toLocaleString(),
+    note_suffix: info.note ? `（說明：${info.note}）` : ''
+  };
 
   const tpl = await resolveLineTemplate(
     'self_prepay_mismatch',
-    {
-      name: user.name || '貴賓',
-      booking_ref: formatBookingRef(info.booking_ref),
-      amount_due: (info.amount_due || 0).toLocaleString(),
-      note_suffix: info.note ? `（說明：${info.note}）` : ''
-    },
-    options.client || prisma,
+    vars,
+    client,
     options.overrideDraft || null
   );
   if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
     return { skipped: true, reason: 'template_disabled' };
   }
 
-  const flexMessage = buildBrandFlexMessage({
-    title: tpl.title,
-    subtitle: tpl.subtitle,
-    bodyText: tpl.body_text,
-    infoRows: [
-      { label: '預約編號', value: formatBookingRef(info.booking_ref) },
-      { label: '應匯金額', value: `NT$ ${(info.amount_due || 0).toLocaleString()}`, color: '#C65332' },
-      ...(info.note ? [{ label: '備註說明', value: info.note }] : [])
-    ],
-    buttonLabel: tpl.button_label || '查看我的預約',
-    buttonUrl: `${frontendUrl}/history?tab=bookings`,
-    tagText: tpl.tag_text
+  const assembled = await assembleTemplateMessages({
+    mainFlexParams: {
+      title: tpl.title,
+      subtitle: tpl.subtitle,
+      bodyText: tpl.body_text,
+      infoRows: [
+        { label: '預約編號', value: formatBookingRef(info.booking_ref) },
+        { label: '應匯金額', value: `NT$ ${(info.amount_due || 0).toLocaleString()}`, color: '#C65332' },
+        ...(info.note ? [{ label: '備註說明', value: info.note }] : [])
+      ],
+      buttonLabel: tpl.button_label || '查看我的預約',
+      buttonUrl: `${frontendUrl}/history?tab=bookings`,
+      tagText: tpl.tag_text
+    },
+    tpl,
+    vars,
+    client,
+    httpsOrigin: options.httpsOrigin || null
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+  return sendLinePushMessage(user.line_user_id, assembled.messages, {
     isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'self_prepay_mismatch',
     userId: user.id || null,
@@ -1341,39 +1509,48 @@ export const sendSelfServiceRemindNotification = async (info, user, options = {}
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
   const deadlineDisplay = formatTaipeiDateTimeZh(info.deadline_at);
   const dateStr = toTaipeiDateString(info.session_date) || '';
+  const client = options.client || prisma;
+
+  const vars = {
+    name: user.name || '貴賓',
+    booking_ref: formatBookingRef(info.booking_ref),
+    date: dateStr,
+    amount_due: (info.amount_due || 0).toLocaleString(),
+    deadline: deadlineDisplay
+  };
 
   const tpl = await resolveLineTemplate(
     'self_prepay_remind',
-    {
-      name: user.name || '貴賓',
-      booking_ref: formatBookingRef(info.booking_ref),
-      date: dateStr,
-      amount_due: (info.amount_due || 0).toLocaleString(),
-      deadline: deadlineDisplay
-    },
-    options.client || prisma,
+    vars,
+    client,
     options.overrideDraft || null
   );
   if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
     return { skipped: true, reason: 'template_disabled' };
   }
 
-  const flexMessage = buildBrandFlexMessage({
-    title: tpl.title,
-    subtitle: tpl.subtitle,
-    bodyText: tpl.body_text,
-    infoRows: [
-      { label: '預約編號', value: formatBookingRef(info.booking_ref) },
-      { label: '預約日期', value: dateStr },
-      { label: '需匯金額', value: `NT$ ${(info.amount_due || 0).toLocaleString()}`, color: '#8B5B43' },
-      { label: '付款期限', value: deadlineDisplay, color: '#C65332' }
-    ],
-    buttonLabel: tpl.button_label || '前往回報末五碼',
-    buttonUrl: `${frontendUrl}/history?tab=bookings`,
-    tagText: tpl.tag_text
+  const assembled = await assembleTemplateMessages({
+    mainFlexParams: {
+      title: tpl.title,
+      subtitle: tpl.subtitle,
+      bodyText: tpl.body_text,
+      infoRows: [
+        { label: '預約編號', value: formatBookingRef(info.booking_ref) },
+        { label: '預約日期', value: dateStr },
+        { label: '需匯金額', value: `NT$ ${(info.amount_due || 0).toLocaleString()}`, color: '#8B5B43' },
+        { label: '付款期限', value: deadlineDisplay, color: '#C65332' }
+      ],
+      buttonLabel: tpl.button_label || '前往回報末五碼',
+      buttonUrl: `${frontendUrl}/history?tab=bookings`,
+      tagText: tpl.tag_text
+    },
+    tpl,
+    vars,
+    client,
+    httpsOrigin: options.httpsOrigin || null
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+  return sendLinePushMessage(user.line_user_id, assembled.messages, {
     isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'self_prepay_remind',
     userId: user.id || null,
@@ -1386,7 +1563,7 @@ export const sendSelfServiceRemindNotification = async (info, user, options = {}
 /**
  * Build half-self-service 3-button first-checkin Flex card using centralized template
  */
-export const buildSelfServiceFirstCheckinFlex = async (info, { client = prisma, overrideDraft = null, force = false } = {}) => {
+export const buildSelfServiceFirstCheckinFlex = async (info, { client = prisma, overrideDraft = null, force = false, httpsOrigin = null } = {}) => {
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
 
   const hasSeats = Array.isArray(info.seats) && info.seats.length > 0;
@@ -1409,13 +1586,15 @@ export const buildSelfServiceFirstCheckinFlex = async (info, { client = prisma, 
   const resolvedIronText = info.iron_text || '店員會在今天下午到店協助熨燙';
   const seatStepLine = hasSeats ? '請對照「我的預約」座位圖入座。' : '請先在店內自由選擇空位入座。';
 
+  const vars = {
+    until: info.until || '',
+    seat_step_line: seatStepLine,
+    iron_text: resolvedIronText
+  };
+
   const tpl = await resolveLineTemplate(
     'self_first_checkin',
-    {
-      until: info.until || '',
-      seat_step_line: seatStepLine,
-      iron_text: resolvedIronText
-    },
+    vars,
     client,
     overrideDraft
   );
@@ -1456,22 +1635,28 @@ export const buildSelfServiceFirstCheckinFlex = async (info, { client = prisma, 
     ];
   }
 
-  const flexMessage = buildBrandFlexMessage({
-    title: tpl.title,
-    subtitle: tpl.subtitle,
-    bodyText: tpl.body_text,
-    infoRows,
-    ...(buttons
-      ? { buttons }
-      : {
-          buttonLabel: '查看我的預約',
-          buttonUrl: `${frontendUrl}/history?tab=bookings`
-        }),
-    tagText: tpl.tag_text,
-    allowSeatRow: true
+  const assembled = await assembleTemplateMessages({
+    mainFlexParams: {
+      title: tpl.title,
+      subtitle: tpl.subtitle,
+      bodyText: tpl.body_text,
+      infoRows,
+      ...(buttons
+        ? { buttons }
+        : {
+            buttonLabel: '查看我的預約',
+            buttonUrl: `${frontendUrl}/history?tab=bookings`
+          }),
+      tagText: tpl.tag_text,
+      allowSeatRow: true
+    },
+    tpl,
+    vars,
+    client,
+    httpsOrigin
   });
 
-  return { skipped: false, tpl, flexMessage };
+  return { skipped: false, tpl, flexMessage: assembled.flexMessage, messages: assembled.messages, warnings: assembled.warnings };
 };
 
 /**
@@ -1483,7 +1668,7 @@ export const sendSelfServiceFirstCheckinNotification = async (info, user, option
   const built = await buildSelfServiceFirstCheckinFlex(info, options);
   if (built.skipped) return { skipped: true, reason: built.reason };
 
-  return sendLinePushMessage(user.line_user_id, [built.flexMessage], {
+  return sendLinePushMessage(user.line_user_id, built.messages || [built.flexMessage], {
     isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'self_first_checkin',
     userId: user.id || null,
@@ -1496,7 +1681,11 @@ export const sendSelfServiceFirstCheckinNotification = async (info, user, option
 /**
  * Helper to build & send a test preview card for any template_key in templates.js.
  */
-export async function sendTemplateTestPreview(templateKey, user, { overrideDraft = null, staffName = '管理員', staffId = null, pushFn = sendLinePushMessage } = {}) {
+export async function sendTemplateTestPreview(
+  templateKey,
+  user,
+  { overrideDraft = null, staffName = '管理員', staffId = null, pushFn = sendLinePushMessage, httpsOrigin = null } = {}
+) {
   const def = TEMPLATE_KEY_MAP.get(templateKey);
   if (!def) {
     const err = new Error('找不到此通知範本');
@@ -1514,17 +1703,23 @@ export async function sendTemplateTestPreview(templateKey, user, { overrideDraft
     { label: '測試對象', value: user?.name || '員工測試帳號' }
   ];
 
-  const flexMessage = buildBrandFlexMessage({
-    title: `[測試] ${tpl.title}`,
-    subtitle: tpl.subtitle,
-    bodyText: tpl.body_text,
-    infoRows,
-    buttonLabel: tpl.button_label || '前往查看',
-    buttonUrl: `${frontendUrl}/history`,
-    tagText: tpl.tag_text
+  const assembled = await assembleTemplateMessages({
+    mainFlexParams: {
+      title: `[測試] ${tpl.title}`,
+      subtitle: tpl.subtitle,
+      bodyText: tpl.body_text,
+      infoRows,
+      buttonLabel: tpl.button_label || '前往查看',
+      buttonUrl: `${frontendUrl}/history`,
+      tagText: tpl.tag_text
+    },
+    tpl,
+    vars,
+    client: prisma,
+    httpsOrigin
   });
 
-  return pushFn(user.line_user_id, [flexMessage], {
+  return pushFn(user.line_user_id, assembled.messages, {
     isAuto: false,
     eventType: 'template_test',
     userId: user.id || null,

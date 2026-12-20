@@ -17,9 +17,19 @@ import {
 import {
   resolveAutoReplyForEvent,
   validateAutoReplyRulePayload,
+  validateBubblesList,
+  validateQuickRepliesList,
+  buildMessagesFromBubbles,
+  buildStoreLocationBubble,
+  buildQuickReplyItems,
   getDefaultAutoReplySeeds,
   BUILTIN_POSTBACK_OPTIONS
 } from '../services/line/autoReplyEngine.js';
+import {
+  CARD_THEME_PRESETS,
+  validateCardThemePatch,
+  mergeCardTheme
+} from '../services/line/cardTheme.js';
 import {
   resolveSafeMediaPath,
   saveLineMediaBuffer,
@@ -36,7 +46,8 @@ import {
   saveLineAssetBuffer,
   deleteLineAssetFile,
   findQuickRepliesReferencingAsset,
-  findAutoRepliesReferencingAsset
+  findAutoRepliesReferencingAsset,
+  findTemplatesReferencingAsset
 } from '../services/line/assetService.js';
 import {
   TEMPLATE_KEY_MAP,
@@ -434,52 +445,76 @@ export const getLineOverview = async (req, res) => {
   try {
     const now = new Date();
     const monthStart = getTaipeiMonthStartUtc(now);
-    const [globalSetting, token, secret, mediaStats, pushCount, replyCount, failedCount, skippedStaffCount, unreadAgg, upcomingReminders, autoReplyActiveCount] =
-      await Promise.all([
-        prisma.globalSetting.findUnique({ where: { id: 1 } }),
-        getMessagingToken(),
-        getChannelSecret(),
-        getLineMediaStats(prisma),
-        prisma.lineMessageLog.count({
-          where: {
-            direction: 'outbound',
-            delivery_mode: 'push',
-            status: 'sent',
-            event_type: { not: 'admin_reply_attachment' },
-            created_at: { gte: monthStart }
-          }
-        }),
-        prisma.lineMessageLog.count({
-          where: {
-            direction: 'outbound',
-            delivery_mode: 'reply',
-            status: 'sent',
-            event_type: { not: 'admin_reply_attachment' },
-            created_at: { gte: monthStart }
-          }
-        }),
-        prisma.lineMessageLog.count({
-          where: {
-            direction: 'outbound',
-            status: 'failed',
-            event_type: { not: 'admin_reply_attachment' },
-            created_at: { gte: monthStart }
-          }
-        }),
-        prisma.lineMessageLog.count({
-          where: {
-            direction: 'outbound',
-            status: 'skipped_staff',
-            event_type: { not: 'admin_reply_attachment' },
-            created_at: { gte: monthStart }
-          }
-        }),
-        prisma.lineConversation.aggregate({
-          _sum: { unread_count: true }
-        }),
-        previewUpcomingReminders(now, prisma).catch(() => ({ regular: 0, self: 0 })),
-        prisma.lineAutoReplyRule.count({ where: { is_active: true } }).catch(() => 0)
-      ]);
+    const [
+      globalSetting,
+      token,
+      secret,
+      mediaStats,
+      pushCount,
+      replyCount,
+      failedCount,
+      skippedStaffCount,
+      skippedDisabledCount,
+      unreadAgg,
+      upcomingReminders,
+      autoReplyActiveCount,
+      activeQuickRepliesCount,
+      templatesState
+    ] = await Promise.all([
+      prisma.globalSetting.findUnique({ where: { id: 1 } }),
+      getMessagingToken(),
+      getChannelSecret(),
+      getLineMediaStats(prisma),
+      prisma.lineMessageLog.count({
+        where: {
+          direction: 'outbound',
+          delivery_mode: 'push',
+          status: 'sent',
+          event_type: { not: 'admin_reply_attachment' },
+          created_at: { gte: monthStart }
+        }
+      }),
+      prisma.lineMessageLog.count({
+        where: {
+          direction: 'outbound',
+          delivery_mode: 'reply',
+          status: 'sent',
+          event_type: { not: 'admin_reply_attachment' },
+          created_at: { gte: monthStart }
+        }
+      }),
+      prisma.lineMessageLog.count({
+        where: {
+          direction: 'outbound',
+          status: 'failed',
+          event_type: { not: 'admin_reply_attachment' },
+          created_at: { gte: monthStart }
+        }
+      }),
+      prisma.lineMessageLog.count({
+        where: {
+          direction: 'outbound',
+          status: 'skipped_staff',
+          event_type: { not: 'admin_reply_attachment' },
+          created_at: { gte: monthStart }
+        }
+      }),
+      prisma.lineMessageLog.count({
+        where: {
+          direction: 'outbound',
+          status: 'skipped_disabled',
+          event_type: { not: 'admin_reply_attachment' },
+          created_at: { gte: monthStart }
+        }
+      }),
+      prisma.lineConversation.aggregate({
+        _sum: { unread_count: true }
+      }),
+      previewUpcomingReminders(now, prisma).catch(() => ({ regular: 0, self: 0 })),
+      prisma.lineAutoReplyRule.count({ where: { is_active: true } }).catch(() => 0),
+      prisma.lineQuickReply.count({ where: { is_active: true } }).catch(() => 0),
+      getAllLineTemplatesWithState(prisma).catch(() => [])
+    ]);
 
     const safeSetting = sanitizeGlobalSetting(globalSetting);
     const httpsOrigin = resolveLinePublicHttpsOrigin(req);
@@ -493,11 +528,21 @@ export const getLineOverview = async (req, res) => {
           ? `${httpsOrigin}/api/line/webhook`
           : `${proto}://${host}/api/line/webhook`;
 
+    const activeTemplatesCount = templatesState.filter((t) => t.is_enabled).length;
+    const totalTemplatesCount = templatesState.length || TEMPLATE_KEY_MAP.size;
+
     res.json({
       has_token: Boolean(token),
       has_channel_secret: Boolean(secret),
       line_messaging_token_masked: safeSetting?.line_messaging_token_masked || '',
       line_channel_secret_masked: safeSetting?.line_channel_secret_masked || '',
+      line_automation_master_enabled: globalSetting?.line_automation_master_enabled ?? true,
+      line_auto_push_enabled: globalSetting?.line_auto_push_enabled ?? true,
+      line_auto_reply_enabled: globalSetting?.line_auto_reply_enabled ?? true,
+      line_postback_enabled: globalSetting?.line_postback_enabled ?? true,
+      line_card_theme: mergeCardTheme(globalSetting?.line_card_theme_json),
+      line_card_theme_raw: globalSetting?.line_card_theme_json || null,
+      card_theme_presets: CARD_THEME_PRESETS,
       line_auto_notify_booking: Boolean(globalSetting?.line_auto_notify_booking),
       line_auto_notify_cancel: Boolean(globalSetting?.line_auto_notify_cancel),
       line_auto_reminder_regular: Boolean(globalSetting?.line_auto_reminder_regular),
@@ -507,7 +552,13 @@ export const getLineOverview = async (req, res) => {
       line_last_webhook_at: globalSetting?.line_last_webhook_at || null,
       store_latitude: globalSetting?.store_latitude ?? null,
       store_longitude: globalSetting?.store_longitude ?? null,
+      store_address: globalSetting?.store_address || '',
+      store_hours_text: globalSetting?.store_hours_text || '',
       auto_reply_active_count: autoReplyActiveCount,
+      active_auto_replies_count: autoReplyActiveCount,
+      active_quick_replies_count: activeQuickRepliesCount,
+      active_templates_count: activeTemplatesCount,
+      total_templates_count: totalTemplatesCount,
       webhook_url: webhookUrl,
       public_https_origin: httpsOrigin,
       upcoming_reminder_counts: upcomingReminders,
@@ -517,7 +568,8 @@ export const getLineOverview = async (req, res) => {
         push_sent: pushCount,
         reply_sent: replyCount,
         failed: failedCount,
-        skipped_staff: skippedStaffCount
+        skipped_staff: skippedStaffCount,
+        skipped_disabled: skippedDisabledCount
       },
       media_stats: mediaStats
     });
@@ -795,7 +847,7 @@ async function dispatchWithReplyOrPush(conv, messageList, meta) {
   return { deliveryMode, fallbackFromReply };
 }
 
-function buildQuickReplyFlexMessage(quickReply, { httpsOrigin = null, heroAsset = null } = {}) {
+function buildQuickReplyFlexMessage(quickReply, { httpsOrigin = null, heroAsset = null, globalTheme = null } = {}) {
   const mj = quickReply.messages_json && typeof quickReply.messages_json === 'object' ? quickReply.messages_json : {};
   const title = String(mj.title || quickReply.title || '訊息通知').trim().slice(0, 100);
   const subtitle = String(mj.subtitle || '').trim().slice(0, 150);
@@ -810,24 +862,18 @@ function buildQuickReplyFlexMessage(quickReply, { httpsOrigin = null, heroAsset 
     bodyText: bodyText || undefined,
     buttonLabel: buttonLabel && /^https?:\/\//i.test(buttonUrl) ? buttonLabel : undefined,
     buttonUrl: buttonLabel && /^https?:\/\//i.test(buttonUrl) ? buttonUrl : undefined,
-    tagText: tagText || undefined
+    tagText: tagText || undefined,
+    heroUrl: heroAsset && httpsOrigin ? `${httpsOrigin}/api/line/assets/${heroAsset.public_token}` : null,
+    theme: globalTheme,
+    styleOverride: mj.style || null
   });
 
-  if (heroAsset && httpsOrigin && flexMsg?.contents) {
-    flexMsg.contents.hero = {
-      type: 'image',
-      url: `${httpsOrigin}/api/line/assets/${heroAsset.public_token}`,
-      size: 'full',
-      aspectRatio: '20:13',
-      aspectMode: 'cover'
-    };
-  }
   return flexMsg;
 }
 
 /**
  * POST /api/line/admin/conversations/:id/reply
- * Supports content, up to 4 temp images (image_base64s), reusable assets (asset_ids), or quick_reply_id.
+ * Supports content, up to 4 temp images (image_base64s), reusable assets (asset_ids), quick_reply_id, or include_location.
  * LINE Messaging API allows at most 5 message bubbles per Reply/Push call.
  */
 export const replyLineConversation = async (req, res) => {
@@ -846,6 +892,7 @@ export const replyLineConversation = async (req, res) => {
     ? req.body.asset_ids.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)
     : [];
   const quickReplyId = req.body?.quick_reply_id != null ? Number(req.body.quick_reply_id) : null;
+  const includeLocation = Boolean(req.body?.include_location);
 
   try {
     const conv = await prisma.lineConversation.findUnique({ where: { id: convId } });
@@ -871,10 +918,18 @@ export const replyLineConversation = async (req, res) => {
     const requestedAssetIds = [...rawAssetIds];
     let qrText = '';
     let qrHeroAssetId = null;
+    let qrBubbles = [];
+    let qrQuickReplies = null;
+    const isQuickReplyFlex = Boolean(quickReply && quickReply.reply_mode === 'flex');
+    const isQuickReplyBubbles = Boolean(quickReply && quickReply.reply_mode === 'bubbles');
+
     if (quickReply) {
       const mj = quickReply.messages_json && typeof quickReply.messages_json === 'object' ? quickReply.messages_json : {};
-      if (quickReply.reply_mode === 'flex') {
+      if (isQuickReplyFlex) {
         if (mj.hero_asset_id) qrHeroAssetId = Number(mj.hero_asset_id);
+      } else if (isQuickReplyBubbles) {
+        qrBubbles = Array.isArray(mj.bubbles) ? mj.bubbles : [];
+        qrQuickReplies = Array.isArray(mj.quick_replies) ? mj.quick_replies : null;
       } else {
         if (!content && typeof mj.text === 'string' && mj.text.trim()) {
           qrText = mj.text.trim();
@@ -888,7 +943,15 @@ export const replyLineConversation = async (req, res) => {
       }
     }
 
-    const allAssetIdsToLoad = Array.from(new Set([...requestedAssetIds, ...(qrHeroAssetId ? [qrHeroAssetId] : [])]));
+    const qrBubbleAssetIds = [];
+    for (const b of qrBubbles) {
+      if (b?.type === 'image' && b.asset_id) qrBubbleAssetIds.push(Number(b.asset_id));
+      if (b?.type === 'flex' && b.hero_asset_id) qrBubbleAssetIds.push(Number(b.hero_asset_id));
+    }
+
+    const allAssetIdsToLoad = Array.from(
+      new Set([...requestedAssetIds, ...(qrHeroAssetId ? [qrHeroAssetId] : []), ...qrBubbleAssetIds].filter((n) => Number.isInteger(n) && n > 0))
+    );
     const loadedAssets = allAssetIdsToLoad.length > 0
       ? await prisma.lineAsset.findMany({ where: { id: { in: allAssetIdsToLoad } } })
       : [];
@@ -900,9 +963,13 @@ export const replyLineConversation = async (req, res) => {
     }
 
     const effectiveText = content || qrText;
-    const isQuickReplyFlex = Boolean(quickReply && quickReply.reply_mode === 'flex');
     const totalImageBubbles = parsedTempImages.length + requestedAssetIds.length;
-    const totalBubbles = (effectiveText ? 1 : 0) + (isQuickReplyFlex ? 1 : 0) + totalImageBubbles;
+    const totalBubbles =
+      (effectiveText ? 1 : 0) +
+      (isQuickReplyFlex ? 1 : 0) +
+      (isQuickReplyBubbles ? qrBubbles.length : 0) +
+      totalImageBubbles +
+      (includeLocation ? 1 : 0);
 
     if (totalBubbles === 0) {
       return res.status(422).json({ error: '回覆內容或圖片不可皆為空' });
@@ -911,13 +978,15 @@ export const replyLineConversation = async (req, res) => {
       return res.status(422).json({ error: `單次最多只能傳送 5 則 LINE 訊息氣泡（目前共 ${totalBubbles} 則）` });
     }
 
-    const needsHttpsImageOrigin = totalImageBubbles > 0 || Boolean(qrHeroAssetId);
+    const needsHttpsImageOrigin = totalImageBubbles > 0 || Boolean(qrHeroAssetId) || qrBubbleAssetIds.length > 0;
     const httpsOrigin = resolveLinePublicHttpsOrigin(req);
     if (needsHttpsImageOrigin && !httpsOrigin) {
       return res.status(422).json({
         error: '發送圖片或含圖卡片需要設定公開 HTTPS 網域（請於伺服器環境變數設定 PUBLIC_SITE_URL=https://...）'
       });
     }
+
+    const globalSetting = await prisma.globalSetting.findUnique({ where: { id: 1 } }).catch(() => null);
 
     // Persist temp images now that validation passed
     const savedTempImages = [];
@@ -940,8 +1009,38 @@ export const replyLineConversation = async (req, res) => {
 
     if (isQuickReplyFlex && quickReply) {
       const heroAsset = qrHeroAssetId ? assetMap.get(qrHeroAssetId) : null;
-      const flexMsg = buildQuickReplyFlexMessage(quickReply, { httpsOrigin, heroAsset });
+      const flexMsg = buildQuickReplyFlexMessage(quickReply, {
+        httpsOrigin,
+        heroAsset,
+        globalTheme: globalSetting?.line_card_theme_json || null
+      });
       messageList.push(flexMsg);
+    }
+
+    if (isQuickReplyBubbles && qrBubbles.length > 0) {
+      const builtQr = await buildMessagesFromBubbles(qrBubbles, {
+        db: prisma,
+        globalSetting,
+        conv,
+        httpsOrigin,
+        quickRepliesJson: null,
+        maxBubbles: 5
+      });
+      for (const msgItem of builtQr.messages) {
+        messageList.push(msgItem);
+      }
+      for (const aid of qrBubbleAssetIds) {
+        const asset = assetMap.get(aid);
+        if (asset) {
+          summaryImages.push({
+            kind: 'asset',
+            asset_id: asset.id,
+            title: asset.title,
+            public_token: asset.public_token,
+            preview_url: `/api/line/assets/${asset.public_token}`
+          });
+        }
+      }
     }
 
     for (const aid of requestedAssetIds) {
@@ -974,17 +1073,46 @@ export const replyLineConversation = async (req, res) => {
       });
     }
 
+    let locationSummary = null;
+    if (includeLocation) {
+      const locRes = buildStoreLocationBubble(globalSetting);
+      messageList.push(locRes.message);
+      locationSummary = {
+        is_location_bubble: locRes.isLocationBubble,
+        address: globalSetting?.store_address || ''
+      };
+    }
+
+    if (messageList.length > 0 && Array.isArray(qrQuickReplies) && qrQuickReplies.length > 0) {
+      const qrItems = buildQuickReplyItems(qrQuickReplies, {
+        name: conv.display_name || '貴賓',
+        store_address: globalSetting?.store_address || '',
+        store_phone: globalSetting?.store_phone || ''
+      });
+      if (qrItems.length > 0) {
+        messageList[messageList.length - 1] = {
+          ...messageList[messageList.length - 1],
+          quickReply: { items: qrItems }
+        };
+      }
+    }
+
     const summaryPreview = [
       effectiveText,
       isQuickReplyFlex ? `[卡片] ${quickReply.title}` : '',
-      summaryImages.length > 0 ? `[圖片×${summaryImages.length}]` : ''
+      isQuickReplyBubbles ? `[多氣泡] ${quickReply.title}` : '',
+      summaryImages.length > 0 ? `[圖片×${summaryImages.length}]` : '',
+      includeLocation ? '[門市地圖]' : ''
     ].filter(Boolean).join(' ').trim();
 
     const payloadSummaryJson = {
       text: effectiveText || null,
       images: summaryImages,
       quick_reply: quickReply ? { id: quickReply.id, title: quickReply.title, reply_mode: quickReply.reply_mode } : null,
-      flex_title: isQuickReplyFlex ? (quickReply.messages_json?.title || quickReply.title) : null
+      flex_title: isQuickReplyFlex ? (quickReply.messages_json?.title || quickReply.title) : null,
+      include_location: includeLocation,
+      location: locationSummary,
+      bubble_count: messageList.length
     };
 
     const meta = {
@@ -1100,9 +1228,10 @@ export const sendBookingCardToConversation = async (req, res) => {
     const timeRange = sortedSess.length > 0 ? `${sortedSess[0].start_time}-${sortedSess[sortedSess.length - 1].end_time}` : '';
     const dateYmd = sortedSess[0]?.session_date ? toTaipeiDateString(sortedSess[0].session_date) : '';
 
-    let flexMessage;
+    let outgoingMessages = [];
     let cardTitle = '';
     let contentSummary = '';
+    const httpsOrigin = resolveLinePublicHttpsOrigin(req);
 
     if (cardType === 'self_checkin') {
       const [kioskSetting, dailySetting, equips] = await Promise.all([
@@ -1147,9 +1276,9 @@ export const sendBookingCardToConversation = async (req, res) => {
           iron_text: ironStr,
           boards
         },
-        { force: true }
+        { force: true, httpsOrigin }
       );
-      flexMessage = built.flexMessage;
+      outgoingMessages = built.messages || [built.flexMessage];
       cardTitle = built.tpl.title;
       contentSummary = `半自助進門 3 按鈕卡（${bookingRef}）`;
     } else {
@@ -1175,9 +1304,9 @@ export const sendBookingCardToConversation = async (req, res) => {
           total_amount: firstRes.total_amount
         },
         targetUser,
-        { force: true }
+        { force: true, httpsOrigin }
       );
-      flexMessage = built.flexMessage;
+      outgoingMessages = built.messages || [built.flexMessage];
       cardTitle = built.tpl.title;
       contentSummary = `重送預約憑證（${bookingRef}）`;
     }
@@ -1203,7 +1332,7 @@ export const sendBookingCardToConversation = async (req, res) => {
       staffName: req.user?.name || '管理員'
     };
 
-    const dispatchResult = await dispatchWithReplyOrPush(conv, [flexMessage], meta);
+    const dispatchResult = await dispatchWithReplyOrPush(conv, outgoingMessages, meta);
     const latestLog = await prisma.lineMessageLog.findFirst({
       where: { conversation_id: conv.id, direction: 'outbound' },
       orderBy: { id: 'desc' }
@@ -1239,7 +1368,7 @@ export const listLineMessageLogs = async (req, res) => {
       event_type: eventType || { not: 'admin_reply_attachment' }
     };
     if (direction === 'inbound' || direction === 'outbound') where.direction = direction;
-    if (['sent', 'delivered', 'failed', 'skipped_staff'].includes(status)) where.status = status;
+    if (['sent', 'delivered', 'failed', 'skipped_staff', 'skipped_disabled'].includes(status)) where.status = status;
 
     if (/^\d{4}-\d{2}-\d{2}$/.test(startDate) || /^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
       where.created_at = {};
@@ -1518,18 +1647,21 @@ export const deleteLineAsset = async (req, res) => {
       return res.status(404).json({ error: '找不到此素材' });
     }
 
-    const [qrRefs, autoReplyRefs] = await Promise.all([
+    const [qrRefs, autoReplyRefs, templateRefs] = await Promise.all([
       findQuickRepliesReferencingAsset(prisma, assetId),
-      findAutoRepliesReferencingAsset(prisma, assetId)
+      findAutoRepliesReferencingAsset(prisma, assetId),
+      findTemplatesReferencingAsset(prisma, assetId)
     ]);
-    if (qrRefs.length > 0 || autoReplyRefs.length > 0) {
+    if (qrRefs.length > 0 || autoReplyRefs.length > 0 || templateRefs.length > 0) {
       const parts = [];
       if (qrRefs.length > 0) parts.push(`快捷回覆（${qrRefs.map((r) => r.title).join('、')}）`);
       if (autoReplyRefs.length > 0) parts.push(`自動回覆規則（${autoReplyRefs.map((r) => r.name).join('、')}）`);
+      if (templateRefs.length > 0) parts.push(`通知範本（${templateRefs.map((r) => r.name).join('、')}）`);
       return res.status(409).json({
         error: `此素材正被 ${parts.join('及')} 引用，請先解除引用再刪除`,
         referencing_quick_replies: qrRefs,
-        referencing_auto_replies: autoReplyRefs
+        referencing_auto_replies: autoReplyRefs,
+        referencing_templates: templateRefs
       });
     }
 
@@ -1596,14 +1728,62 @@ export const updateLineTemplate = async (req, res) => {
   let bodyVal;
   let tagVal;
   let buttonVal;
+  let heroAssetIdVal;
+  let styleJsonVal;
+  let extraBubblesVal;
+  let quickRepliesVal;
   try {
     titleVal = pickOptionalText('title', '主標題');
     subtitleVal = pickOptionalText('subtitle', '副標題');
     bodyVal = pickOptionalText('body_text', '內文');
     tagVal = pickOptionalText('tag_text', '頂部標籤');
     buttonVal = pickOptionalText('button_label', '按鈕文字');
+
+    if (req.body?.hero_asset_id !== undefined) {
+      if (req.body.hero_asset_id === null || req.body.hero_asset_id === '') {
+        heroAssetIdVal = null;
+      } else {
+        const parsedId = Number(req.body.hero_asset_id);
+        if (!Number.isInteger(parsedId) || parsedId <= 0) {
+          const err = new Error('封面素材 ID 無效');
+          err.status = 422;
+          throw err;
+        }
+        const exists = await prisma.lineAsset.findUnique({ where: { id: parsedId }, select: { id: true } });
+        if (!exists) {
+          const err = new Error(`找不到素材圖片 #${parsedId}`);
+          err.status = 404;
+          throw err;
+        }
+        heroAssetIdVal = parsedId;
+      }
+    }
+
+    if (req.body?.style_json !== undefined) {
+      styleJsonVal = validateCardThemePatch(req.body.style_json, {
+        allowNull: true,
+        fieldName: 'style_json'
+      });
+    }
+
+    if (req.body?.extra_bubbles_json !== undefined) {
+      const cleanExtras = await validateBubblesList(req.body.extra_bubbles_json, {
+        db: prisma,
+        minBubbles: 0,
+        maxBubbles: 4,
+        allowEmpty: true
+      });
+      extraBubblesVal = cleanExtras.length > 0 ? cleanExtras : null;
+    }
+
+    if (req.body?.quick_replies_json !== undefined) {
+      quickRepliesVal = validateQuickRepliesList(req.body.quick_replies_json);
+    }
   } catch (valErr) {
-    return res.status(valErr.status || 422).json({ error: valErr.message });
+    return res.status(valErr.status || 422).json({
+      error: valErr.message,
+      ...(valErr.field ? { field: valErr.field } : {})
+    });
   }
 
   const hasEnabled = req.body?.is_enabled !== undefined;
@@ -1623,6 +1803,10 @@ export const updateLineTemplate = async (req, res) => {
           ...(bodyVal !== undefined ? { body_text: bodyVal } : {}),
           ...(tagVal !== undefined ? { tag_text: tagVal } : {}),
           ...(buttonVal !== undefined ? { button_label: buttonVal } : {}),
+          ...(heroAssetIdVal !== undefined ? { hero_asset_id: heroAssetIdVal } : {}),
+          ...(styleJsonVal !== undefined ? { style_json: styleJsonVal } : {}),
+          ...(extraBubblesVal !== undefined ? { extra_bubbles_json: extraBubblesVal } : {}),
+          ...(quickRepliesVal !== undefined ? { quick_replies_json: quickRepliesVal } : {}),
           updated_by: staffName
         },
         create: {
@@ -1634,6 +1818,10 @@ export const updateLineTemplate = async (req, res) => {
           body_text: bodyVal ?? null,
           tag_text: tagVal ?? null,
           button_label: buttonVal ?? null,
+          hero_asset_id: heroAssetIdVal ?? null,
+          style_json: styleJsonVal ?? null,
+          extra_bubbles_json: extraBubblesVal ?? null,
+          quick_replies_json: quickRepliesVal ?? null,
           updated_by: staffName
         }
       });
@@ -1659,7 +1847,18 @@ export const updateLineTemplate = async (req, res) => {
           },
           scope: 'global'
         });
-      } else if (!existing || titleVal !== undefined || subtitleVal !== undefined || bodyVal !== undefined || tagVal !== undefined || buttonVal !== undefined) {
+      } else if (
+        !existing ||
+        titleVal !== undefined ||
+        subtitleVal !== undefined ||
+        bodyVal !== undefined ||
+        tagVal !== undefined ||
+        buttonVal !== undefined ||
+        heroAssetIdVal !== undefined ||
+        styleJsonVal !== undefined ||
+        extraBubblesVal !== undefined ||
+        quickRepliesVal !== undefined
+      ) {
         await logSettingChange(tx, {
           before: existing ? { template_key: key, is_enabled: existing.is_enabled } : {},
           after: { template_key: key, is_enabled: hasEnabled ? nextEnabled : (existing?.is_enabled ?? def.default_enabled) },
@@ -1733,7 +1932,8 @@ export const testLineTemplate = async (req, res) => {
       overrideDraft: req.body?.draft_override || null,
       staffId: req.user?.id || null,
       staffName: req.user?.name || '管理員',
-      pushFn: getTestPushFn()
+      pushFn: getTestPushFn(),
+      httpsOrigin: resolveLinePublicHttpsOrigin(req)
     });
 
     res.json({ ok: true });
@@ -1759,13 +1959,26 @@ async function validateQuickReplyPayload(body) {
   }
   const shortcut = normalizeShortcut(body?.shortcut);
   const category = String(body?.category || 'general').trim().slice(0, 30) || 'general';
-  const replyMode = body?.reply_mode === 'flex' ? 'flex' : 'messages';
+  const rawMode = String(body?.reply_mode || 'messages').trim();
+  const replyMode = ['flex', 'bubbles', 'messages'].includes(rawMode) ? rawMode : 'messages';
   const sortOrder = Number.isInteger(Number(body?.sort_order)) ? Number(body.sort_order) : 0;
   const isActive = body?.is_active !== false;
   const mjRaw = body?.messages_json && typeof body.messages_json === 'object' ? body.messages_json : {};
 
   let messagesJson;
-  if (replyMode === 'flex') {
+  if (replyMode === 'bubbles') {
+    const cleanBubbles = await validateBubblesList(mjRaw.bubbles, {
+      db: prisma,
+      minBubbles: 1,
+      maxBubbles: 5,
+      allowEmpty: false
+    });
+    const cleanQuickReplies = validateQuickRepliesList(mjRaw.quick_replies);
+    messagesJson = {
+      bubbles: cleanBubbles,
+      quick_replies: cleanQuickReplies
+    };
+  } else if (replyMode === 'flex') {
     const flexTitle = String(mjRaw.title || '').trim();
     if (!flexTitle || flexTitle.length > 100) {
       const err = new Error('卡片主標題必須為 1 至 100 字');
@@ -1788,6 +2001,10 @@ async function validateQuickReplyPayload(body) {
       err.status = 422;
       throw err;
     }
+    const style = mjRaw.style !== undefined
+      ? validateCardThemePatch(mjRaw.style, { allowNull: true, fieldName: 'style' })
+      : null;
+
     messagesJson = {
       title: flexTitle,
       subtitle: String(mjRaw.subtitle || '').trim().slice(0, 150),
@@ -1795,7 +2012,8 @@ async function validateQuickReplyPayload(body) {
       tag_text: String(mjRaw.tag_text || '').trim().slice(0, 40),
       hero_asset_id: heroAssetId,
       button_label: buttonLabel,
-      button_url: buttonUrl
+      button_url: buttonUrl,
+      ...(style ? { style } : {})
     };
   } else {
     const text = String(mjRaw.text || '').trim().slice(0, 2000);
@@ -1864,7 +2082,15 @@ export const listLineQuickReplies = async (req, res) => {
 
     const quickReplies = rows.map((r) => {
       const mj = r.messages_json && typeof r.messages_json === 'object' ? r.messages_json : {};
-      const resolvedAssets = Array.isArray(mj.asset_ids) ? mj.asset_ids.map((id) => assetMap.get(Number(id))).filter(Boolean) : [];
+      let resolvedAssets = Array.isArray(mj.asset_ids) ? mj.asset_ids.map((id) => assetMap.get(Number(id))).filter(Boolean) : [];
+      if (r.reply_mode === 'bubbles' && Array.isArray(mj.bubbles)) {
+        const bubbleAssetIds = [];
+        for (const b of mj.bubbles) {
+          if (b?.type === 'image' && b.asset_id) bubbleAssetIds.push(Number(b.asset_id));
+          if (b?.type === 'flex' && b.hero_asset_id) bubbleAssetIds.push(Number(b.hero_asset_id));
+        }
+        resolvedAssets = Array.from(new Set(bubbleAssetIds)).map((id) => assetMap.get(id)).filter(Boolean);
+      }
       const resolvedHero = mj.hero_asset_id ? assetMap.get(Number(mj.hero_asset_id)) || null : null;
       return {
         ...r,

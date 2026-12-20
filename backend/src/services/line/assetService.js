@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import prisma from '../../prismaClient.js';
 import { toTaipeiDateString } from '../../../../shared/time.js';
+import { TEMPLATE_KEY_MAP } from './templates.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -163,6 +164,11 @@ export async function findQuickRepliesReferencingAsset(db = prisma, assetId) {
     if (!matched && Number(mj.hero_asset_id) === idNum) {
       matched = true;
     }
+    if (!matched && Array.isArray(mj.bubbles)) {
+      matched = mj.bubbles.some(
+        (b) => b && (Number(b.asset_id) === idNum || Number(b.hero_asset_id) === idNum)
+      );
+    }
     if (matched) {
       refs.push({ id: row.id, title: row.title });
     }
@@ -189,6 +195,31 @@ export async function findAutoRepliesReferencingAsset(db = prisma, assetId) {
     );
     if (matched) {
       refs.push({ id: row.id, name: row.name });
+    }
+  }
+  return refs;
+}
+
+/**
+ * Find any LineMessageTemplate rows whose hero_asset_id or extra_bubbles_json references assetId.
+ */
+export async function findTemplatesReferencingAsset(db = prisma, assetId) {
+  const idNum = Number(assetId);
+  if (!Number.isInteger(idNum) || idNum <= 0 || !db?.lineMessageTemplate?.findMany) return [];
+
+  const rows = await db.lineMessageTemplate.findMany({
+    select: { template_key: true, hero_asset_id: true, extra_bubbles_json: true }
+  });
+
+  const refs = [];
+  for (const row of rows) {
+    const extras = Array.isArray(row.extra_bubbles_json) ? row.extra_bubbles_json : [];
+    const matched =
+      Number(row.hero_asset_id) === idNum ||
+      extras.some((b) => b && (Number(b.asset_id) === idNum || Number(b.hero_asset_id) === idNum));
+    if (matched) {
+      const def = TEMPLATE_KEY_MAP.get(row.template_key);
+      refs.push({ template_key: row.template_key, name: def?.name || row.template_key });
     }
   }
   return refs;

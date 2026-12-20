@@ -370,11 +370,26 @@ export async function resolveLineTemplate(templateKey, vars = {}, client = prism
     if (overrideDraft && typeof overrideDraft[field] === 'string' && overrideDraft[field].trim()) {
       return overrideDraft[field].trim();
     }
-    if (dbRow && typeof dbRow[field] === 'string' && dbRow[field].trim()) {
+    if (!overrideDraft && dbRow && typeof dbRow[field] === 'string' && dbRow[field].trim()) {
       return dbRow[field].trim();
     }
     return def.defaults[field] || '';
   };
+
+  if (client && overrideDraft && (
+    overrideDraft.hero_asset_id === undefined ||
+    overrideDraft.style_json === undefined ||
+    overrideDraft.extra_bubbles_json === undefined ||
+    overrideDraft.quick_replies_json === undefined
+  )) {
+    try {
+      dbRow = await client.lineMessageTemplate?.findUnique?.({
+        where: { template_key: templateKey }
+      });
+    } catch {
+      dbRow = null;
+    }
+  }
 
   let isEnabled = def.default_enabled;
   if (def.global_switch) {
@@ -393,6 +408,19 @@ export async function resolveLineTemplate(templateKey, vars = {}, client = prism
 
   const templateRowDisabled = Boolean(dbRow && dbRow.is_enabled === false);
 
+  const resolvedHeroAssetId = overrideDraft && overrideDraft.hero_asset_id !== undefined
+    ? (overrideDraft.hero_asset_id ? Number(overrideDraft.hero_asset_id) : null)
+    : (dbRow?.hero_asset_id ?? null);
+  const resolvedStyleJson = overrideDraft && overrideDraft.style_json !== undefined
+    ? (overrideDraft.style_json || null)
+    : (dbRow?.style_json ?? null);
+  const resolvedExtraBubbles = overrideDraft && overrideDraft.extra_bubbles_json !== undefined
+    ? (Array.isArray(overrideDraft.extra_bubbles_json) ? overrideDraft.extra_bubbles_json : [])
+    : (Array.isArray(dbRow?.extra_bubbles_json) ? dbRow.extra_bubbles_json : []);
+  const resolvedQuickReplies = overrideDraft && overrideDraft.quick_replies_json !== undefined
+    ? (Array.isArray(overrideDraft.quick_replies_json) ? overrideDraft.quick_replies_json : [])
+    : (Array.isArray(dbRow?.quick_replies_json) ? dbRow.quick_replies_json : []);
+
   return {
     template_key: templateKey,
     category: def.category,
@@ -404,7 +432,11 @@ export async function resolveLineTemplate(templateKey, vars = {}, client = prism
     subtitle: clampField(renderTemplateString(pickVal('subtitle'), vars), TEMPLATE_FIELD_LIMITS.subtitle),
     body_text: clampField(renderTemplateString(pickVal('body_text'), vars), TEMPLATE_FIELD_LIMITS.body_text),
     tag_text: clampField(renderTemplateString(pickVal('tag_text'), vars), TEMPLATE_FIELD_LIMITS.tag_text),
-    button_label: clampField(renderTemplateString(pickVal('button_label'), vars), TEMPLATE_FIELD_LIMITS.button_label)
+    button_label: clampField(renderTemplateString(pickVal('button_label'), vars), TEMPLATE_FIELD_LIMITS.button_label),
+    hero_asset_id: resolvedHeroAssetId,
+    style_json: resolvedStyleJson,
+    extra_bubbles_json: resolvedExtraBubbles,
+    quick_replies_json: resolvedQuickReplies
   };
 }
 
@@ -412,7 +444,7 @@ export async function resolveLineTemplate(templateKey, vars = {}, client = prism
  * Return all 12 templates merged with DB overrides & GlobalSetting switches for Admin UI.
  */
 export async function getAllLineTemplatesWithState(client = prisma) {
-  const [rows, gs] = await Promise.all([
+  const [rows, gs, assets] = await Promise.all([
     client.lineMessageTemplate?.findMany?.().catch(() => []) ?? [],
     client.globalSetting?.findUnique?.({
       where: { id: 1 },
@@ -422,10 +454,14 @@ export async function getAllLineTemplatesWithState(client = prisma) {
         line_auto_reminder_regular: true,
         line_auto_reminder_self: true
       }
-    }).catch(() => null)
+    }).catch(() => null),
+    client.lineAsset?.findMany?.({
+      select: { id: true, title: true, public_token: true }
+    }).catch(() => []) ?? []
   ]);
 
   const rowMap = new Map((rows || []).map((r) => [r.template_key, r]));
+  const assetMap = new Map((assets || []).map((a) => [a.id, a]));
 
   return DEFAULT_LINE_TEMPLATES.map((def) => {
     const dbRow = rowMap.get(def.template_key) || null;
@@ -436,6 +472,9 @@ export async function getAllLineTemplatesWithState(client = prisma) {
     const isEnabled = switchEnabled !== null
       ? switchEnabled
       : (dbRow ? Boolean(dbRow.is_enabled) : def.default_enabled);
+
+    const heroAssetId = dbRow?.hero_asset_id ?? null;
+    const heroAsset = heroAssetId ? assetMap.get(Number(heroAssetId)) : null;
 
     return {
       template_key: def.template_key,
@@ -449,6 +488,11 @@ export async function getAllLineTemplatesWithState(client = prisma) {
       body_text: dbRow?.body_text || '',
       tag_text: dbRow?.tag_text || '',
       button_label: dbRow?.button_label || '',
+      hero_asset_id: heroAssetId,
+      hero_asset_preview_url: heroAsset ? `/api/line/assets/${heroAsset.public_token}` : null,
+      style_json: dbRow?.style_json ?? null,
+      extra_bubbles_json: Array.isArray(dbRow?.extra_bubbles_json) ? dbRow.extra_bubbles_json : [],
+      quick_replies_json: Array.isArray(dbRow?.quick_replies_json) ? dbRow.quick_replies_json : [],
       defaults: { ...def.defaults },
       variables: def.variables,
       updated_by: dbRow?.updated_by || null,
