@@ -106,6 +106,8 @@ export default function CheckoutWorkbench({
   const [addonTarget, setAddonTarget] = useState(1); // 1 = person 1, 'order' = order
   const [customAddonName, setCustomAddonName] = useState('');
   const [customAddonPrice, setCustomAddonPrice] = useState(30);
+  const [customAddonQty, setCustomAddonQty] = useState(1);
+  const [addonQtyDrafts, setAddonQtyDrafts] = useState({});
   const [showCustomAddonInput, setShowCustomAddonInput] = useState(false);
 
   // Discount & promo inputs
@@ -927,7 +929,21 @@ export default function CheckoutWorkbench({
   };
 
   // Addons handling
-  const handleAddPreset = (preset) => {
+  const getPresetTargetQty = (presetName) => {
+    if (addonTarget === 'order') {
+      return (draftState?.order_addons || [])
+        .filter(a => a.name === presetName)
+        .reduce((sum, a) => sum + (Number(a.qty) || 0), 0);
+    }
+    const pNo = Number(addonTarget);
+    const pDraft = (draftState?.persons || []).find(p => p.person_no === pNo);
+    return (pDraft?.addons || [])
+      .filter(a => a.name === presetName)
+      .reduce((sum, a) => sum + (Number(a.qty) || 0), 0);
+  };
+
+  const handleAddPreset = (preset, addQty = 1) => {
+    const delta = Math.max(1, Math.min(99, parseInt(addQty, 10) || 1));
     if (addonTarget === 'order') {
       const hasAnyPaid = (billData?.payments || []).some(p => p.status === 'valid' && (p.kind === 'charge' || p.kind === 'waive' || p.kind === 'pass')) ||
         (billData?.status?.covered > 0) ||
@@ -937,13 +953,16 @@ export default function CheckoutWorkbench({
         const list = [...(prev.order_addons || [])];
         const existingIdx = list.findIndex(a => a.name === preset.name && Boolean(a.added_after_payment) === Boolean(hasAnyPaid));
         if (existingIdx >= 0) {
-          list[existingIdx] = { ...list[existingIdx], qty: list[existingIdx].qty + 1 };
+          list[existingIdx] = {
+            ...list[existingIdx],
+            qty: Math.min(99, (Number(list[existingIdx].qty) || 0) + delta)
+          };
         } else {
           list.push({
             key: `order-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
             name: preset.name,
             price: Number(preset.price) || 0,
-            qty: 1,
+            qty: delta,
             added_after_payment: hasAnyPaid,
             include_paid: false,
             split: { mode: prev.split_mode || 'proportional' },
@@ -961,13 +980,16 @@ export default function CheckoutWorkbench({
         const aList = [...(curr.addons || [])];
         const existingIdx = aList.findIndex(a => a.name === preset.name);
         if (existingIdx >= 0) {
-          aList[existingIdx] = { ...aList[existingIdx], qty: aList[existingIdx].qty + 1 };
+          aList[existingIdx] = {
+            ...aList[existingIdx],
+            qty: Math.min(99, (Number(aList[existingIdx].qty) || 0) + delta)
+          };
         } else {
           aList.push({
             key: `p${pNo}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
             name: preset.name,
             price: Number(preset.price) || 0,
-            qty: 1
+            qty: delta
           });
         }
         const updated = { ...curr, addons: aList };
@@ -980,9 +1002,48 @@ export default function CheckoutWorkbench({
 
   const handleAddCustomAddon = () => {
     if (!customAddonName.trim()) return;
-    handleAddPreset({ name: customAddonName.trim(), price: Number(customAddonPrice) || 0 });
+    const qty = Math.max(1, Math.min(99, parseInt(customAddonQty, 10) || 1));
+    handleAddPreset({ name: customAddonName.trim(), price: Number(customAddonPrice) || 0 }, qty);
     setCustomAddonName('');
+    setCustomAddonQty(1);
     setShowCustomAddonInput(false);
+  };
+
+  const handleUpdateAddonQty = (isOrder, pNo, addonKey, nextQty) => {
+    const parsed = parseInt(nextQty, 10);
+    if (Number.isNaN(parsed)) return;
+    if (parsed <= 0) {
+      setAddonQtyDrafts(prev => {
+        if (!(addonKey in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[addonKey];
+        return copy;
+      });
+      handleRemoveAddon(isOrder, pNo, addonKey);
+      return;
+    }
+    const clamped = Math.min(99, parsed);
+    if (isOrder) {
+      updateDraft(prev => ({
+        ...prev,
+        order_addons: (prev.order_addons || []).map(a =>
+          a.key === addonKey ? { ...a, qty: clamped } : a
+        )
+      }));
+    } else {
+      updateDraft(prev => {
+        const pList = [...(prev.persons || [])];
+        const idx = pList.findIndex(p => p.person_no === pNo);
+        if (idx < 0) return prev;
+        pList[idx] = {
+          ...pList[idx],
+          addons: (pList[idx].addons || []).map(a =>
+            a.key === addonKey ? { ...a, qty: clamped } : a
+          )
+        };
+        return { ...prev, persons: pList };
+      });
+    }
   };
 
   const handleRemoveAddon = (isOrder, pNo, addonKey) => {
@@ -1324,19 +1385,34 @@ export default function CheckoutWorkbench({
 
       {/* Preset Chips */}
       <div className="flex flex-wrap gap-2 pt-1">
-        {(billData?.addon_presets || []).map((preset) => (
-          <button
-            key={preset.id || preset.name}
-            data-testid={`addon-preset-${preset.name}`}
-            type="button"
-            onClick={() => handleAddPreset(preset)}
-            className="px-3 py-1.5 rounded-xl border border-sg-line bg-sg-paper/60 hover:bg-sg-brown-soft hover:border-sg-brown text-[12px] font-bold text-sg-ink flex items-center gap-1.5 transition"
-          >
-            <Plus className="w-3.5 h-3.5 text-sg-brown" />
-            <span>{preset.name}</span>
-            <span className="text-sg-muted font-num">NT${preset.price}</span>
-          </button>
-        ))}
+        {(billData?.addon_presets || []).map((preset) => {
+          const targetQty = getPresetTargetQty(preset.name);
+          return (
+            <button
+              key={preset.id || preset.name}
+              data-testid={`addon-preset-${preset.name}`}
+              type="button"
+              onClick={() => handleAddPreset(preset)}
+              className={`px-3 py-1.5 rounded-xl border text-[12px] font-bold text-sg-ink flex items-center gap-1.5 transition ${
+                targetQty > 0
+                  ? 'border-sg-brown bg-sg-brown-soft/70 hover:bg-sg-brown-soft'
+                  : 'border-sg-line bg-sg-paper/60 hover:bg-sg-brown-soft hover:border-sg-brown'
+              }`}
+            >
+              <Plus className="w-3.5 h-3.5 text-sg-brown" />
+              <span>{preset.name}</span>
+              <span className="text-sg-muted font-num">NT${preset.price}</span>
+              {targetQty > 0 && (
+                <span
+                  data-testid={`addon-preset-qty-${preset.name}`}
+                  className="ml-0.5 px-1.5 py-0.5 rounded-full bg-sg-brown text-white text-[10px] font-black font-num leading-none"
+                >
+                  ×{targetQty}
+                </span>
+              )}
+            </button>
+          );
+        })}
 
         <button
           type="button"
@@ -1349,22 +1425,38 @@ export default function CheckoutWorkbench({
 
       {/* Custom Addon Input */}
       {showCustomAddonInput && (
-        <div className="flex items-center gap-2 p-3 bg-sg-paper/50 rounded-xl border border-sg-line">
+        <div className="flex flex-wrap items-center gap-2 p-3 bg-sg-paper/50 rounded-xl border border-sg-line">
           <input
             type="text"
+            data-testid="custom-addon-name-input"
             value={customAddonName}
             onChange={(e) => setCustomAddonName(e.target.value)}
             placeholder="品名，例如：客製燙布貼"
-            className="flex-1 px-3 py-1.5 rounded-xl border border-sg-line text-[13px]"
+            className="flex-1 min-w-[140px] px-3 py-1.5 rounded-xl border border-sg-line text-[13px] bg-white"
           />
           <input
             type="number"
+            data-testid="custom-addon-price-input"
+            min={0}
             value={customAddonPrice}
             onChange={(e) => setCustomAddonPrice(e.target.value)}
-            placeholder="金額"
-            className="w-24 px-3 py-1.5 rounded-xl border border-sg-line text-[13px]"
+            placeholder="單價"
+            className="w-24 px-3 py-1.5 rounded-xl border border-sg-line text-[13px] bg-white font-num"
           />
-          <Button variant="primary" size="sm" onClick={handleAddCustomAddon}>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[12px] font-bold text-sg-muted">數量</span>
+            <input
+              type="number"
+              data-testid="custom-addon-qty-input"
+              min={1}
+              max={99}
+              step={1}
+              value={customAddonQty}
+              onChange={(e) => setCustomAddonQty(e.target.value)}
+              className="w-16 px-2 py-1.5 rounded-xl border border-sg-line text-[13px] text-center bg-white font-num font-bold"
+            />
+          </div>
+          <Button variant="primary" size="sm" data-testid="custom-addon-add-btn" onClick={handleAddCustomAddon}>
             加入
           </Button>
         </div>
@@ -1380,24 +1472,82 @@ export default function CheckoutWorkbench({
           {(draftState?.order_addons || []).map((a) => {
             const firstPaidPerson = (billData?.bill?.persons || []).find(p => p.paid || p.is_paid || p.is_frozen);
             const paidPersonTag = firstPaidPerson ? `第 ${firstPaidPerson.person_no} 位付款後才加` : '付款後才加';
+            const draftVal = addonQtyDrafts[a.key];
             return (
               <div
                 key={a.key}
-                className="flex items-center justify-between p-2 rounded-xl bg-sg-paper/40 border border-sg-line text-[12px]"
+                className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-sg-paper/40 border border-sg-line text-[12px]"
               >
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-sg-ink">{a.name} ×{a.qty}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-sg-paper border border-sg-line text-[10px] text-sg-muted">
+                <div className="flex items-center gap-2 flex-wrap min-w-0">
+                  <span className="font-bold text-sg-ink">{a.name}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-sg-paper border border-sg-line text-[10px] text-sg-muted whitespace-nowrap">
                     整單共同
                   </span>
                   {a.added_after_payment && (
-                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">
+                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold whitespace-nowrap">
                       {paidPersonTag}
                     </span>
                   )}
-                  <span className="font-num text-sg-muted">NT${a.price * a.qty}</span>
+                  <span className="font-num text-sg-muted whitespace-nowrap">
+                    NT${a.price} × {a.qty} = <strong className="text-sg-ink">NT${a.price * a.qty}</strong>
+                  </span>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 ml-auto shrink-0">
+                  <div className="inline-flex items-center rounded-lg border border-sg-line bg-white overflow-hidden">
+                    <button
+                      type="button"
+                      data-testid={`addon-qty-minus-order-${a.name}`}
+                      onClick={() => handleUpdateAddonQty(true, null, a.key, (Number(a.qty) || 1) - 1)}
+                      className="w-7 h-7 flex items-center justify-center text-sg-ink hover:bg-sg-paper transition"
+                      aria-label={`減少 ${a.name} 數量`}
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <input
+                      type="number"
+                      min={0}
+                      max={99}
+                      step={1}
+                      data-testid={`addon-qty-input-order-${a.name}`}
+                      value={draftVal !== undefined ? draftVal : String(a.qty)}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === '') {
+                          setAddonQtyDrafts(prev => ({ ...prev, [a.key]: '' }));
+                          return;
+                        }
+                        const num = parseInt(raw, 10);
+                        if (Number.isNaN(num)) return;
+                        setAddonQtyDrafts(prev => {
+                          if (!(a.key in prev)) return prev;
+                          const copy = { ...prev };
+                          delete copy[a.key];
+                          return copy;
+                        });
+                        handleUpdateAddonQty(true, null, a.key, num);
+                      }}
+                      onBlur={() => {
+                        setAddonQtyDrafts(prev => {
+                          if (!(a.key in prev)) return prev;
+                          const copy = { ...prev };
+                          delete copy[a.key];
+                          return copy;
+                        });
+                      }}
+                      aria-label={`${a.name} 數量`}
+                      className="w-10 h-7 text-center font-num font-bold text-[12px] border-x border-sg-line focus:outline-none focus:bg-sg-brown-soft/40 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                    <button
+                      type="button"
+                      data-testid={`addon-qty-plus-order-${a.name}`}
+                      disabled={(Number(a.qty) || 1) >= 99}
+                      onClick={() => handleUpdateAddonQty(true, null, a.key, (Number(a.qty) || 1) + 1)}
+                      className="w-7 h-7 flex items-center justify-center text-sg-ink hover:bg-sg-paper disabled:opacity-40 transition"
+                      aria-label={`增加 ${a.name} 數量`}
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
                   <button
                     type="button"
                     data-testid="open-shared-split-panel-btn-workbench"
@@ -1405,7 +1555,7 @@ export default function CheckoutWorkbench({
                       setSelectedSharedAddonKey(a.key);
                       setShowSharedSplitPanel(true);
                     }}
-                    className="px-2 py-0.5 rounded text-[11px] font-bold text-sg-brown bg-sg-brown-soft hover:bg-sg-brown/20 transition cursor-pointer"
+                    className="px-2 py-1 rounded-lg text-[11px] font-bold text-sg-brown bg-sg-brown-soft hover:bg-sg-brown/20 transition cursor-pointer whitespace-nowrap"
                   >
                     改分攤
                   </button>
@@ -1413,6 +1563,7 @@ export default function CheckoutWorkbench({
                     type="button"
                     onClick={() => handleRemoveAddon(true, null, a.key)}
                     className="text-sg-danger hover:opacity-80 p-1"
+                    aria-label={`移除 ${a.name}`}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -1422,27 +1573,95 @@ export default function CheckoutWorkbench({
           })}
           {/* Per person */}
           {persons.map(p => (
-            (p.addons || []).map(a => (
-              <div
-                key={a.key}
-                className="flex items-center justify-between p-2 rounded-xl bg-sg-paper/40 border border-sg-line text-[12px]"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-sg-ink">{a.name} ×{a.qty}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-sg-brown-soft text-[10px] text-sg-brown font-bold">
-                    第 {p.person_no} 位
-                  </span>
-                  <span className="font-num text-sg-muted">NT${a.price * a.qty}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleRemoveAddon(false, p.person_no, a.key)}
-                  className="text-sg-danger hover:opacity-80 p-1"
+            (p.addons || []).map(a => {
+              const scopeTag = `p${p.person_no}`;
+              const draftVal = addonQtyDrafts[a.key];
+              const isFrozen = Boolean(p.is_frozen);
+              return (
+                <div
+                  key={a.key}
+                  className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-sg-paper/40 border border-sg-line text-[12px]"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))
+                  <div className="flex items-center gap-2 flex-wrap min-w-0">
+                    <span className="font-bold text-sg-ink">{a.name}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-sg-brown-soft text-[10px] text-sg-brown font-bold whitespace-nowrap">
+                      第 {p.person_no} 位
+                    </span>
+                    <span className="font-num text-sg-muted whitespace-nowrap">
+                      NT${a.price} × {a.qty} = <strong className="text-sg-ink">NT${a.price * a.qty}</strong>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 ml-auto shrink-0">
+                    <div className="inline-flex items-center rounded-lg border border-sg-line bg-white overflow-hidden">
+                      <button
+                        type="button"
+                        disabled={isFrozen}
+                        data-testid={`addon-qty-minus-${scopeTag}-${a.name}`}
+                        onClick={() => handleUpdateAddonQty(false, p.person_no, a.key, (Number(a.qty) || 1) - 1)}
+                        className="w-7 h-7 flex items-center justify-center text-sg-ink hover:bg-sg-paper disabled:opacity-40 transition"
+                        aria-label={`減少 ${a.name} 數量`}
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <input
+                        type="number"
+                        min={0}
+                        max={99}
+                        step={1}
+                        disabled={isFrozen}
+                        data-testid={`addon-qty-input-${scopeTag}-${a.name}`}
+                        value={draftVal !== undefined ? draftVal : String(a.qty)}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (raw === '') {
+                            setAddonQtyDrafts(prev => ({ ...prev, [a.key]: '' }));
+                            return;
+                          }
+                          const num = parseInt(raw, 10);
+                          if (Number.isNaN(num)) return;
+                          setAddonQtyDrafts(prev => {
+                            if (!(a.key in prev)) return prev;
+                            const copy = { ...prev };
+                            delete copy[a.key];
+                            return copy;
+                          });
+                          handleUpdateAddonQty(false, p.person_no, a.key, num);
+                        }}
+                        onBlur={() => {
+                          setAddonQtyDrafts(prev => {
+                            if (!(a.key in prev)) return prev;
+                            const copy = { ...prev };
+                            delete copy[a.key];
+                            return copy;
+                          });
+                        }}
+                        aria-label={`${a.name} 數量`}
+                        className="w-10 h-7 text-center font-num font-bold text-[12px] border-x border-sg-line disabled:opacity-50 focus:outline-none focus:bg-sg-brown-soft/40 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={isFrozen || (Number(a.qty) || 1) >= 99}
+                        data-testid={`addon-qty-plus-${scopeTag}-${a.name}`}
+                        onClick={() => handleUpdateAddonQty(false, p.person_no, a.key, (Number(a.qty) || 1) + 1)}
+                        className="w-7 h-7 flex items-center justify-center text-sg-ink hover:bg-sg-paper disabled:opacity-40 transition"
+                        aria-label={`增加 ${a.name} 數量`}
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isFrozen}
+                      onClick={() => handleRemoveAddon(false, p.person_no, a.key)}
+                      className="text-sg-danger hover:opacity-80 disabled:opacity-40 p-1"
+                      aria-label={`移除 ${a.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
           ))}
         </div>
       )}

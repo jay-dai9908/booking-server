@@ -101,6 +101,7 @@ export default function SplitCollectView({
   const [selectedAddons, setSelectedAddons] = useState(() => ({
     [addonPresets[0]?.name || '鑰匙圈']: 1
   }));
+  const [supplementAddonDrafts, setSupplementAddonDrafts] = useState({});
   const [refundMethod, setRefundMethod] = useState('cash');
   const [selectedPassPaymentId, setSelectedPassPaymentId] = useState(null);
   const [selectedCashPaymentId, setSelectedCashPaymentId] = useState(null);
@@ -1130,10 +1131,11 @@ export default function SplitCollectView({
             {supplementType === 'addon' && (
               <div className="space-y-2">
                 <label className="block text-[12px] font-bold text-sg-ink">選擇加購品項與數量</label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {addonPresets.map((preset) => {
                     const qty = selectedAddons[preset.name] || 0;
                     const isSelected = qty > 0;
+                    const draftVal = supplementAddonDrafts[preset.name];
                     return (
                       <div
                         key={preset.id || preset.name}
@@ -1145,22 +1147,34 @@ export default function SplitCollectView({
                         }`}
                       >
                         <div
-                          className="flex-1 cursor-pointer select-none"
+                          className="flex-1 min-w-0 cursor-pointer select-none"
                           onClick={() => {
+                            setSupplementAddonDrafts(prev => {
+                              if (!(preset.name in prev)) return prev;
+                              const copy = { ...prev };
+                              delete copy[preset.name];
+                              return copy;
+                            });
                             setSelectedAddons(prev => ({
                               ...prev,
-                              [preset.name]: (prev[preset.name] || 0) + 1
+                              [preset.name]: Math.min(99, (prev[preset.name] || 0) + 1)
                             }));
                           }}
                         >
-                          <div className="text-[13px] font-bold text-sg-ink">{preset.name}</div>
+                          <div className="text-[13px] font-bold text-sg-ink truncate">{preset.name}</div>
                           <div className="text-[12px] text-sg-muted font-num">NT${preset.price}</div>
                         </div>
                         {isSelected ? (
-                          <div className="flex items-center gap-1.5 ml-2">
+                          <div className="flex items-center gap-1 ml-2 shrink-0">
                             <button
                               type="button"
                               onClick={() => {
+                                setSupplementAddonDrafts(prev => {
+                                  if (!(preset.name in prev)) return prev;
+                                  const copy = { ...prev };
+                                  delete copy[preset.name];
+                                  return copy;
+                                });
                                 setSelectedAddons(prev => {
                                   const currentQty = prev[preset.name] || 0;
                                   if (currentQty <= 1) {
@@ -1172,19 +1186,69 @@ export default function SplitCollectView({
                                 });
                               }}
                               className="w-6 h-6 rounded-lg bg-white border border-sg-line flex items-center justify-center font-bold text-sg-ink hover:bg-sg-paper text-[12px]"
+                              aria-label={`減少 ${preset.name} 數量`}
                             >
                               −
                             </button>
-                            <span className="w-5 text-center font-bold text-[13px] font-num">{qty}</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={99}
+                              step={1}
+                              data-testid={`supplement-addon-qty-input-${preset.name}`}
+                              value={draftVal !== undefined ? draftVal : String(qty)}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw === '') {
+                                  setSupplementAddonDrafts(prev => ({ ...prev, [preset.name]: '' }));
+                                  return;
+                                }
+                                const val = parseInt(raw, 10);
+                                if (Number.isNaN(val)) return;
+                                setSupplementAddonDrafts(prev => {
+                                  if (!(preset.name in prev)) return prev;
+                                  const copy = { ...prev };
+                                  delete copy[preset.name];
+                                  return copy;
+                                });
+                                setSelectedAddons(prev => {
+                                  if (val <= 0) {
+                                    const copy = { ...prev };
+                                    delete copy[preset.name];
+                                    return copy;
+                                  }
+                                  return { ...prev, [preset.name]: Math.min(99, val) };
+                                });
+                              }}
+                              onBlur={() => {
+                                setSupplementAddonDrafts(prev => {
+                                  if (!(preset.name in prev)) return prev;
+                                  const copy = { ...prev };
+                                  delete copy[preset.name];
+                                  return copy;
+                                });
+                              }}
+                              aria-label={`${preset.name} 數量`}
+                              className="w-9 h-6 rounded-lg bg-white border border-sg-line text-center font-bold text-[12px] font-num focus:outline-none focus:border-sg-brown [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            />
                             <button
                               type="button"
+                              disabled={qty >= 99}
                               onClick={() => {
+                                setSupplementAddonDrafts(prev => {
+                                  if (!(preset.name in prev)) return prev;
+                                  const copy = { ...prev };
+                                  delete copy[preset.name];
+                                  return copy;
+                                });
                                 setSelectedAddons(prev => ({
                                   ...prev,
-                                  [preset.name]: (prev[preset.name] || 0) + 1
+                                  [preset.name]: Math.min(99, (prev[preset.name] || 0) + 1)
                                 }));
                               }}
-                              className="w-6 h-6 rounded-lg bg-white border border-sg-line flex items-center justify-center font-bold text-sg-ink hover:bg-sg-paper text-[12px]"
+                              className="w-6 h-6 rounded-lg bg-white border border-sg-line flex items-center justify-center font-bold text-sg-ink hover:bg-sg-paper disabled:opacity-40 text-[12px]"
+                              aria-label={`增加 ${preset.name} 數量`}
                             >
                               +
                             </button>
@@ -1198,7 +1262,7 @@ export default function SplitCollectView({
                                 [preset.name]: 1
                               }));
                             }}
-                            className="px-2 py-1 rounded-lg border border-sg-line bg-white hover:bg-sg-paper text-[11px] font-bold text-sg-ink"
+                            className="px-2 py-1 rounded-lg border border-sg-line bg-white hover:bg-sg-paper text-[11px] font-bold text-sg-ink shrink-0"
                           >
                             +1
                           </button>
