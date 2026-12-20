@@ -61,10 +61,12 @@ test('Round 73: free Reply auto-reply engine, 5-bubble builder, postbacks, store
   const custLineId = `U_r73_cust_${runId}`;
   const unreadLineId = `U_r73_unrd_${runId}`;
   const bookingRef = `R73BK${runId}`.replace(/[^A-Z0-9]/gi, '').slice(0, 14);
+  const passBookingRef = `R73PS${runId}`.replace(/[^A-Z0-9]/gi, '').slice(0, 14);
   const todayStr = taipeiTodayYmd();
 
   const origPost = axios.post;
   const origPublicSiteUrl = process.env.PUBLIC_SITE_URL;
+  const origFrontendUrl = process.env.FRONTEND_URL;
   const origGlobal = await prisma.globalSetting.findUnique({ where: { id: 1 } });
 
   const pushedCalls = [];
@@ -83,6 +85,8 @@ test('Round 73: free Reply auto-reply engine, 5-bubble builder, postbacks, store
     axios.post = origPost;
     if (origPublicSiteUrl === undefined) delete process.env.PUBLIC_SITE_URL;
     else process.env.PUBLIC_SITE_URL = origPublicSiteUrl;
+    if (origFrontendUrl === undefined) delete process.env.FRONTEND_URL;
+    else process.env.FRONTEND_URL = origFrontendUrl;
     if (server) await server.close();
 
     for (const rel of createdAssetFiles) {
@@ -92,7 +96,7 @@ test('Round 73: free Reply auto-reply engine, 5-bubble builder, postbacks, store
       where: {
         OR: [
           { line_user_id: { in: [custLineId, unreadLineId] } },
-          { booking_ref: bookingRef }
+          { booking_ref: { in: [bookingRef, passBookingRef] } }
         ]
       }
     }).catch(() => {});
@@ -119,8 +123,8 @@ test('Round 73: free Reply auto-reply engine, 5-bubble builder, postbacks, store
     if (createdAssetIds.length > 0) {
       await prisma.lineAsset.deleteMany({ where: { id: { in: createdAssetIds } } }).catch(() => {});
     }
-    await prisma.bookingPrepay.deleteMany({ where: { booking_ref: bookingRef } }).catch(() => {});
-    await prisma.reservation.deleteMany({ where: { booking_ref: bookingRef } }).catch(() => {});
+    await prisma.bookingPrepay.deleteMany({ where: { booking_ref: { in: [bookingRef, passBookingRef] } } }).catch(() => {});
+    await prisma.reservation.deleteMany({ where: { booking_ref: { in: [bookingRef, passBookingRef] } } }).catch(() => {});
     if (createdSessionId) await prisma.session.delete({ where: { id: createdSessionId } }).catch(() => {});
     if (createdEquipId) await prisma.equipmentConfig.delete({ where: { id: createdEquipId } }).catch(() => {});
     if (origDailySetting) {
@@ -557,4 +561,93 @@ test('Round 73: free Reply auto-reply engine, 5-bubble builder, postbacks, store
     where: { line_user_id: custLineId, event_type: 'webhook_postback' }
   });
   assert.ok(pbLog, 'webhook_postback inbound log must exist');
+
+  // 9. Transitional FRONTEND_URL (http) vs PUBLIC_SITE_URL (https) split + pass-paid self booking in sg:my_bookings
+  process.env.FRONTEND_URL = 'http://r73-front.example.com';
+  process.env.PUBLIC_SITE_URL = 'https://r73-test.example.com';
+
+  const splitRuleRes = await fetch(`${baseUrl}/api/line/admin/auto-replies`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settingsToken}` },
+    body: JSON.stringify({
+      name: `R73網址分流_${runId}`,
+      trigger_type: 'keyword',
+      keywords: [`spliturl_${runId}`],
+      match_mode: 'exact',
+      priority: 10,
+      bubbles_json: [
+        { type: 'image', asset_id: assetData.asset.id },
+        {
+          type: 'flex',
+          title: '分流測試卡片',
+          hero_asset_id: assetData.asset.id,
+          buttons: [
+            { type: 'uri', label: '立即預約', uri: '{{booking_url}}' },
+            { type: 'uri', label: '我的預約', uri: '{{history_url}}' }
+          ]
+        }
+      ]
+    })
+  });
+  assert.equal(splitRuleRes.status, 201);
+  const splitRule = (await splitRuleRes.json()).rule;
+  createdRuleIds.push(splitRule.id);
+
+  const splitSimRes = await fetch(`${baseUrl}/api/line/admin/auto-replies/simulate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settingsToken}` },
+    body: JSON.stringify({ text: `spliturl_${runId}` })
+  });
+  assert.equal(splitSimRes.status, 200);
+  const splitSimData = await splitSimRes.json();
+  assert.equal(splitSimData.matched, true);
+  assert.equal(splitSimData.messages.length, 2);
+  assert.ok(splitSimData.messages[0].originalContentUrl.startsWith('https://r73-test.example.com/api/line/assets/'));
+  assert.ok(splitSimData.messages[0].previewImageUrl.startsWith('https://r73-test.example.com/api/line/assets/'));
+  assert.ok(splitSimData.messages[1].contents.hero.url.startsWith('https://r73-test.example.com/api/line/assets/'));
+  const footerContents = splitSimData.messages[1].contents.footer.contents;
+  assert.equal(footerContents[0].action.uri, 'http://r73-front.example.com/booking');
+  assert.equal(footerContents[1].action.uri, 'http://r73-front.example.com/history?tab=bookings');
+
+  await prisma.reservation.create({
+    data: {
+      booking_ref: passBookingRef,
+      session_id: sess.id,
+      user_id: custUser.id,
+      pax: 1,
+      status: 'confirmed',
+      is_self_service: true,
+      is_paid: true,
+      billing_status: 'paid'
+    }
+  });
+
+  const pbPassPayload = JSON.stringify({
+    events: [
+      {
+        type: 'postback',
+        timestamp: Date.now() + 20,
+        replyToken: `rt_pb_pass_${runId}`,
+        source: { userId: custLineId },
+        postback: { data: 'sg:my_bookings' }
+      }
+    ]
+  });
+  const pbPassRes = await fetch(`${baseUrl}/api/line/webhook`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-line-signature': signWebhookBody(pbPassPayload, fakeSecret)
+    },
+    body: pbPassPayload
+  });
+  assert.equal(pbPassRes.status, 200);
+  assert.equal(pushedCalls.length, 0, 'Pass-paid my_bookings postback must cost 0 Push');
+  const passReplyStr = JSON.stringify(repliedCalls[repliedCalls.length - 1].payload);
+  assert.ok(passReplyStr.includes('已成立（可掃碼進場）'), 'Pass-paid self booking must display 已成立（可掃碼進場）');
+  assert.ok(passReplyStr.includes('打開進場條碼'), 'Pass-paid self booking must include 打開進場條碼 button');
+  assert.ok(
+    passReplyStr.includes(`http://r73-front.example.com/self-work/${passBookingRef}?tab=pass&t=`),
+    'Pass-paid self booking entry pass URI must prefer FRONTEND_URL'
+  );
 });

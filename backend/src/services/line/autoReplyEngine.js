@@ -38,9 +38,9 @@ function isAllowedActionUri(rawUrl) {
 
 function resolveSiteBaseUrl(httpsOrigin = null) {
   const candidates = [
+    process.env.FRONTEND_URL,
     httpsOrigin,
-    process.env.PUBLIC_SITE_URL,
-    process.env.FRONTEND_URL
+    process.env.PUBLIC_SITE_URL
   ];
   for (const raw of candidates) {
     const clean = String(raw || '').trim().replace(/\/+$/, '');
@@ -932,7 +932,8 @@ export async function handleBuiltinPostback(
       const timeRange = sortedSess.length > 0 ? `${sortedSess[0].start_time}-${sortedSess[sortedSess.length - 1].end_time}` : '未定';
       const prepay = prepayMap.get(ref);
       const isSelf = Boolean(first.is_self_service);
-      const canPass = isSelf && (prepay?.status === 'verified' || prepay?.status === 'pay_at_store' || Boolean(prepay?.settled_at));
+      const isPassOrPaidNoPrepay = !prepay && (Boolean(first.is_paid) || ['paid', 'waived'].includes(first.billing_status));
+      const canPass = isSelf && (prepay?.status === 'verified' || prepay?.status === 'pay_at_store' || Boolean(prepay?.settled_at) || isPassOrPaidNoPrepay);
 
       const statusLabel = !isSelf
         ? '一般預約（現場報到）'
@@ -940,9 +941,11 @@ export async function handleBuiltinPostback(
           ? '已對帳（可掃碼進場）'
           : prepay?.status === 'pay_at_store'
             ? '當天現金結帳（可掃碼進場）'
-            : prepay?.status === 'reported_pending_verify'
-              ? '已回報待對帳'
-              : '待完成付款';
+            : isPassOrPaidNoPrepay
+              ? '已成立（可掃碼進場）'
+              : prepay?.status === 'reported_pending_verify'
+                ? '已回報待對帳'
+                : '待完成付款';
 
       const buttons = [];
       if (canPass) {
