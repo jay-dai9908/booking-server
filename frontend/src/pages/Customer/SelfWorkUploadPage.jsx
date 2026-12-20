@@ -207,11 +207,19 @@ export default function SelfWorkUploadPage() {
 
   useEffect(() => {
     if (activeTab !== 'pass' || !entryData?.code || !canvasRef.current) return;
-    QRCode.toCanvas(canvasRef.current, entryData.code, {
-      width: 220,
+    const canvas = canvasRef.current;
+    QRCode.toCanvas(canvas, entryData.code, {
+      scale: 16,
       margin: 1,
       errorCorrectionLevel: 'M'
-    }).catch(() => {});
+    })
+      .then(() => {
+        if (!canvas) return;
+        canvas.style.width = '220px';
+        canvas.style.height = '220px';
+        canvas.style.imageRendering = 'pixelated';
+      })
+      .catch(() => {});
   }, [activeTab, entryData?.code]);
 
   useEffect(() => {
@@ -291,10 +299,11 @@ export default function SelfWorkUploadPage() {
     }
   };
 
-  // External browser fallback URL preserving tab & scoped token
+  // External browser fallback URL preserving tab & scoped token (supports logged-in owner)
+  const effectiveExternalToken = scopedToken || workData?.scoped_token || '';
   const externalParams = new URLSearchParams();
   externalParams.set('tab', activeTab);
-  if (scopedToken) externalParams.set('t', scopedToken);
+  if (effectiveExternalToken) externalParams.set('t', effectiveExternalToken);
   externalParams.set('openExternalBrowser', '1');
   const externalBrowserUrl = `${window.location.origin}/self-work/${encodeURIComponent(bookingRef || '')}?${externalParams.toString()}`;
 

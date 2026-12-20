@@ -4,6 +4,7 @@ import prisma from '../prismaClient.js';
 import { dateOnly, toTaipeiDateString } from '../../../shared/time.js';
 import { inspectImageBuffer } from '../utils/imageInspect.js';
 import {
+  signSelfWorkToken,
   verifySelfWorkToken,
   extractSelfWorkTokenFromReq,
   maskCustomerName,
@@ -138,6 +139,7 @@ export const getBookingSelfWorks = async (req, res) => {
       session_date: toTaipeiDateString(firstRes.session.session_date),
       assigned_seats: seats,
       is_logged_in: isOwnerLoggedIn,
+      scoped_token: isOwnerLoggedIn ? signSelfWorkToken(bookingRef, firstRes.session.session_date) : null,
       customer_hint: {
         name_masked: maskCustomerName(rawName),
         phone_masked: maskCustomerPhone(rawPhone)

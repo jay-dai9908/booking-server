@@ -51,12 +51,14 @@ test('Round 70 Self Works: seed, scoped token, masking, 3-button deduped push, m
   const bookingRef = `R70-TEST-${runId}`;
   const otherRef = `R70-OTHER-${runId}`;
   const custLineId = `U_r70_cust_${runId}`;
+  const otherCustLineId = `U_r70_other_${runId}`;
   const origPost = axios.post;
   const origToken = process.env.LINE_MESSAGING_ACCESS_TOKEN;
 
   const createdFiles = [];
   let server = null;
   let user = null;
+  let otherUser = null;
   let admin = null;
   let session = null;
   const pushedPayloads = [];
@@ -71,10 +73,11 @@ test('Round 70 Self Works: seed, scoped token, masking, 3-button deduped push, m
     }
     await prisma.selfServiceWork.deleteMany({ where: { booking_ref: { in: [bookingRef, otherRef] } } }).catch(() => {});
     await prisma.lineMessageLog.deleteMany({ where: { booking_ref: bookingRef } }).catch(() => {});
-    await prisma.lineConversation.deleteMany({ where: { line_user_id: custLineId } }).catch(() => {});
+    await prisma.lineConversation.deleteMany({ where: { line_user_id: { in: [custLineId, otherCustLineId] } } }).catch(() => {});
     await prisma.reservation.deleteMany({ where: { booking_ref: { in: [bookingRef, otherRef] } } }).catch(() => {});
     if (session?.id) await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
     if (user?.id) await prisma.user.delete({ where: { id: user.id } }).catch(() => {});
+    if (otherUser?.id) await prisma.user.delete({ where: { id: otherUser.id } }).catch(() => {});
     if (admin?.id) await prisma.adminUser.delete({ where: { id: admin.id } }).catch(() => {});
   });
 
@@ -200,7 +203,46 @@ test('Round 70 Self Works: seed, scoped token, masking, 3-button deduped push, m
   const maskedJson = JSON.parse(maskedText);
   assert.equal(maskedJson.is_logged_in, false);
   assert.equal(maskedJson.prefill, null);
+  assert.equal(maskedJson.scoped_token, null);
   assert.ok(maskedJson.customer_hint.phone_masked.includes('***'));
+
+  // 4b. Logged-in owner receives a valid scoped_token for external browser handoff; non-owner gets 401
+  const ownerJwt = jwt.sign(
+    { id: user.id, typ: 'customer', role: 'customer', line_user_id: user.line_user_id },
+    process.env.JWT_SECRET,
+    { expiresIn: '1h' }
+  );
+  const ownerRes = await fetch(`${baseUrl}/api/self-works/booking/${bookingRef}`, {
+    headers: { Authorization: `Bearer ${ownerJwt}` }
+  });
+  assert.equal(ownerRes.status, 200);
+  const ownerJson = await ownerRes.json();
+  assert.equal(ownerJson.is_logged_in, true);
+  assert.ok(ownerJson.scoped_token, 'Logged-in owner must receive scoped_token');
+  const ownerTokenCheck = await fetch(`${baseUrl}/api/self-works/booking/${bookingRef}`, {
+    headers: { 'X-Self-Work-Token': ownerJson.scoped_token }
+  });
+  assert.equal(ownerTokenCheck.status, 200, 'Returned scoped_token must work without cookie/JWT');
+
+  otherUser = await prisma.user.create({
+    data: {
+      line_user_id: otherCustLineId,
+      name: '非本人顧客',
+      phone: '0912345699', // check-secrets: fake-data
+      is_staff_account: false
+    }
+  });
+  const otherJwt = jwt.sign(
+    { id: otherUser.id, typ: 'customer', role: 'customer', line_user_id: otherUser.line_user_id },
+    process.env.JWT_SECRET,
+    { expiresIn: '1h' }
+  );
+  const nonOwnerRes = await fetch(`${baseUrl}/api/self-works/booking/${bookingRef}`, {
+    headers: { Authorization: `Bearer ${otherJwt}` }
+  });
+  assert.ok(nonOwnerRes.status === 401 || nonOwnerRes.status === 403, `Non-owner must be rejected, got ${nonOwnerRes.status}`);
+  const nonOwnerJson = await nonOwnerRes.json();
+  assert.equal(nonOwnerJson.scoped_token ?? null, null);
 
   // 5. Reject non-image magic bytes (422)
   const fakeImgRes = await fetch(`${baseUrl}/api/self-works/booking/${bookingRef}`, {
