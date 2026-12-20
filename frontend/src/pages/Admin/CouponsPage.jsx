@@ -19,9 +19,12 @@ import {
   DollarSign,
   Gift,
   Layers,
-  ArrowUpDown
+  Copy,
+  ChevronUp,
+  ChevronDown
 } from 'lucide-react';
 import api from '../../api/axios';
+import { copyTextReliable } from '../../utils/customer/clipboard';
 import { useAdminPermissions, COUPON_WRITE } from '../../hooks/admin/useAdminPermissions';
 import MemberDetailsModal from '../../components/MemberDetailsModal';
 import { PassStatusReasonModal, PassRefundModal } from '../../components/admin/PassActionModals';
@@ -168,6 +171,9 @@ export default function CouponsPage() {
   const [selectedPassMember, setSelectedPassMember] = useState(null);
   const [passStatusTarget, setPassStatusTarget] = useState(null);
   const [passRefundTarget, setPassRefundTarget] = useState(null);
+  const [copiedPromoId, setCopiedPromoId] = useState(null);
+  const [addonCategoryFilter, setAddonCategoryFilter] = useState('all');
+  const [reorderingAddonId, setReorderingAddonId] = useState(null);
 
   const showToast = (msg, type = 'success') => {
     setToastMsg({ msg, type });
@@ -238,6 +244,76 @@ export default function CouponsPage() {
       setSelectedPassMember(res.data?.user || res.data || passRow.user);
     } catch {
       setSelectedPassMember(passRow.user);
+    }
+  };
+
+  const sortedAddonItems = useMemo(() => {
+    return [...addonItems].sort(
+      (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || (a.id ?? 0) - (b.id ?? 0)
+    );
+  }, [addonItems]);
+
+  const addonCategoryCounts = useMemo(() => {
+    const counts = { all: sortedAddonItems.length, charm: 0, service: 0, other: 0 };
+    for (const item of sortedAddonItems) {
+      const key = ADDON_CATEGORIES[item.category] ? item.category : 'charm';
+      counts[key] += 1;
+    }
+    return counts;
+  }, [sortedAddonItems]);
+
+  const filteredAddonItems = useMemo(() => {
+    if (addonCategoryFilter === 'all') return sortedAddonItems;
+    return sortedAddonItems.filter((a) => (a.category || 'charm') === addonCategoryFilter);
+  }, [sortedAddonItems, addonCategoryFilter]);
+
+  const handleCopyPromoCode = async (promo) => {
+    const res = await copyTextReliable(promo.code);
+    if (res.ok) {
+      setCopiedPromoId(promo.id);
+      showToast(`已複製優惠碼「${promo.code}」`);
+      setTimeout(() => {
+        setCopiedPromoId((prev) => (prev === promo.id ? null : prev));
+      }, 1800);
+    } else {
+      showToast('複製失敗，請手動選取優惠碼', 'error');
+    }
+  };
+
+  const handleMoveAddon = async (item, direction) => {
+    if (!canCouponWrite || reorderingAddonId != null) return;
+    const fIdx = filteredAddonItems.findIndex((a) => a.id === item.id);
+    const swapItem = filteredAddonItems[fIdx + direction];
+    if (fIdx < 0 || !swapItem) return;
+
+    const nextOrder = [...sortedAddonItems];
+    const posA = nextOrder.findIndex((a) => a.id === item.id);
+    const posB = nextOrder.findIndex((a) => a.id === swapItem.id);
+    if (posA < 0 || posB < 0) return;
+
+    [nextOrder[posA], nextOrder[posB]] = [nextOrder[posB], nextOrder[posA]];
+    const updates = nextOrder
+      .map((a, idx) => ({ id: a.id, prevSort: a.sort_order ?? 0, nextSort: idx + 1 }))
+      .filter((u) => u.prevSort !== u.nextSort);
+
+    if (updates.length === 0) return;
+    setReorderingAddonId(item.id);
+    try {
+      const results = await Promise.all(
+        updates.map((u) => api.put(`/checkout/addons/${u.id}`, { sort_order: u.nextSort }))
+      );
+      const updatedMap = new Map(results.map((r) => [r.data.id, r.data]));
+      setAddonItems((prev) =>
+        prev
+          .map((a) => (updatedMap.has(a.id) ? updatedMap.get(a.id) : a))
+          .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || (a.id ?? 0) - (b.id ?? 0))
+      );
+      showToast(`已更新「${item.name}」排序`);
+    } catch (err) {
+      console.error('Failed to reorder addon items:', err);
+      showToast('調整排序失敗，請稍後再試', 'error');
+    } finally {
+      setReorderingAddonId(null);
     }
   };
 
@@ -626,93 +702,97 @@ export default function CouponsPage() {
       )}
 
       {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-end gap-4">
-
-        {/* Tab Switcher & Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2.5 max-w-full">
-          <div className="bg-white border border-[#E8DEC8] p-1 rounded-xl flex items-center gap-1 shadow-2xs max-w-full overflow-x-auto">
-            <button
-              type="button"
-              onClick={() => setActiveTab('coupons')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeTab === 'coupons'
-                  ? 'bg-[#8B5B43] text-white shadow-xs'
-                  : 'text-[#6D5D52] hover:text-[#3E332B] hover:bg-[#FAF7F2]'
-              }`}
-            >
-              <Ticket className="w-3.5 h-3.5 shrink-0" />
-              <span>折扣碼與通用優惠券 ({promoCodes.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('addons')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeTab === 'addons'
-                  ? 'bg-[#8B5B43] text-white shadow-xs'
-                  : 'text-[#6D5D52] hover:text-[#3E332B] hover:bg-[#FAF7F2]'
-              }`}
-            >
-              <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-              <span>加購品項與周邊 ({addonItems.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('plans')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeTab === 'plans'
-                  ? 'bg-[#8B5B43] text-white shadow-xs'
-                  : 'text-[#6D5D52] hover:text-[#3E332B] hover:bg-[#FAF7F2]'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span>會員卡券方案 ({passPlans.length})</span>
-            </button>
-            <button
-              type="button"
-              data-testid="coupons-tab-all-passes"
-              onClick={() => setActiveTab('all_passes')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                activeTab === 'all_passes'
-                  ? 'bg-[#8B5B43] text-white shadow-xs'
-                  : 'text-[#6D5D52] hover:text-[#3E332B] hover:bg-[#FAF7F2]'
-              }`}
-            >
-              <Gift className="w-3.5 h-3.5 shrink-0" />
-              <span>卡券總表</span>
-            </button>
-          </div>
-
-          {activeTab === 'coupons' && canCouponWrite && (
-            <button
-              type="button"
-              onClick={handleOpenNewPromo}
-              className="px-4 py-2 bg-[#8B5B43] hover:bg-[#7A4F3A] text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>新增優惠券</span>
-            </button>
-          )}
-          {activeTab === 'addons' && (
-            <button
-              type="button"
-              onClick={handleOpenNewAddon}
-              className="px-4 py-2 bg-[#8B5B43] hover:bg-[#7A4F3A] text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>新增加購品項</span>
-            </button>
-          )}
-          {activeTab === 'plans' && (
-            <button
-              type="button"
-              onClick={handleOpenNewPlan}
-              className="px-4 py-2 bg-[#8B5B43] hover:bg-[#7A4F3A] text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>新增卡券方案</span>
-            </button>
-          )}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+        {/* Tab Switcher */}
+        <div className="bg-white border border-[#E8DEC8] p-1 rounded-xl flex items-center gap-1 shadow-2xs max-w-full overflow-x-auto min-w-0">
+          <button
+            type="button"
+            data-testid="coupons-tab-coupons"
+            onClick={() => setActiveTab('coupons')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'coupons'
+                ? 'bg-[#8B5B43] text-white shadow-xs'
+                : 'text-[#6D5D52] hover:text-[#3E332B] hover:bg-[#FAF7F2]'
+            }`}
+          >
+            <Ticket className="w-3.5 h-3.5 shrink-0" />
+            <span>折扣碼與通用優惠券 ({promoCodes.length})</span>
+          </button>
+          <button
+            type="button"
+            data-testid="coupons-tab-addons"
+            onClick={() => setActiveTab('addons')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'addons'
+                ? 'bg-[#8B5B43] text-white shadow-xs'
+                : 'text-[#6D5D52] hover:text-[#3E332B] hover:bg-[#FAF7F2]'
+            }`}
+          >
+            <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+            <span>加購品項與周邊 ({addonItems.length})</span>
+          </button>
+          <button
+            type="button"
+            data-testid="coupons-tab-plans"
+            onClick={() => setActiveTab('plans')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'plans'
+                ? 'bg-[#8B5B43] text-white shadow-xs'
+                : 'text-[#6D5D52] hover:text-[#3E332B] hover:bg-[#FAF7F2]'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 shrink-0" />
+            <span>會員卡券方案 ({passPlans.length})</span>
+          </button>
+          <button
+            type="button"
+            data-testid="coupons-tab-all-passes"
+            onClick={() => setActiveTab('all_passes')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeTab === 'all_passes'
+                ? 'bg-[#8B5B43] text-white shadow-xs'
+                : 'text-[#6D5D52] hover:text-[#3E332B] hover:bg-[#FAF7F2]'
+            }`}
+          >
+            <Gift className="w-3.5 h-3.5 shrink-0" />
+            <span>卡券總表</span>
+          </button>
         </div>
+
+        {/* Single Unified Primary Action Button */}
+        {canCouponWrite && activeTab === 'coupons' && (
+          <button
+            type="button"
+            data-testid="coupons-primary-add-btn"
+            onClick={handleOpenNewPromo}
+            className="self-start sm:self-auto px-4 py-2 bg-[#8B5B43] hover:bg-[#7A4F3A] text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>新增優惠券</span>
+          </button>
+        )}
+        {canCouponWrite && activeTab === 'addons' && (
+          <button
+            type="button"
+            data-testid="coupons-primary-add-btn"
+            onClick={handleOpenNewAddon}
+            className="self-start sm:self-auto px-4 py-2 bg-[#8B5B43] hover:bg-[#7A4F3A] text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>新增加購品項</span>
+          </button>
+        )}
+        {canCouponWrite && activeTab === 'plans' && (
+          <button
+            type="button"
+            data-testid="coupons-primary-add-btn"
+            onClick={handleOpenNewPlan}
+            className="self-start sm:self-auto px-4 py-2 bg-[#8B5B43] hover:bg-[#7A4F3A] text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>新增卡券方案</span>
+          </button>
+        )}
       </div>
 
       {/* TAB 1: COUPONS & PROMO CODES */}
@@ -763,9 +843,9 @@ export default function CouponsPage() {
 
           {/* Search & Filter Bar */}
           <div className="bg-white rounded-2xl border border-[#E8DEC8] p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0 w-full">
               {/* Search */}
-              <div className="relative flex-1 min-w-[220px]">
+              <div className="relative flex-1 min-w-[180px]">
                 <Search className="w-4 h-4 text-[#8C8279] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -844,38 +924,61 @@ export default function CouponsPage() {
                 return (
                   <div
                     key={promo.id}
-                    className={`bg-white rounded-2xl border transition-all duration-200 p-4.5 flex flex-col justify-between shadow-2xs hover:shadow-warm ${
-                      promo.is_active ? 'border-[#E8DEC8]' : 'border-gray-200 opacity-60 bg-gray-50/50'
+                    data-testid={`promo-card-${promo.code}`}
+                    className={`bg-white rounded-2xl border transition-all duration-200 p-5 flex flex-col justify-between shadow-2xs hover:shadow-warm ${
+                      promo.is_active ? 'border-[#E8DEC8]' : 'border-stone-200 opacity-75 bg-stone-50/70'
                     }`}
                   >
                     <div>
-                      {/* Top Bar: Code badge, Channel, Status */}
-                      <div className="flex items-start justify-between gap-2 mb-2.5">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono font-black text-xs px-2.5 py-1 rounded-lg bg-[#FAF7F2] text-[#8B5B43] border border-[#E8DEC8]">
-                            {promo.code}
-                          </span>
-                          <span className={`text-[12px] font-bold px-2 py-0.5 rounded-md border ${channelCfg.color}`}>
+                      {/* Top Bar: Code + Copy, Channel, POS Quick, Single Status/Expired Badge */}
+                      <div className="flex items-start justify-between gap-2 mb-3">
+                        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                          <div className="inline-flex items-center rounded-lg bg-[#FAF7F2] border border-[#E8DEC8] overflow-hidden">
+                            <span className="font-mono font-black text-xs px-2.5 py-1 text-[#8B5B43]">
+                              {promo.code}
+                            </span>
+                            <button
+                              type="button"
+                              data-testid={`copy-promo-code-${promo.code}`}
+                              onClick={() => handleCopyPromoCode(promo)}
+                              className="px-2 py-1 border-l border-[#E8DEC8] text-[#6D5D52] hover:bg-[#F2E9DD] hover:text-[#3E332B] transition-colors inline-flex items-center gap-1 text-[11px] font-bold"
+                              title="複製優惠碼"
+                            >
+                              {copiedPromoId === promo.id ? (
+                                <>
+                                  <Check className="w-3 h-3 text-emerald-700" />
+                                  <span className="text-emerald-700">已複製</span>
+                                </>
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                            </button>
+                          </div>
+                          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${channelCfg.color}`}>
                             {channelCfg.short}
                           </span>
                           {promo.is_pos_quick_select && (
-                            <span className="text-[12px] font-black px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-300 flex items-center gap-0.5">
+                            <span className="text-[11px] font-black px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-300 inline-flex items-center gap-0.5">
                               <Zap className="w-2.5 h-2.5" /> POS 快捷
                             </span>
                           )}
                         </div>
 
-                        <span
-                          className={`text-[12px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                            promo.is_active
-                              ? isExpired
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                              : 'bg-gray-100 text-gray-500'
-                          }`}
-                        >
-                          {promo.is_active ? (isExpired ? '已過期' : '啟用中') : '已停用'}
-                        </span>
+                        {(promo.is_active && isExpired) ? (
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 bg-rose-50 text-rose-700 border border-rose-200">
+                            已過期
+                          </span>
+                        ) : !canCouponWrite ? (
+                          <span
+                            className={`text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 border ${
+                              promo.is_active
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-stone-100 text-stone-600 border-stone-200'
+                            }`}
+                          >
+                            {promo.is_active ? '啟用中' : '已停用'}
+                          </span>
+                        ) : null}
                       </div>
 
                       {/* Title & Description */}
@@ -885,15 +988,20 @@ export default function CouponsPage() {
                       )}
 
                       {/* Main Discount Display */}
-                      <div className="mt-3 p-2.5 rounded-xl bg-[#FAF0ED] border border-[#F2D6CD] flex items-center justify-between">
-                        <div>
-                          <div className="text-[12px] font-bold text-[#8C8279]">折扣優惠</div>
-                          <div className="text-sm font-black text-[#C25E3E]">{valueDisplay}</div>
+                      <div className="mt-3.5 px-3.5 py-3 rounded-xl bg-[#FAF5EE] border border-[#E8DEC8] flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-bold text-[#8C8279] flex items-center gap-1">
+                            <typeCfg.icon className="w-3 h-3 text-[#8B5B43]" />
+                            <span>{typeCfg.shortLabel}</span>
+                          </div>
+                          <div className="text-lg font-black tracking-tight text-[#A3472A] mt-0.5 leading-snug">
+                            {valueDisplay}
+                          </div>
                         </div>
                         {promo.max_discount_amount && promo.max_discount_amount > 0 && (
-                          <div className="text-right">
-                            <div className="text-[12px] font-bold text-[#8C8279]">單筆上限</div>
-                            <div className="text-xs font-extrabold text-[#3E332B]">NT$ {promo.max_discount_amount}</div>
+                          <div className="text-right shrink-0">
+                            <div className="text-[11px] font-bold text-[#8C8279]">單筆上限</div>
+                            <div className="text-xs font-extrabold text-[#3E332B] font-mono">NT$ {promo.max_discount_amount}</div>
                           </div>
                         )}
                       </div>
@@ -960,12 +1068,12 @@ export default function CouponsPage() {
 
                     {/* Bottom Actions Bar */}
                     {canCouponWrite && (
-                      <div className="mt-4 pt-3 border-t border-[#E8DEC8] flex items-center justify-between gap-2">
+                      <div className="mt-4 pt-3 border-t border-[#E8DEC8] flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleTogglePromoField(promo, 'is_pos_quick_select')}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors flex items-center gap-1 ${
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors flex items-center gap-1 whitespace-nowrap ${
                               promo.is_pos_quick_select
                                 ? 'bg-amber-50 text-amber-900 border-amber-300'
                                 : 'bg-white text-[#8C8279] border-[#E8DEC8] hover:bg-[#FAF7F2]'
@@ -973,23 +1081,29 @@ export default function CouponsPage() {
                             title="在 POS 櫃檯結帳畫面顯示為一鍵套用快捷鍵"
                           >
                             <Zap className="w-3 h-3" />
-                            <span>{promo.is_pos_quick_select ? '快捷: 開啟' : '快捷: 關閉'}</span>
+                            <span>{promo.is_pos_quick_select ? '快捷開' : '快捷關'}</span>
                           </button>
 
                           <button
                             type="button"
+                            data-testid={`toggle-promo-active-${promo.code}`}
                             onClick={() => handleTogglePromoField(promo, 'is_active')}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
                               promo.is_active
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                : 'bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100/70'
+                                : 'bg-stone-100 text-stone-600 border-stone-200 hover:bg-stone-200'
                             }`}
                           >
-                            {promo.is_active ? '啟用中' : '已停用'}
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                promo.is_active ? 'bg-emerald-600' : 'bg-stone-400'
+                              }`}
+                            />
+                            <span>{promo.is_active ? '啟用中' : '已停用'}</span>
                           </button>
                         </div>
 
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
                             onClick={() => handleOpenEditPromo(promo)}
@@ -1020,94 +1134,146 @@ export default function CouponsPage() {
       {/* TAB 2: ADDON ITEMS & MERCHANDISE */}
       {activeTab === 'addons' && (
         <div className="space-y-5">
-          <div className="bg-white rounded-2xl border border-[#E8DEC8] p-5 shadow-2xs">
-            <div className="flex items-center justify-between mb-4">
+          <div className="bg-white rounded-2xl border border-[#E8DEC8] p-5 shadow-2xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
                 <h3 className="font-extrabold text-base text-[#3E332B]">常用吊飾與加購配件清單</h3>
                 <p className="text-xs text-[#8C8279] mt-0.5">
-                  店員可在 POS 結帳時，一鍵將吊飾配件或客製服務計入整單或特定顧客名下。
+                  店員可在 POS 結帳時，一鍵將吊飾配件或客製服務計入整單或特定顧客名下；可使用上下箭頭調整顯示順序。
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleOpenNewAddon}
-                className="px-3.5 py-2 bg-[#8B5B43] hover:bg-[#7A4F3A] text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>新增加購品項</span>
-              </button>
+              <div className="flex items-center gap-1.5 flex-wrap" data-testid="addon-category-filter-bar">
+                {[
+                  { key: 'all', label: '全部' },
+                  { key: 'charm', label: '吊飾配件' },
+                  { key: 'service', label: '專人服務' },
+                  { key: 'other', label: '其他周邊' }
+                ].map((cat) => (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    data-testid={`addon-cat-filter-${cat.key}`}
+                    onClick={() => setAddonCategoryFilter(cat.key)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors whitespace-nowrap ${
+                      addonCategoryFilter === cat.key
+                        ? 'bg-[#8B5B43] text-white border-[#8B5B43]'
+                        : 'bg-[#FAF7F2] text-[#6D5D52] border-[#E8DEC8] hover:text-[#3E332B]'
+                    }`}
+                  >
+                    {cat.label} ({addonCategoryCounts[cat.key] ?? 0})
+                  </button>
+                ))}
+              </div>
             </div>
 
             {loading ? (
               <div className="py-12 text-center text-[#8C8279]">載入加購品項中...</div>
-            ) : addonItems.length === 0 ? (
+            ) : filteredAddonItems.length === 0 ? (
               <div className="py-12 text-center text-[#8C8279]">
                 <ShoppingBag className="w-10 h-10 mx-auto text-[#D5CFC9] mb-2" />
-                <p className="font-bold text-[#3E332B]">尚未建立任何加購品項</p>
+                <p className="font-bold text-[#3E332B]">
+                  {addonItems.length === 0 ? '尚未建立任何加購品項' : '此分類目前沒有加購品項'}
+                </p>
               </div>
             ) : (
-              <div className="divide-y divide-[#E8DEC8]">
-                {addonItems.map(item => {
+              <div className="divide-y divide-[#E8DEC8] border border-[#E8DEC8]/70 rounded-xl overflow-hidden">
+                {filteredAddonItems.map((item, idx) => {
                   const catCfg = ADDON_CATEGORIES[item.category] || ADDON_CATEGORIES.charm;
+                  const isFirst = idx === 0;
+                  const isLast = idx === filteredAddonItems.length - 1;
                   return (
                     <div
                       key={item.id}
-                      className="py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-[#FAF7F2]/50 px-2 rounded-xl transition-colors"
+                      data-testid={`addon-row-${item.id}`}
+                      className={`py-3 px-3.5 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+                        item.is_active ? 'bg-white hover:bg-[#FAF7F2]/60' : 'bg-stone-50/70 opacity-80'
+                      }`}
                     >
-                      <div className="flex items-center gap-3">
-                        <span className="w-8 h-8 rounded-xl bg-[#FAF7F2] border border-[#E8DEC8] flex items-center justify-center text-[#8B5B43]">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-[#FAF7F2] border border-[#E8DEC8] flex items-center justify-center text-[#8B5B43] shrink-0">
                           <catCfg.icon className="w-4 h-4" />
                         </span>
-                        <div>
-                          <div className="flex items-center gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-bold text-sm text-[#3E332B]">{item.name}</span>
-                            <span className={`text-[12px] font-bold px-2 py-0.5 rounded-md border ${catCfg.color}`}>
+                            <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${catCfg.color}`}>
                               {catCfg.label}
                             </span>
-                            {!item.is_active && (
-                              <span className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">
+                            {!canCouponWrite && !item.is_active && (
+                              <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200">
                                 已下架
                               </span>
                             )}
                           </div>
-                          <span className="text-xs text-[#8C8279]">排序權重：{item.sort_order}</span>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-4">
-                        <div className="text-right">
-                          <span className="text-sm font-black text-[#8B5B43]">NT$ {item.price}</span>
-                        </div>
+                      <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 ml-auto">
+                        <span className="text-sm font-black text-[#8B5B43] font-mono tabular-nums min-w-[68px] text-right">
+                          NT$ {item.price}
+                        </span>
 
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleAddonActive(item)}
-                            className={`px-2.5 py-1 text-xs font-bold rounded-lg border transition-colors ${
-                              item.is_active
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                : 'bg-gray-100 text-gray-600 border-gray-200 hover:bg-gray-200'
-                            }`}
-                          >
-                            {item.is_active ? '上架中' : '已下架'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditAddon(item)}
-                            className="p-1.5 text-[#6D5D52] hover:text-[#8B5B43] hover:bg-[#FAF7F2] rounded-lg transition-colors"
-                            title="編輯品項"
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeletingItem({ type: 'addon', item })}
-                            className="p-1.5 text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors"
-                            title="刪除品項"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
+                        {canCouponWrite ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="inline-flex items-center rounded-lg border border-[#E8DEC8] bg-[#FAF7F2] overflow-hidden">
+                              <button
+                                type="button"
+                                data-testid={`addon-move-up-${item.id}`}
+                                disabled={isFirst || reorderingAddonId != null}
+                                onClick={() => handleMoveAddon(item, -1)}
+                                className="p-1.5 text-[#6D5D52] hover:bg-[#EFE6DA] hover:text-[#3E332B] disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+                                title="上移排序"
+                                aria-label="上移排序"
+                              >
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`addon-move-down-${item.id}`}
+                                disabled={isLast || reorderingAddonId != null}
+                                onClick={() => handleMoveAddon(item, 1)}
+                                className="p-1.5 border-l border-[#E8DEC8] text-[#6D5D52] hover:bg-[#EFE6DA] hover:text-[#3E332B] disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+                                title="下移排序"
+                                aria-label="下移排序"
+                              >
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleAddonActive(item)}
+                              className={`px-2.5 py-1 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap ${
+                                item.is_active
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100/70'
+                                  : 'bg-stone-100 text-stone-600 border-stone-200 hover:bg-stone-200'
+                              }`}
+                            >
+                              {item.is_active ? '上架中' : '已下架'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditAddon(item)}
+                              className="p-1.5 text-[#6D5D52] hover:text-[#8B5B43] hover:bg-[#FAF7F2] rounded-lg transition-colors"
+                              title="編輯品項"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeletingItem({ type: 'addon', item })}
+                              className="p-1.5 text-rose-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors"
+                              title="刪除品項"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ) : (
+                          item.is_active && (
+                            <span className="px-2.5 py-1 text-xs font-bold rounded-lg border bg-emerald-50 text-emerald-800 border-emerald-200 whitespace-nowrap">
+                              上架中
+                            </span>
+                          )
+                        )}
                       </div>
                     </div>
                   );
@@ -1121,22 +1287,12 @@ export default function CouponsPage() {
       {/* TAB 3: MEMBER PASS PLANS (Section 3.9) */}
       {activeTab === 'plans' && (
         <div className="space-y-5">
-          <div className="bg-white rounded-2xl border border-[#E8DEC8] p-5 shadow-2xs">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="font-extrabold text-base text-[#3E332B]">會員卡券方案範本</h3>
-                <p className="text-xs text-[#8C8279] mt-0.5">
-                  定義時數券、計次卡與方案的結帳折抵規則（折抵方式、範圍與金額），由店員或系統發行給會員。
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleOpenNewPlan}
-                className="px-3.5 py-2 bg-[#8B5B43] hover:bg-[#7A4F3A] text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>新增卡券方案</span>
-              </button>
+          <div className="bg-white rounded-2xl border border-[#E8DEC8] p-5 shadow-2xs space-y-4">
+            <div>
+              <h3 className="font-extrabold text-base text-[#3E332B]">會員卡券方案範本</h3>
+              <p className="text-xs text-[#8C8279] mt-0.5">
+                定義時數券、計次卡與方案的結帳折抵規則（折抵方式、範圍與金額），由店員或系統發行給會員。
+              </p>
             </div>
 
             {loading ? (
@@ -1147,7 +1303,7 @@ export default function CouponsPage() {
                 <p className="font-bold text-[#3E332B]">尚未建立任何卡券方案</p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {passPlans.map(plan => {
                   const passTypeLabels = {
                     TIME_PASS: '時數券',
@@ -1164,22 +1320,26 @@ export default function CouponsPage() {
                   return (
                     <div
                       key={plan.id}
-                      className="bg-white rounded-2xl border border-[#E8DEC8] p-4.5 shadow-2xs hover:shadow-xs transition-all relative flex flex-col justify-between"
+                      className={`rounded-2xl border p-5 shadow-2xs hover:shadow-warm transition-all relative flex flex-col justify-between ${
+                        plan.is_active ? 'bg-white border-[#E8DEC8]' : 'bg-stone-50/70 border-stone-200 opacity-80'
+                      }`}
                     >
                       <div>
-                        <div className="flex items-start justify-between gap-2 mb-2">
-                          <span className="text-[12px] font-bold px-2 py-0.5 rounded-md bg-[#FAF7F2] text-[#8B5B43] border border-[#E8DEC8]">
+                        <div className="flex items-start justify-between gap-2 mb-2.5">
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#FAF7F2] text-[#8B5B43] border border-[#E8DEC8]">
                             {passTypeLabels[plan.pass_type] || plan.pass_type}
                           </span>
-                          <span
-                            className={`text-[12px] font-bold px-2 py-0.5 rounded-full border ${
-                              plan.is_active
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                : 'bg-stone-100 text-stone-600 border-stone-200'
-                            }`}
-                          >
-                            {plan.is_active ? '啟用中' : '已停用'}
-                          </span>
+                          {!canCouponWrite && (
+                            <span
+                              className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                                plan.is_active
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : 'bg-stone-100 text-stone-600 border-stone-200'
+                              }`}
+                            >
+                              {plan.is_active ? '啟用中' : '已停用'}
+                            </span>
+                          )}
                         </div>
 
                         <h4 className="font-extrabold text-base text-[#3E332B]">{plan.name}</h4>
@@ -1187,55 +1347,62 @@ export default function CouponsPage() {
                           <p className="text-xs text-[#8C8279] mt-1 line-clamp-2">{plan.description}</p>
                         )}
 
-                        <div className="mt-3 p-3 rounded-xl bg-[#FAF7F2] border border-[#E8DEC8]/80 space-y-1.5 text-xs">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[#8C8279]">售價 / 額度</span>
-                            <span className="font-extrabold text-[#3E332B]">
+                        <div className="mt-3.5 p-3 rounded-xl bg-[#FAF7F2] border border-[#E8DEC8]/80 space-y-1.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#8C8279] shrink-0">售價 / 額度</span>
+                            <span className="font-extrabold text-[#3E332B] text-right font-mono">
                               NT$ {plan.price} / {plan.total_quota != null ? `${plan.total_quota} ${plan.unit_name || '次'}` : '不限次數'}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-[#8C8279]">折抵方式</span>
-                            <span className="font-bold text-[#8B5B43]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#8C8279] shrink-0">折抵方式</span>
+                            <span className="font-bold text-[#8B5B43] text-right">
                               {effectLabels[plan.checkout_effect] || '依卡券類型（預設）'}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-[#8C8279]">折抵範圍</span>
-                            <span className="font-medium text-[#3E332B]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#8C8279] shrink-0">折抵範圍</span>
+                            <span className="font-medium text-[#3E332B] text-right">
                               {plan.checkout_scope === 'all' ? '入場＋智能板＋加購' : '只折入場'}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-[#8C8279]">有效期限</span>
-                            <span className="font-medium text-[#3E332B]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[#8C8279] shrink-0">有效期限</span>
+                            <span className="font-medium text-[#3E332B] text-right">
                               {plan.valid_days ? `${plan.valid_days} 天` : '永久有效'}
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="mt-4 pt-3 border-t border-[#E8DEC8]/60 flex items-center justify-between">
-                        <button
-                          type="button"
-                          onClick={() => handleTogglePlanActive(plan)}
-                          className={`text-xs font-bold px-2.5 py-1 rounded-lg border transition-colors ${
-                            plan.is_active
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : 'bg-stone-100 text-stone-600 border-stone-200 hover:bg-stone-200'
-                          }`}
-                        >
-                          {plan.is_active ? '啟用中' : '已停用'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditPlan(plan)}
-                          className="px-3 py-1 bg-white hover:bg-[#FAF7F2] text-[#8B5B43] border border-[#E8DEC8] rounded-lg text-xs font-bold transition-colors flex items-center gap-1"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                          <span>編輯</span>
-                        </button>
-                      </div>
+                      {canCouponWrite && (
+                        <div className="mt-4 pt-3 border-t border-[#E8DEC8]/70 flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePlanActive(plan)}
+                            className={`text-xs font-bold px-2.5 py-1 rounded-lg border transition-colors inline-flex items-center gap-1.5 ${
+                              plan.is_active
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100/70'
+                                : 'bg-stone-100 text-stone-600 border-stone-200 hover:bg-stone-200'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                plan.is_active ? 'bg-emerald-600' : 'bg-stone-400'
+                              }`}
+                            />
+                            <span>{plan.is_active ? '啟用中' : '已停用'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditPlan(plan)}
+                            className="px-3 py-1 bg-white hover:bg-[#FAF7F2] text-[#8B5B43] border border-[#E8DEC8] rounded-lg text-xs font-bold transition-colors flex items-center gap-1"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                            <span>編輯</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1278,7 +1445,7 @@ export default function CouponsPage() {
 
           {/* Filter bar */}
           <div className="bg-white rounded-2xl border border-[#E8DEC8] p-4 flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[200px]">
+            <div className="relative flex-1 min-w-0 w-full sm:min-w-[200px] sm:w-auto">
               <Search className="w-4 h-4 text-[#8C8279] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
