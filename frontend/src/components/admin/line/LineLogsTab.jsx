@@ -103,7 +103,9 @@ export default function LineLogsTab({
           <option value="self_payment_verified">半自助對帳通過</option>
           <option value="admin_reply">手動回覆</option>
           <option value="quick_reply">快捷回覆</option>
-          <option value="manual_booking_card">手動補發預約卡片</option>
+          <option value="auto_reply">關鍵字自動回覆</option>
+          <option value="webhook_postback">顧客點選按鈕</option>
+          <option value="manual_booking_card">重送預約卡片</option>
           <option value="template_test">範本測試傳送</option>
         </select>
 

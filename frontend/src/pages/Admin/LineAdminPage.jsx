@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import {
   MessageSquare,
   FileText,
+  Bot,
   Zap,
   ListChecks,
   Settings,
@@ -12,11 +13,12 @@ import api from '../../api/axios';
 import { useAdminPermissions } from '../../hooks/admin/useAdminPermissions';
 import LineInboxTab from '../../components/admin/line/LineInboxTab';
 import LineTemplatesTab from '../../components/admin/line/LineTemplatesTab';
+import LineAutoRepliesTab from '../../components/admin/line/LineAutoRepliesTab';
 import LineQuickRepliesTab from '../../components/admin/line/LineQuickRepliesTab';
 import LineLogsTab from '../../components/admin/line/LineLogsTab';
 import LineSettingsTab from '../../components/admin/line/LineSettingsTab';
 
-const VALID_TABS = new Set(['inbox', 'templates', 'quick-replies', 'logs', 'settings']);
+const VALID_TABS = new Set(['inbox', 'templates', 'auto-replies', 'quick-replies', 'logs', 'settings']);
 
 export default function LineAdminPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -43,8 +45,9 @@ export default function LineAdminPage() {
   const [staffRecipients, setStaffRecipients] = useState([]);
   const [savingReminderKey, setSavingReminderKey] = useState('');
 
-  // Quick replies & Assets state
+  // Quick replies, Auto replies & Assets state
   const [quickReplies, setQuickReplies] = useState([]);
+  const [autoReplies, setAutoReplies] = useState([]);
   const [assets, setAssets] = useState([]);
 
   // Logs state
@@ -162,6 +165,15 @@ export default function LineAdminPage() {
     }
   }, []);
 
+  const fetchAutoReplies = useCallback(async () => {
+    try {
+      const res = await api.get('/line/admin/auto-replies');
+      setAutoReplies(res.data?.rules || []);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const fetchAssets = useCallback(async () => {
     try {
       const res = await api.get('/line/admin/assets');
@@ -196,9 +208,10 @@ export default function LineAdminPage() {
   useEffect(() => {
     fetchOverview();
     fetchTemplates();
+    fetchAutoReplies();
     fetchQuickReplies();
     fetchAssets();
-  }, [fetchOverview, fetchTemplates, fetchQuickReplies, fetchAssets]);
+  }, [fetchOverview, fetchTemplates, fetchAutoReplies, fetchQuickReplies, fetchAssets]);
 
   useEffect(() => {
     if (activeTab === 'inbox') {
@@ -207,11 +220,14 @@ export default function LineAdminPage() {
       fetchLogs();
     } else if (activeTab === 'templates') {
       fetchTemplates();
+    } else if (activeTab === 'auto-replies') {
+      fetchAutoReplies();
+      fetchAssets();
     } else if (activeTab === 'quick-replies') {
       fetchQuickReplies();
       fetchAssets();
     }
-  }, [activeTab, fetchConversations, fetchLogs, fetchTemplates, fetchQuickReplies, fetchAssets]);
+  }, [activeTab, fetchConversations, fetchLogs, fetchTemplates, fetchAutoReplies, fetchQuickReplies, fetchAssets]);
 
   useEffect(() => {
     if (activeTab === 'inbox' && selectedConvId) {
@@ -351,6 +367,7 @@ export default function LineAdminPage() {
   const tabs = [
     { id: 'inbox', label: '顧客收件匣', icon: MessageSquare, badge: unreadBadge > 0 ? unreadBadge : null },
     { id: 'templates', label: '通知範本與提醒', icon: FileText },
+    { id: 'auto-replies', label: '自動回覆與互動卡', icon: Bot, badge: overview?.auto_reply_active_count > 0 ? overview.auto_reply_active_count : null },
     { id: 'quick-replies', label: '快捷回覆與素材', icon: Zap },
     { id: 'logs', label: '發送紀錄', icon: ListChecks },
     { id: 'settings', label: '連線設定與白名單', icon: Settings }
@@ -451,6 +468,18 @@ export default function LineAdminPage() {
           onSaveTemplate={handleSaveTemplate}
           onResetTemplate={handleResetTemplate}
           onTestTemplate={handleTestTemplate}
+        />
+      )}
+
+      {activeTab === 'auto-replies' && (
+        <LineAutoRepliesTab
+          apiClient={api}
+          canSettings={canSettings}
+          overview={overview}
+          autoReplies={autoReplies}
+          assets={assets}
+          onRefreshAutoReplies={fetchAutoReplies}
+          onRefreshOverview={fetchOverview}
         />
       )}
 
