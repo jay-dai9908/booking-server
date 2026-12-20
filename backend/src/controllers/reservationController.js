@@ -3596,7 +3596,7 @@ export const getAdminNavBadges = async (req, res) => {
     const endDate = new Date(startDate);
     endDate.setDate(endDate.getDate() + 1);
 
-    const [todayReservations, pendingShopVerifyCount, arrivedShopCount, selfPrepayPendingVerifyCount] = await Promise.all([
+    const [todayReservations, pendingShopVerifyCount, arrivedShopCount, selfPrepayPendingVerifyCount, lineUnreadAgg] = await Promise.all([
       prisma.reservation.findMany({
         where: {
           status: 'confirmed',
@@ -3629,7 +3629,10 @@ export const getAdminNavBadges = async (req, res) => {
           status: { in: ['reported_pending_verify', 'mismatch'] },
           amount_due: { gt: 0 }
         }
-      }).catch(() => 0) : Promise.resolve(0)
+      }).catch(() => 0) : Promise.resolve(0),
+      prisma.lineConversation ? prisma.lineConversation.aggregate({
+        _sum: { unread_count: true }
+      }).catch(() => ({ _sum: { unread_count: 0 } })) : Promise.resolve({ _sum: { unread_count: 0 } })
     ]);
 
     const refMap = new Map();
@@ -3654,7 +3657,8 @@ export const getAdminNavBadges = async (req, res) => {
       today_unpaid: todayUnpaid,
       shop_pending_verify: pendingShopVerifyCount,
       shop_arrived_unpicked: arrivedShopCount,
-      self_prepay_pending_verify: selfPrepayPendingVerifyCount
+      self_prepay_pending_verify: selfPrepayPendingVerifyCount,
+      line_unread_messages: lineUnreadAgg?._sum?.unread_count || 0
     });
   } catch (error) {
     console.error('getAdminNavBadges error:', error);
@@ -3664,7 +3668,8 @@ export const getAdminNavBadges = async (req, res) => {
       today_unpaid: 0,
       shop_pending_verify: 0,
       shop_arrived_unpicked: 0,
-      self_prepay_pending_verify: 0
+      self_prepay_pending_verify: 0,
+      line_unread_messages: 0
     });
   }
 };

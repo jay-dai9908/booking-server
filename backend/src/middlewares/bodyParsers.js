@@ -20,6 +20,7 @@ export function applyBodyParsers(app) {
   const json2mb = express.json({ limit: '2mb' });
 
   app.use('/api/kiosk/v1', express.json({ limit: '16kb' }));
+  app.use('/api/line/webhook', express.raw({ type: 'application/json', limit: '2mb' }));
 
   app.use('/api/kiosk/admin/slides', (req, res, next) => {
     if (req.method === 'POST' || req.method === 'PATCH') {

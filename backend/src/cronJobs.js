@@ -6,6 +6,7 @@ import { releaseExpiredPrepays } from './services/selfService/prepayService.js';
 import { checkKioskOfflineAlerts } from './services/kiosk/alertService.js';
 import { solidifyDailyPrices } from './services/pricing/solidify.js';
 import { expireOverduePasses } from './services/billing/passExpiry.js';
+import { purgeExpiredLineMedia } from './services/line/mediaRetention.js';
 import { runCronOnce, taipeiCronRunKeys } from './services/cron/cronLock.js';
 import auditService from './services/audit/auditService.js';
 
@@ -189,6 +190,17 @@ export async function runMidnightJob(now = new Date(), client = prisma) {
     }
   });
 
+  // Clean up expired inbound LINE media files (retain message text logs)
+  let purgedLineMedia = { purged_count: 0, freed_bytes: 0 };
+  try {
+    purgedLineMedia = await purgeExpiredLineMedia({ now, client });
+    if (purgedLineMedia.purged_count > 0) {
+      console.log(`[Cron Job] Purged ${purgedLineMedia.purged_count} expired LINE media files.`);
+    }
+  } catch (mediaErr) {
+    console.warn('[Cron Job] Error purging expired LINE media:', mediaErr?.message || mediaErr);
+  }
+
   return {
     noShowCount,
     skippedPaidCount,
@@ -196,7 +208,8 @@ export async function runMidnightJob(now = new Date(), client = prisma) {
     completedPersons: completedPast.personCount,
     expiredPreorders,
     deletedLoginLogs: deletedLogs.count,
-    deletedCronRuns: deletedCronRuns.count
+    deletedCronRuns: deletedCronRuns.count,
+    purgedLineMedia
   };
 }
 

@@ -23,6 +23,7 @@ import billingRoutes from './routes/billing.js';
 import printRoutes from './routes/print.js';
 import kioskRoutes from './routes/kiosk.js';
 import displayRoutes from './routes/display.js';
+import lineRoutes from './routes/line.js';
 import { ensureDefaultEquipmentConfigs } from './controllers/equipmentController.js';
 import { ensureDefaultCheckoutConfigs } from './controllers/checkoutController.js';
 import { ensureDefaultPaymentMethods, ensureDefaultProducts, ensureDefaultPassPlans } from './utils/shopDefaults.js';
@@ -72,6 +73,7 @@ app.use('/api/billing', billingRoutes);
 app.use('/api/print', printRoutes);
 app.use('/api/kiosk', kioskRoutes);
 app.use('/api/display', displayRoutes);
+app.use('/api/line', lineRoutes);
 
 // Basic error handler
 app.use((err, req, res, next) => {
