@@ -6,7 +6,8 @@ const STATUS_BADGE = {
   sent: { label: '已送出', cls: 'bg-[#E6F4EA] text-[#085E2B] border-[#B7DFC5]' },
   delivered: { label: '已收到', cls: 'bg-[#F4EEE8] text-[#5C493D] border-[#DFD3C6]' },
   failed: { label: '失敗', cls: 'bg-red-50 text-red-700 border-red-200' },
-  skipped_staff: { label: '員工帳號略過', cls: 'bg-[#FBF3E8] text-[#8B5B43] border-[#E7D4BD]' }
+  skipped_staff: { label: '員工帳號略過', cls: 'bg-[#FBF3E8] text-[#8B5B43] border-[#E7D4BD]' },
+  skipped_disabled: { label: '總開關略過', cls: 'bg-slate-100 text-slate-700 border-slate-300' }
 };
 
 const DELIVERY_MODE_LABEL = {
@@ -120,6 +121,7 @@ export default function LineLogsTab({
           <option value="delivered">已收到</option>
           <option value="failed">失敗</option>
           <option value="skipped_staff">員工帳號略過</option>
+          <option value="skipped_disabled">總開關略過</option>
         </select>
 
         <button

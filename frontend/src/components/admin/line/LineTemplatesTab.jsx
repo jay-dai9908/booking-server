@@ -8,7 +8,9 @@ import {
   BellRing,
   Sparkles
 } from 'lucide-react';
-import LineFlexPreview from './LineFlexPreview';
+import LineMessageStackPreview from './LineMessageStackPreview';
+import CardStyleOverrideEditor from './CardStyleOverrideEditor';
+import MultiBubbleListEditor, { sanitizeBubblesForSubmit } from './MultiBubbleListEditor';
 
 const CATEGORY_TABS = [
   { id: 'all', label: '全部範本' },
@@ -55,6 +57,8 @@ const FIELD_LIMITS = {
 export default function LineTemplatesTab({
   overview,
   templates,
+  assets = [],
+  globalCardTheme = null,
   staffRecipients,
   canSettings,
   savingReminderKey,
@@ -80,7 +84,11 @@ export default function LineTemplatesTab({
         title: t.title || t.defaults?.title || '',
         subtitle: t.subtitle || t.defaults?.subtitle || '',
         body_text: t.body_text || t.defaults?.body_text || '',
-        button_label: t.button_label || t.defaults?.button_label || ''
+        button_label: t.button_label || t.defaults?.button_label || '',
+        hero_asset_id: t.hero_asset_id ? String(t.hero_asset_id) : '',
+        style_json: t.style_json || null,
+        extra_bubbles_json: Array.isArray(t.extra_bubbles_json) ? t.extra_bubbles_json : [],
+        quick_replies_json: Array.isArray(t.quick_replies_json) ? t.quick_replies_json : []
       };
     }
     setDrafts(nextDrafts);
@@ -146,13 +154,26 @@ export default function LineTemplatesTab({
     }
   };
 
+  const buildTemplatePayload = (draft) => ({
+    is_enabled: Boolean(draft.is_enabled),
+    tag_text: draft.tag_text ?? '',
+    title: draft.title ?? '',
+    subtitle: draft.subtitle ?? '',
+    body_text: draft.body_text ?? '',
+    button_label: draft.button_label ?? '',
+    hero_asset_id: draft.hero_asset_id ? Number(draft.hero_asset_id) : null,
+    style_json: draft.style_json || null,
+    extra_bubbles_json: sanitizeBubblesForSubmit(draft.extra_bubbles_json || []),
+    quick_replies_json: Array.isArray(draft.quick_replies_json) ? draft.quick_replies_json : []
+  });
+
   const handleSave = async (templateKey) => {
     const draft = drafts[templateKey];
     if (!draft) return;
     setBusyKey(`save:${templateKey}`);
     setFeedbackByKey((p) => ({ ...p, [templateKey]: null }));
     try {
-      await onSaveTemplate(templateKey, draft);
+      await onSaveTemplate(templateKey, buildTemplatePayload(draft));
       setFeedbackByKey((p) => ({
         ...p,
         [templateKey]: { type: 'success', text: '範本已儲存並即時套用' }
@@ -198,7 +219,7 @@ export default function LineTemplatesTab({
     setBusyKey(`test:${templateKey}`);
     setFeedbackByKey((p) => ({ ...p, [templateKey]: null }));
     try {
-      await onTestTemplate(templateKey, userId, drafts[templateKey]);
+      await onTestTemplate(templateKey, userId, drafts[templateKey] ? buildTemplatePayload(drafts[templateKey]) : null);
       setFeedbackByKey((p) => ({
         ...p,
         [templateKey]: { type: 'success', text: '已傳送測試卡片至選定員工 LINE' }
@@ -445,22 +466,44 @@ export default function LineTemplatesTab({
                         />
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-semibold text-[#5C493D] mb-1">
-                          按鈕文字（{String(draft.button_label || '').length}/20）
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={20}
-                          disabled={!canSettings}
-                          value={draft.button_label || ''}
-                          onFocus={(e) => {
-                            activeFieldRef.current = { key, field: 'button_label', el: e.target };
-                          }}
-                          onChange={(e) => updateDraftField(key, 'button_label', e.target.value)}
-                          data-testid={`line-tpl-button-${key}`}
-                          className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCD2C7] bg-white"
-                        />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-[#5C493D] mb-1">
+                            按鈕文字（{String(draft.button_label || '').length}/20）
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={20}
+                            disabled={!canSettings}
+                            value={draft.button_label || ''}
+                            onFocus={(e) => {
+                              activeFieldRef.current = { key, field: 'button_label', el: e.target };
+                            }}
+                            onChange={(e) => updateDraftField(key, 'button_label', e.target.value)}
+                            data-testid={`line-tpl-button-${key}`}
+                            className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCD2C7] bg-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-[#5C493D] mb-1">
+                            主卡片頂部封面圖（選填）
+                          </label>
+                          <select
+                            disabled={!canSettings}
+                            value={draft.hero_asset_id || ''}
+                            onChange={(e) => updateDraftField(key, 'hero_asset_id', e.target.value)}
+                            data-testid={`line-tpl-hero-${key}`}
+                            className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCD2C7] bg-white"
+                          >
+                            <option value="">不附帶封面圖片</option>
+                            {(assets || []).map((a) => (
+                              <option key={a.id} value={String(a.id)}>
+                                #{a.id} {a.title}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
 
                       {Array.isArray(tpl.variables) && tpl.variables.length > 0 && (
@@ -486,6 +529,36 @@ export default function LineTemplatesTab({
                           </div>
                         </div>
                       )}
+
+                      {/* Single-card theme override */}
+                      <CardStyleOverrideEditor
+                        value={draft.style_json || null}
+                        globalTheme={globalCardTheme}
+                        disabled={!canSettings}
+                        testIdPrefix={`line-tpl-style-${key}`}
+                        onChange={(nextStyle) => updateDraftField(key, 'style_json', nextStyle)}
+                      />
+
+                      {/* Extra bubbles (<= 4) + Quick Replies (<= 13) */}
+                      <div className="pt-2 border-t border-[#EFE7DE]">
+                        <MultiBubbleListEditor
+                          title={`同次推播夾帶附加氣泡（合計 ${1 + (draft.extra_bubbles_json?.length || 0)} / 5 氣泡）`}
+                          bubbles={draft.extra_bubbles_json || []}
+                          onChangeBubbles={(nextBubbles) => updateDraftField(key, 'extra_bubbles_json', nextBubbles)}
+                          quickReplies={draft.quick_replies_json || []}
+                          onChangeQuickReplies={(nextQr) => updateDraftField(key, 'quick_replies_json', nextQr)}
+                          showQuickReplies
+                          allowedTypes={['text', 'image', 'location', 'sticker']}
+                          maxBubbles={4}
+                          minBubbles={0}
+                          assets={assets}
+                          globalTheme={globalCardTheme}
+                          varChips={tpl.variables || []}
+                          disabled={!canSettings}
+                          addButtonTestIdPrefix={`line-tpl-add-extra-${key}`}
+                          itemTestIdPrefix={`line-tpl-extra-${key}`}
+                        />
+                      </div>
 
                       <div className="pt-2 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
@@ -546,14 +619,28 @@ export default function LineTemplatesTab({
                     </div>
 
                     <div className="lg:col-span-5">
-                      <LineFlexPreview
-                        tagText={draft.tag_text}
-                        title={draft.title}
-                        subtitle={draft.subtitle}
-                        bodyText={draft.body_text}
-                        buttonLabel={draft.button_label}
+                      <LineMessageStackPreview
+                        testId={`line-tpl-preview-${key}`}
+                        headerLabel="通知範本 1:1 聊天室預覽"
+                        bubbles={[
+                          {
+                            type: 'flex',
+                            tag_text: draft.tag_text,
+                            title: draft.title,
+                            subtitle: draft.subtitle,
+                            body_text: draft.body_text,
+                            button_label: draft.button_label,
+                            hero_asset_id: draft.hero_asset_id || null,
+                            heroPreviewUrl: !draft.hero_asset_id ? tpl.hero_asset_preview_url : undefined,
+                            style: draft.style_json || null,
+                            sampleRows: null
+                          },
+                          ...(Array.isArray(draft.extra_bubbles_json) ? draft.extra_bubbles_json : [])
+                        ]}
+                        quickReplies={draft.quick_replies_json || []}
+                        assets={assets}
+                        globalTheme={globalCardTheme}
                         sampleVars={SAMPLE_PREVIEW_VARS}
-                        category={tpl.category}
                       />
                     </div>
                   </div>

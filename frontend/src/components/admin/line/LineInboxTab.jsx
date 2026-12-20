@@ -11,8 +11,11 @@ import {
   Clock,
   ExternalLink,
   CalendarCheck,
-  AlertTriangle
+  AlertTriangle,
+  MapPin,
+  Eye
 } from 'lucide-react';
+import LineMessageStackPreview from './LineMessageStackPreview';
 import {
   compressImageFileToDataUrl,
   formatTaipeiDateTime,
@@ -73,6 +76,7 @@ function AuthenticatedMediaImage({ messageId, apiClient, onZoom }) {
 export default function LineInboxTab({
   apiClient,
   canSettings,
+  overview = null,
   conversations,
   convLoading,
   unreadOnly,
@@ -94,6 +98,8 @@ export default function LineInboxTab({
   const [selectedAssetIds, setSelectedAssetIds] = useState([]);
   const [showAssetPicker, setShowAssetPicker] = useState(false);
   const [showQuickDrawer, setShowQuickDrawer] = useState(false);
+  const [includeLocation, setIncludeLocation] = useState(false);
+  const [showPreSendPreview, setShowPreSendPreview] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendingCardKey, setSendingCardKey] = useState('');
   const [replyFeedback, setReplyFeedback] = useState(null);
@@ -119,7 +125,31 @@ export default function LineInboxTab({
   }, [slashQuery, activeQuickReplies]);
 
   const totalImageCount = tempImages.length + selectedAssetIds.length;
-  const totalBubbles = (replyText.trim() ? 1 : 0) + totalImageCount;
+  const totalBubbles = (replyText.trim() ? 1 : 0) + totalImageCount + (includeLocation ? 1 : 0);
+
+  const assetMap = useMemo(() => new Map((assets || []).map((a) => [a.id, a])), [assets]);
+
+  const preSendBubbles = useMemo(() => {
+    const list = [];
+    if (replyText.trim()) {
+      list.push({ type: 'text', text: replyText.trim() });
+    }
+    for (const aid of selectedAssetIds) {
+      const a = assetMap.get(aid);
+      list.push({ type: 'image', asset_id: aid, preview_url: a?.preview_url || null, title: a?.title });
+    }
+    for (const img of tempImages) {
+      list.push({ type: 'image', dataUrl: img.dataUrl, title: img.name });
+    }
+    if (includeLocation) {
+      list.push({
+        type: 'location',
+        title: '拾光製所門市位置',
+        address: overview?.store_address || '尚未設定門市地址（將依全店地址傳送）'
+      });
+    }
+    return list;
+  }, [replyText, selectedAssetIds, tempImages, includeLocation, assetMap, overview?.store_address]);
 
   const handleSelectTempImages = async (e) => {
     const files = Array.from(e.target.files || []);
@@ -175,11 +205,14 @@ export default function LineInboxTab({
       const res = await apiClient.post(`/line/admin/conversations/${selectedConvId}/reply`, {
         content: replyText.trim(),
         image_base64s: tempImages.map((img) => img.dataUrl),
-        asset_ids: selectedAssetIds
+        asset_ids: selectedAssetIds,
+        include_location: includeLocation
       });
       setReplyText('');
       setTempImages([]);
       setSelectedAssetIds([]);
+      setIncludeLocation(false);
+      setShowPreSendPreview(false);
       setShowAssetPicker(false);
       setReplyFeedback({
         type: 'success',
@@ -224,9 +257,9 @@ export default function LineInboxTab({
 
     // mode === 'fill'
     const mj = qr.messages_json || {};
-    if (qr.reply_mode === 'flex') {
-      // Flex quick replies must be sent via quick_reply_id
-      setReplyFeedback({ type: 'success', text: `此快捷回覆為 Flex 卡片，請點擊「直接送出」傳送「${qr.title}」` });
+    if (qr.reply_mode === 'flex' || qr.reply_mode === 'bubbles') {
+      const modeName = qr.reply_mode === 'bubbles' ? '多氣泡組合' : 'Flex 卡片';
+      setReplyFeedback({ type: 'success', text: `此快捷回覆為${modeName}，請點擊「直接送出」傳送「${qr.title}」` });
       return;
     }
     setReplyText(mj.text || '');
@@ -257,8 +290,6 @@ export default function LineInboxTab({
       setSendingCardKey('');
     }
   };
-
-  const assetMap = useMemo(() => new Map((assets || []).map((a) => [a.id, a])), [assets]);
 
   return (
     <div role="tabpanel" data-testid="line-panel-inbox" className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -532,6 +563,13 @@ export default function LineInboxTab({
                             ))}
                           </div>
                         )}
+
+                        {summary?.include_location && (
+                          <div className={`mt-1.5 inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded ${isOutbound ? 'bg-white/15 text-white' : 'bg-[#F4EEE8] text-[#5C493D]'}`}>
+                            <MapPin className="w-3 h-3" />
+                            <span>已附帶門市地圖</span>
+                          </div>
+                        )}
                       </div>
                       <span className="text-[10px] text-[#8E8075] mt-1 px-1">
                         {formatTaipeiDateTime(msg.created_at)}
@@ -587,7 +625,7 @@ export default function LineInboxTab({
                         )}
                       </div>
                       <div className="flex items-center gap-1.5">
-                        {qr.reply_mode !== 'flex' && (
+                        {qr.reply_mode !== 'flex' && qr.reply_mode !== 'bubbles' && (
                           <button
                             type="button"
                             onClick={() => handleUseQuickReply(qr, 'fill')}
@@ -638,13 +676,15 @@ export default function LineInboxTab({
                             {qr.title} {qr.shortcut ? `(${qr.shortcut})` : ''}
                           </div>
                           <div className="text-[11px] text-[#7D7066] truncate">
-                            {qr.reply_mode === 'flex'
-                              ? `Flex：${qr.messages_json?.title || ''}`
-                              : qr.messages_json?.text || '（圖片組合）'}
+                            {qr.reply_mode === 'bubbles'
+                              ? `多氣泡×${Array.isArray(qr.messages_json?.bubbles) ? qr.messages_json.bubbles.length : 0}`
+                              : qr.reply_mode === 'flex'
+                                ? `Flex：${qr.messages_json?.title || ''}`
+                                : qr.messages_json?.text || '（圖片組合）'}
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          {qr.reply_mode !== 'flex' && (
+                          {qr.reply_mode !== 'flex' && qr.reply_mode !== 'bubbles' && (
                             <button
                               type="button"
                               onClick={() => handleUseQuickReply(qr, 'fill')}
@@ -745,6 +785,17 @@ export default function LineInboxTab({
                 </div>
               )}
 
+              {showPreSendPreview && (
+                <LineMessageStackPreview
+                  testId="line-inbox-pre-send-preview"
+                  headerLabel="送出前 LINE 氣泡 1:1 預覽"
+                  bubbles={preSendBubbles}
+                  assets={assets}
+                  globalTheme={overview?.line_card_theme || null}
+                  emptyText="尚未輸入文字、選擇圖片或附帶門市地圖"
+                />
+              )}
+
               <textarea
                 rows={3}
                 value={replyText}
@@ -803,7 +854,39 @@ export default function LineInboxTab({
                     <span>快捷回覆</span>
                   </button>
 
-                  <span className="text-[11px] text-[#8E8075] ml-1">
+                  <button
+                    type="button"
+                    disabled={!canSettings}
+                    onClick={() => setIncludeLocation((v) => !v)}
+                    data-testid="line-inbox-location-toggle"
+                    className={`px-2.5 py-1.5 text-xs rounded-lg border inline-flex items-center gap-1 disabled:opacity-50 ${
+                      includeLocation
+                        ? 'bg-[#8B5B43] text-white border-[#8B5B43]'
+                        : 'border-[#DCD2C7] text-[#5C493D] hover:bg-[#F7F1E8]'
+                    }`}
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>{includeLocation ? '已附帶門市地圖' : '附帶門市地圖'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowPreSendPreview((v) => !v)}
+                    data-testid="line-inbox-preview-toggle"
+                    className={`px-2.5 py-1.5 text-xs rounded-lg border inline-flex items-center gap-1 ${
+                      showPreSendPreview
+                        ? 'bg-[#3E332B] text-white border-[#3E332B]'
+                        : 'border-[#DCD2C7] text-[#5C493D] hover:bg-[#F7F1E8]'
+                    }`}
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>送出前預覽</span>
+                  </button>
+
+                  <span
+                    data-testid="line-inbox-bubble-count"
+                    className={`text-[11px] ml-1 font-semibold ${totalBubbles > 5 ? 'text-red-700' : 'text-[#8E8075]'}`}
+                  >
                     氣泡 {totalBubbles} / 5
                   </span>
                 </div>

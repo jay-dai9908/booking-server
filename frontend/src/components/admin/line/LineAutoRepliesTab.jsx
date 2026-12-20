@@ -15,9 +15,20 @@ import {
   Smile,
   Check,
   X,
-  AlertTriangle,
-  ExternalLink
+  AlertTriangle
 } from 'lucide-react';
+import LineMessageStackPreview from './LineMessageStackPreview';
+import CardStyleOverrideEditor from './CardStyleOverrideEditor';
+
+const AUTO_REPLY_SAMPLE_VARS = {
+  name: '王小明',
+  store_hours: '平日 10:00-21:00｜假日 09:00-21:00',
+  store_address: '台北市門市地址（示範）',
+  store_phone: '02-0000-0000',
+  booking_url: '/booking',
+  history_url: '/history',
+  guide_url: '/guide/self-service'
+};
 
 const VAR_CHIPS = [
   { key: 'name', label: '顧客稱呼', token: '{{name}}' },
@@ -62,7 +73,8 @@ function createEmptyBubble(type = 'text') {
       body_text: '',
       hero_asset_id: '',
       info_rows: [],
-      buttons: [{ type: 'uri', label: '立即線上預約', uri: '{{booking_url}}' }]
+      buttons: [{ type: 'uri', label: '立即線上預約', uri: '{{booking_url}}' }],
+      style: null
     };
   }
   if (type === 'location') {
@@ -118,7 +130,8 @@ function hydrateFormFromRule(rule) {
           body_text: b.body_text || '',
           hero_asset_id: b.hero_asset_id ? String(b.hero_asset_id) : '',
           info_rows: Array.isArray(b.info_rows) ? b.info_rows.map((r) => ({ ...r })) : [],
-          buttons: Array.isArray(b.buttons) ? b.buttons.map((btn) => ({ ...btn })) : []
+          buttons: Array.isArray(b.buttons) ? b.buttons.map((btn) => ({ ...btn })) : [],
+          style: b.style || null
         };
       }
       if (b.type === 'image') {
@@ -146,121 +159,73 @@ function hydrateFormFromRule(rule) {
   };
 }
 
-function renderSamplePreviewText(raw) {
-  return String(raw || '')
-    .replaceAll('{{name}}', '王小明')
-    .replaceAll('{{store_hours}}', '平日 10:00-21:00｜假日 09:00-21:00')
-    .replaceAll('{{store_address}}', '台北市門市地址（示範）')
-    .replaceAll('{{store_phone}}', '02-0000-0000')
-    .replaceAll('{{booking_url}}', '/booking')
-    .replaceAll('{{history_url}}', '/history')
-    .replaceAll('{{guide_url}}', '/guide/self-service');
-}
-
-function BubblePreviewRenderer({ bubble, assetsMap }) {
-  if (!bubble || !bubble.type) return null;
-
-  if (bubble.type === 'text') {
-    return (
-      <div className="bg-white rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-xs text-[#2B221B] shadow-sm whitespace-pre-wrap break-words max-w-[280px]">
-        {renderSamplePreviewText(bubble.text) || '（尚未輸入文字內容）'}
-      </div>
-    );
+function mapLineApiMessagesForPreview(apiMessages = []) {
+  const previewBubbles = [];
+  let quickReplies = [];
+  for (let i = 0; i < (apiMessages || []).length; i++) {
+    const msg = apiMessages[i];
+    if (!msg) continue;
+    if (i === apiMessages.length - 1 && Array.isArray(msg.quickReply?.items)) {
+      quickReplies = msg.quickReply.items.map((it) => ({
+        label: it?.action?.label || '選項'
+      }));
+    }
+    if (msg.type === 'text') {
+      previewBubbles.push({ type: 'text', text: msg.text || '' });
+    } else if (msg.type === 'image') {
+      previewBubbles.push({ type: 'image', preview_url: msg.previewImageUrl || msg.originalContentUrl || '' });
+    } else if (msg.type === 'location') {
+      previewBubbles.push({
+        type: 'location',
+        title: msg.title || '拾光製所門市位置',
+        address: msg.address || '',
+        latitude: msg.latitude,
+        longitude: msg.longitude
+      });
+    } else if (msg.type === 'sticker') {
+      previewBubbles.push({ type: 'sticker', packageId: msg.packageId, stickerId: msg.stickerId });
+    } else if (msg.type === 'flex') {
+      const bubble = msg.contents?.type === 'carousel' ? msg.contents.contents?.[0] : msg.contents;
+      const headerContents = Array.isArray(bubble?.header?.contents) ? bubble.header.contents : [];
+      const topRow = headerContents[0]?.contents || [];
+      const tagText = topRow[1]?.text || '';
+      const titleText = headerContents[1]?.text || msg.altText || '';
+      const subtitleText = headerContents[2]?.text || '';
+      const bodyContents = Array.isArray(bubble?.body?.contents) ? bubble.body.contents : [];
+      const firstTextNode = bodyContents.find((c) => c?.type === 'text');
+      const infoBoxNode = bodyContents.find((c) => c?.type === 'box');
+      const infoRows = Array.isArray(infoBoxNode?.contents)
+        ? infoBoxNode.contents.map((row) => ({
+            label: row?.contents?.[0]?.text || '',
+            value: row?.contents?.[1]?.text || '',
+            color: row?.contents?.[1]?.color || undefined
+          }))
+        : [];
+      const footerBtns = Array.isArray(bubble?.footer?.contents)
+        ? bubble.footer.contents.map((b) => ({
+            label: b?.action?.label || '按鈕',
+            style: b?.style || 'primary',
+            color: b?.color || undefined
+          }))
+        : [];
+      previewBubbles.push({
+        type: 'flex',
+        title: titleText,
+        subtitle: subtitleText,
+        tag_text: tagText,
+        body_text: firstTextNode?.text || '',
+        heroPreviewUrl: bubble?.hero?.url || null,
+        sampleRows: infoRows,
+        buttons: footerBtns,
+        style: {
+          ...(bubble?.size ? { bubble_size: bubble.size } : {}),
+          ...(bubble?.header?.backgroundColor ? { header_bg: bubble.header.backgroundColor } : {}),
+          ...(bubble?.body?.backgroundColor ? { body_bg: bubble.body.backgroundColor } : {})
+        }
+      });
+    }
   }
-
-  if (bubble.type === 'image') {
-    const asset = bubble.asset_id ? assetsMap.get(Number(bubble.asset_id)) : null;
-    return (
-      <div className="bg-white rounded-2xl overflow-hidden shadow-sm max-w-[240px] border border-[#E5DDD4]">
-        {asset?.preview_url ? (
-          <img src={asset.preview_url} alt={asset.title} className="w-full max-h-40 object-cover" />
-        ) : (
-          <div className="p-4 text-xs text-[#8E8075] text-center">尚未選擇素材圖片</div>
-        )}
-      </div>
-    );
-  }
-
-  if (bubble.type === 'location') {
-    return (
-      <div className="bg-white rounded-2xl p-3 shadow-sm max-w-[260px] border border-[#E5DDD4] space-y-1">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-[#3E332B]">
-          <MapPin className="w-3.5 h-3.5 text-[#8B5B43]" />
-          <span className="break-words">{bubble.title || '拾光製所門市位置'}</span>
-        </div>
-        <div className="text-[11px] text-[#7D7066] break-words">
-          {bubble.address || '（使用全店地址與經緯度座標）'}
-        </div>
-      </div>
-    );
-  }
-
-  if (bubble.type === 'sticker') {
-    return (
-      <div className="bg-white/90 rounded-2xl px-3 py-2 shadow-sm max-w-[200px] border border-[#E5DDD4] text-[11px] text-[#5C493D]">
-        LINE 貼圖（pkg {bubble.packageId || '-'} / id {bubble.stickerId || '-'}）
-      </div>
-    );
-  }
-
-  if (bubble.type === 'flex') {
-    const hero = bubble.hero_asset_id ? assetsMap.get(Number(bubble.hero_asset_id)) : null;
-    const rows = Array.isArray(bubble.info_rows) ? bubble.info_rows.filter((r) => r.label || r.value) : [];
-    const btns = Array.isArray(bubble.buttons) ? bubble.buttons.filter((b) => b.label) : [];
-    return (
-      <div className="bg-white rounded-2xl shadow-sm overflow-hidden max-w-[290px] border border-[#E5DDD4]">
-        <div className="bg-[#8B5B43] px-3.5 py-2.5 text-white space-y-0.5">
-          <div className="flex items-center justify-between gap-2 text-[10px] text-[#FAF7F2]/90">
-            <span className="font-bold">拾光製所 SHIGUANG STUDIO</span>
-            {bubble.tag_text && <span className="font-bold truncate">{bubble.tag_text}</span>}
-          </div>
-          <div className="text-sm font-bold break-words">{renderSamplePreviewText(bubble.title) || '（卡片主標題）'}</div>
-          {bubble.subtitle && (
-            <div className="text-[11px] text-[#E8DEC8] break-words">{renderSamplePreviewText(bubble.subtitle)}</div>
-          )}
-        </div>
-        {hero?.preview_url && (
-          <img src={hero.preview_url} alt={hero.title} className="w-full h-28 object-cover border-b border-[#EFE7DE]" />
-        )}
-        <div className="p-3 bg-[#FAF7F2] space-y-2">
-          {bubble.body_text && (
-            <div className="text-[11px] text-[#3E332B] whitespace-pre-wrap break-words leading-relaxed">
-              {renderSamplePreviewText(bubble.body_text)}
-            </div>
-          )}
-          {rows.length > 0 && (
-            <div className="bg-white rounded-xl p-2.5 border border-[#E8DEC8] space-y-1 text-[11px]">
-              {rows.map((r, i) => (
-                <div key={i} className="flex items-start justify-between gap-2">
-                  <span className="text-[#8C8279] shrink-0">{r.label}</span>
-                  <span className="text-[#3E332B] font-semibold text-right break-words">
-                    {renderSamplePreviewText(r.value)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-          {btns.length > 0 && (
-            <div className="space-y-1.5 pt-1">
-              {btns.map((btn, bi) => (
-                <div
-                  key={bi}
-                  className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-semibold text-center flex items-center justify-center gap-1 ${
-                    bi === 0 ? 'bg-[#8B5B43] text-white' : 'bg-[#EFE6DC] text-[#5C493D]'
-                  }`}
-                >
-                  <span className="truncate">{btn.label}</span>
-                  {btn.type === 'uri' && <ExternalLink className="w-3 h-3 shrink-0" />}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  return null;
+  return { previewBubbles, quickReplies };
 }
 
 export default function LineAutoRepliesTab({
@@ -269,6 +234,7 @@ export default function LineAutoRepliesTab({
   overview,
   autoReplies,
   assets,
+  globalCardTheme = null,
   onRefreshAutoReplies,
   onRefreshOverview
 }) {
@@ -478,7 +444,8 @@ export default function LineAutoRepliesTab({
             body_text: b.body_text,
             hero_asset_id: b.hero_asset_id ? Number(b.hero_asset_id) : null,
             info_rows: b.info_rows || [],
-            buttons: b.buttons || []
+            buttons: b.buttons || [],
+            ...(b.style ? { style: b.style } : {})
           };
         }
         if (b.type === 'location') {
@@ -692,50 +659,20 @@ export default function LineAutoRepliesTab({
                   </div>
                 )}
 
-                <div className="rounded-xl bg-[#8EA8C3] p-3 space-y-2 overflow-hidden">
-                  {(simResult.messages || []).map((msg, idx) => {
-                    if (msg.type === 'text') {
-                      return (
-                        <div key={idx} className="bg-white rounded-2xl px-3 py-2 text-xs text-[#2B221B] whitespace-pre-wrap break-words max-w-[300px]">
-                          {msg.text}
-                        </div>
-                      );
-                    }
-                    if (msg.type === 'location') {
-                      return (
-                        <div key={idx} className="bg-white rounded-2xl p-3 text-xs text-[#3E332B] max-w-[280px] space-y-1">
-                          <div className="font-bold flex items-center gap-1">
-                            <MapPin className="w-3.5 h-3.5 text-[#8B5B43]" />
-                            <span>{msg.title}</span>
-                          </div>
-                          <div className="text-[11px] text-[#7D7066] break-words">{msg.address}</div>
-                          <div className="text-[10px] text-[#8E8075]">({msg.latitude}, {msg.longitude})</div>
-                        </div>
-                      );
-                    }
-                    if (msg.type === 'flex') {
-                      const bubble = msg.contents?.type === 'carousel' ? msg.contents.contents?.[0] : msg.contents;
-                      return (
-                        <div key={idx} className="bg-white rounded-2xl p-3 max-w-[300px] border border-[#E5DDD4] space-y-1">
-                          <div className="text-xs font-bold text-[#8B5B43] break-words">{msg.altText}</div>
-                          {msg.contents?.type === 'carousel' && (
-                            <div className="text-[11px] text-[#7D7066]">輪播卡片共 {msg.contents.contents?.length || 0} 張</div>
-                          )}
-                          {bubble?.body?.contents?.[0]?.text && (
-                            <div className="text-[11px] text-[#3E332B] whitespace-pre-wrap break-words">
-                              {bubble.body.contents[0].text}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    }
-                    return (
-                      <div key={idx} className="bg-white rounded-xl px-3 py-2 text-xs text-[#5C493D] max-w-[260px] break-all">
-                        [{msg.type}] {msg.originalContentUrl || ''}
-                      </div>
-                    );
-                  })}
-                </div>
+                {(() => {
+                  const mapped = mapLineApiMessagesForPreview(simResult.messages || []);
+                  return (
+                    <LineMessageStackPreview
+                      testId="auto-reply-sim-preview"
+                      headerLabel="模擬命中結果 1:1 預覽"
+                      bubbles={mapped.previewBubbles}
+                      quickReplies={mapped.quickReplies}
+                      assets={assets}
+                      globalTheme={globalCardTheme}
+                      sampleVars={AUTO_REPLY_SAMPLE_VARS}
+                    />
+                  );
+                })()}
               </div>
             )}
           </div>
@@ -1113,6 +1050,14 @@ export default function LineAutoRepliesTab({
                           className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#DCD2C7] bg-white"
                         />
 
+                        <CardStyleOverrideEditor
+                          value={bubble.style || null}
+                          globalTheme={globalCardTheme}
+                          disabled={!canSettings}
+                          testIdPrefix={`auto-reply-bubble-style-${bIdx}`}
+                          onChange={(nextStyle) => handleUpdateBubble(bIdx, { style: nextStyle })}
+                        />
+
                         {/* Flex Buttons (up to 4) */}
                         <div className="space-y-1.5 pt-1 border-t border-[#EFE7DE]">
                           <div className="flex items-center justify-between">
@@ -1411,30 +1356,16 @@ export default function LineAutoRepliesTab({
 
             {/* Editor Right Live Preview */}
             <div className="lg:col-span-5 min-w-0">
-              <div
-                data-testid="auto-reply-live-preview"
-                className="rounded-xl p-4 bg-[#8EA8C3] border border-[#7994B0] space-y-2.5 sticky top-4"
-              >
-                <div className="text-[11px] font-bold text-white/95">
-                  擬真 LINE 對話氣泡即時預覽（{form.bubbles.length}/5 則）
-                </div>
-                <div className="space-y-2">
-                  {form.bubbles.map((b, i) => (
-                    <BubblePreviewRenderer key={i} bubble={b} assetsMap={assetsMap} />
-                  ))}
-                </div>
-                {form.quick_replies.length > 0 && (
-                  <div className="pt-2 border-t border-white/25 flex flex-wrap gap-1.5">
-                    {form.quick_replies.map((qr, qi) => (
-                      <span
-                        key={qi}
-                        className="px-2.5 py-1 rounded-full bg-white text-[#3E332B] text-[11px] font-semibold shadow-sm border border-[#E5DDD4]"
-                      >
-                        {qr.label || '按鈕'}
-                      </span>
-                    ))}
-                  </div>
-                )}
+              <div className="sticky top-4">
+                <LineMessageStackPreview
+                  testId="auto-reply-live-preview"
+                  headerLabel="擬真 LINE 對話氣泡即時預覽"
+                  bubbles={form.bubbles}
+                  quickReplies={form.quick_replies}
+                  assets={assets}
+                  globalTheme={globalCardTheme}
+                  sampleVars={AUTO_REPLY_SAMPLE_VARS}
+                />
               </div>
             </div>
           </div>

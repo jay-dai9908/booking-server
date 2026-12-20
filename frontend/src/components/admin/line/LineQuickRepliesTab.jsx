@@ -10,6 +10,9 @@ import {
   Zap
 } from 'lucide-react';
 import LineFlexPreview from './LineFlexPreview';
+import LineMessageStackPreview from './LineMessageStackPreview';
+import CardStyleOverrideEditor from './CardStyleOverrideEditor';
+import MultiBubbleListEditor, { createDefaultBubble, sanitizeBubblesForSubmit } from './MultiBubbleListEditor';
 import { compressImageFileToDataUrl } from './lineImageHelper';
 
 const QR_CATEGORY_LABELS = {
@@ -41,6 +44,9 @@ const EMPTY_QR_FORM = {
   flex_hero_asset_id: '',
   flex_button_label: '',
   flex_button_url: '',
+  flex_style: null,
+  bubbles: [createDefaultBubble('text')],
+  quick_replies: [],
   sort_order: 0,
   is_active: true
 };
@@ -49,6 +55,7 @@ export default function LineQuickRepliesTab({
   publicHttpsOrigin,
   quickReplies,
   assets,
+  globalCardTheme = null,
   canSettings,
   onRefreshQuickReplies,
   onRefreshAssets,
@@ -66,12 +73,13 @@ export default function LineQuickRepliesTab({
 
   const startEditQuickReply = (qr) => {
     const mj = qr.messages_json && typeof qr.messages_json === 'object' ? qr.messages_json : {};
+    const mode = ['flex', 'bubbles', 'messages'].includes(qr.reply_mode) ? qr.reply_mode : 'messages';
     setQrForm({
       id: qr.id,
       title: qr.title || '',
       shortcut: qr.shortcut || '',
       category: qr.category || 'general',
-      reply_mode: qr.reply_mode === 'flex' ? 'flex' : 'messages',
+      reply_mode: mode,
       text: mj.text || '',
       asset_ids: Array.isArray(mj.asset_ids) ? mj.asset_ids.map(Number) : [],
       flex_tag_text: mj.tag_text || '',
@@ -81,6 +89,9 @@ export default function LineQuickRepliesTab({
       flex_hero_asset_id: mj.hero_asset_id ? String(mj.hero_asset_id) : '',
       flex_button_label: mj.button_label || '',
       flex_button_url: mj.button_url || '',
+      flex_style: mj.style || null,
+      bubbles: Array.isArray(mj.bubbles) && mj.bubbles.length > 0 ? mj.bubbles : [createDefaultBubble('text')],
+      quick_replies: Array.isArray(mj.quick_replies) ? mj.quick_replies : [],
       sort_order: Number(qr.sort_order || 0),
       is_active: qr.is_active !== false
     });
@@ -115,20 +126,26 @@ export default function LineQuickRepliesTab({
       sort_order: Number(qrForm.sort_order || 0),
       is_active: Boolean(qrForm.is_active),
       messages_json:
-        qrForm.reply_mode === 'flex'
+        qrForm.reply_mode === 'bubbles'
           ? {
-              tag_text: qrForm.flex_tag_text.trim(),
-              title: qrForm.flex_title.trim(),
-              subtitle: qrForm.flex_subtitle.trim(),
-              body_text: qrForm.flex_body_text.trim(),
-              hero_asset_id: qrForm.flex_hero_asset_id ? Number(qrForm.flex_hero_asset_id) : null,
-              button_label: qrForm.flex_button_label.trim(),
-              button_url: qrForm.flex_button_url.trim()
+              bubbles: sanitizeBubblesForSubmit(qrForm.bubbles || []),
+              quick_replies: Array.isArray(qrForm.quick_replies) ? qrForm.quick_replies : []
             }
-          : {
-              text: qrForm.text.trim(),
-              asset_ids: qrForm.asset_ids
-            }
+          : qrForm.reply_mode === 'flex'
+            ? {
+                tag_text: qrForm.flex_tag_text.trim(),
+                title: qrForm.flex_title.trim(),
+                subtitle: qrForm.flex_subtitle.trim(),
+                body_text: qrForm.flex_body_text.trim(),
+                hero_asset_id: qrForm.flex_hero_asset_id ? Number(qrForm.flex_hero_asset_id) : null,
+                button_label: qrForm.flex_button_label.trim(),
+                button_url: qrForm.flex_button_url.trim(),
+                ...(qrForm.flex_style ? { style: qrForm.flex_style } : {})
+              }
+            : {
+                text: qrForm.text.trim(),
+                asset_ids: qrForm.asset_ids
+              }
     };
 
     try {
@@ -353,11 +370,43 @@ export default function LineQuickRepliesTab({
               >
                 <option value="messages">圖文訊息組合（文字＋最多 4 圖）</option>
                 <option value="flex">品牌 Flex 卡片</option>
+                <option value="bubbles">多氣泡混搭（最多 5 則＋Quick Reply）</option>
               </select>
             </div>
           </div>
 
-          {qrForm.reply_mode === 'messages' ? (
+          {qrForm.reply_mode === 'bubbles' ? (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-7 min-w-0">
+                <MultiBubbleListEditor
+                  title="多氣泡回覆組合"
+                  bubbles={qrForm.bubbles || []}
+                  onChangeBubbles={(nextBubbles) => setQrForm((p) => ({ ...p, bubbles: nextBubbles }))}
+                  quickReplies={qrForm.quick_replies || []}
+                  onChangeQuickReplies={(nextQr) => setQrForm((p) => ({ ...p, quick_replies: nextQr }))}
+                  showQuickReplies
+                  allowedTypes={['text', 'flex', 'image', 'location', 'sticker']}
+                  maxBubbles={5}
+                  minBubbles={1}
+                  assets={assets}
+                  globalTheme={globalCardTheme}
+                  disabled={!canSettings}
+                  addButtonTestIdPrefix="line-qr-add-bubble"
+                  itemTestIdPrefix="line-qr-bubble"
+                />
+              </div>
+              <div className="lg:col-span-5 min-w-0">
+                <LineMessageStackPreview
+                  testId="line-qr-bubbles-preview"
+                  headerLabel="快捷回覆 1:1 聊天室預覽"
+                  bubbles={qrForm.bubbles || []}
+                  quickReplies={qrForm.quick_replies || []}
+                  assets={assets}
+                  globalTheme={globalCardTheme}
+                />
+              </div>
+            </div>
+          ) : qrForm.reply_mode === 'messages' ? (
             <div className="space-y-3">
               <div>
                 <label className="block text-xs font-semibold text-[#5C493D] mb-1">回覆文字（最多 1000 字）</label>
@@ -500,6 +549,13 @@ export default function LineQuickRepliesTab({
                     />
                   </div>
                 </div>
+                <CardStyleOverrideEditor
+                  value={qrForm.flex_style || null}
+                  globalTheme={globalCardTheme}
+                  disabled={!canSettings}
+                  testIdPrefix="line-qr-flex-style"
+                  onChange={(nextStyle) => setQrForm((p) => ({ ...p, flex_style: nextStyle }))}
+                />
               </div>
               <div className="lg:col-span-5">
                 <LineFlexPreview
@@ -510,6 +566,8 @@ export default function LineQuickRepliesTab({
                   buttonLabel={qrForm.flex_button_label}
                   heroPreviewUrl={selectedHeroAsset?.preview_url || null}
                   sampleRows={[]}
+                  theme={globalCardTheme}
+                  styleOverride={qrForm.flex_style || null}
                 />
               </div>
             </div>
@@ -576,14 +634,22 @@ export default function LineQuickRepliesTab({
                         {QR_CATEGORY_LABELS[qr.category] || qr.category}
                       </span>
                       <span className="text-[11px] px-2 py-0.5 rounded border border-[#DCD2C7] text-[#5C493D]">
-                        {qr.reply_mode === 'flex' ? 'Flex 卡片' : '圖文組合'}
+                        {qr.reply_mode === 'bubbles'
+                          ? `多氣泡×${Array.isArray(mj.bubbles) ? mj.bubbles.length : 0}`
+                          : qr.reply_mode === 'flex'
+                            ? 'Flex 卡片'
+                            : '圖文組合'}
                       </span>
                       {!qr.is_active && (
                         <span className="text-[11px] px-2 py-0.5 rounded bg-gray-100 text-gray-500">已停用</span>
                       )}
                     </div>
                     <div className="text-xs text-[#7D7066] truncate">
-                      {qr.reply_mode === 'flex' ? mj.title || mj.body_text : mj.text || '（僅附圖）'}
+                      {qr.reply_mode === 'bubbles'
+                        ? (mj.bubbles || []).map((b) => b.title || b.text || b.type).filter(Boolean).join(' / ') || '多氣泡回覆'
+                        : qr.reply_mode === 'flex'
+                          ? mj.title || mj.body_text
+                          : mj.text || '（僅附圖）'}
                     </div>
                     {qr.resolved_assets?.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 pt-1">
