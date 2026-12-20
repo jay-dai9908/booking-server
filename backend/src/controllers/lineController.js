@@ -116,6 +116,18 @@ export async function processLineWebhookEvents(events = [], now = new Date(), op
     create: { id: 1, line_last_webhook_at: now }
   }).catch(() => {});
 
+  const automationSettings = await prisma.globalSetting.findUnique({
+    where: { id: 1 },
+    select: {
+      line_automation_master_enabled: true,
+      line_auto_reply_enabled: true,
+      line_postback_enabled: true
+    }
+  }).catch(() => null);
+  const masterAutomationOn = automationSettings?.line_automation_master_enabled !== false;
+  const autoReplyGateOn = masterAutomationOn && automationSettings?.line_auto_reply_enabled !== false;
+  const postbackGateOn = masterAutomationOn && automationSettings?.line_postback_enabled !== false;
+
   let processed = 0;
   let duplicates = 0;
 
@@ -290,8 +302,9 @@ export async function processLineWebhookEvents(events = [], now = new Date(), op
         eventType === 'follow' ||
         (eventType === 'message' && messageType === 'text') ||
         eventType === 'postback';
+      const canRunAutoEngine = eventType === 'postback' ? postbackGateOn : autoReplyGateOn;
 
-      if (eligibleAutoReply) {
+      if (eligibleAutoReply && canRunAutoEngine) {
         try {
           const autoRes = await resolveAutoReplyForEvent({
             db: prisma,

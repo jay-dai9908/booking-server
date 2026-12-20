@@ -4,6 +4,7 @@ import prisma from '../prismaClient.js';
 import { toTaipeiDateString } from '../../../shared/time.js';
 import { signSelfWorkToken } from '../services/selfService/workToken.js';
 import { resolveLineTemplate, TEMPLATE_KEY_MAP } from '../services/line/templates.js';
+import { mergeCardTheme } from '../services/line/cardTheme.js';
 
 /**
  * Get active LINE Messaging API Channel Access Token
@@ -343,6 +344,23 @@ export const sendLineReplyMessage = async (replyToken, messages, meta = {}) => {
   }
 };
 
+async function isAutoPushDisabled() {
+  if (!prisma?.globalSetting?.findUnique) return false;
+  try {
+    const gs = await prisma.globalSetting.findUnique({
+      where: { id: 1 },
+      select: {
+        line_automation_master_enabled: true,
+        line_auto_push_enabled: true
+      }
+    });
+    if (!gs) return false;
+    return gs.line_automation_master_enabled === false || gs.line_auto_push_enabled === false;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Send LINE Push Message to a single user
  * @param {string} lineUserId - Target user's LINE userId
@@ -366,6 +384,24 @@ export const sendLinePushMessage = async (lineUserId, messages, meta = {}) => {
   const dbUser = await lookupUserByLineId(lineUserId);
   const resolvedUserId = dbUser?.id || null;
   const eventType = meta.eventType || (meta.isAuto ? 'auto_notify' : 'manual_push');
+
+  // Skip automated pushes if LINE master switch or auto-push switch is turned off
+  if (meta.isAuto === true && (await isAutoPushDisabled())) {
+    if (!meta.skipLog) {
+      await recordLineOutboundLog({
+        lineUserId,
+        userId: resolvedUserId,
+        conversationId: meta.conversationId || null,
+        eventType,
+        messageList,
+        status: 'skipped_disabled',
+        deliveryMode: 'push',
+        meta,
+        updateConversation: false
+      });
+    }
+    return { skipped: true, reason: 'automation_disabled' };
+  }
 
   // Skip automated notifications for staff/test customer accounts when enabled
   if (await shouldSkipStaffAutoNotify(lineUserId, meta, dbUser)) {
@@ -470,8 +506,12 @@ export const buildBrandFlexMessage = ({
   buttons = null,
   tagText,
   heroUrl = null,
-  allowSeatRow = false
+  allowSeatRow = false,
+  theme = null,
+  styleOverride = null
 }) => {
+  const resolvedTheme = mergeCardTheme(theme, styleOverride);
+
   // Filter out any accidental seat-related keys or text unless explicitly permitted (e.g. kiosk post-checkin card)
   const safeInfoRows = infoRows
     .filter(row => {
@@ -499,7 +539,7 @@ export const buildBrandFlexMessage = ({
           type: 'text',
           text: String(row.value),
           size: 'xs',
-          color: row.color || '#3E332B',
+          color: row.color || resolvedTheme.body_text_color,
           weight: 'bold',
           flex: 6,
           align: 'end',
@@ -510,11 +550,11 @@ export const buildBrandFlexMessage = ({
 
   const bubbleContents = {
     type: 'bubble',
-    size: 'mega',
+    size: resolvedTheme.bubble_size,
     header: {
       type: 'box',
       layout: 'vertical',
-      backgroundColor: '#8B5B43',
+      backgroundColor: resolvedTheme.header_bg,
       paddingAll: '18px',
       spacing: 'xs',
       contents: [
@@ -524,9 +564,9 @@ export const buildBrandFlexMessage = ({
           contents: [
             {
               type: 'text',
-              text: '拾光製所 SHIGUANG STUDIO',
+              text: resolvedTheme.brand_text,
               size: 'xxs',
-              color: '#FAF7F2',
+              color: resolvedTheme.header_brand_color,
               weight: 'bold'
             },
             ...(tagText
@@ -535,7 +575,7 @@ export const buildBrandFlexMessage = ({
                     type: 'text',
                     text: tagText,
                     size: 'xxs',
-                    color: '#FAF7F2',
+                    color: resolvedTheme.header_brand_color,
                     align: 'end',
                     weight: 'bold'
                   }
@@ -547,7 +587,7 @@ export const buildBrandFlexMessage = ({
           type: 'text',
           text: title || '會員專屬通知',
           size: 'lg',
-          color: '#FFFFFF',
+          color: resolvedTheme.header_text_color,
           weight: 'bold',
           wrap: true,
           margin: 'sm'
@@ -558,7 +598,7 @@ export const buildBrandFlexMessage = ({
                 type: 'text',
                 text: subtitle,
                 size: 'xs',
-                color: '#E8DEC8',
+                color: resolvedTheme.subtitle_color,
                 wrap: true
               }
             ]
@@ -568,7 +608,7 @@ export const buildBrandFlexMessage = ({
     body: {
       type: 'box',
       layout: 'vertical',
-      backgroundColor: '#FAF7F2',
+      backgroundColor: resolvedTheme.body_bg,
       paddingAll: '18px',
       spacing: 'md',
       contents: [
@@ -578,7 +618,7 @@ export const buildBrandFlexMessage = ({
                 type: 'text',
                 text: bodyText,
                 size: 'sm',
-                color: '#3E332B',
+                color: resolvedTheme.body_text_color,
                 wrap: true,
                 lineSpacing: '4px'
               }
@@ -589,11 +629,11 @@ export const buildBrandFlexMessage = ({
               {
                 type: 'box',
                 layout: 'vertical',
-                backgroundColor: '#FFFFFF',
+                backgroundColor: resolvedTheme.info_box_bg,
                 cornerRadius: '12px',
                 paddingAll: '14px',
                 spacing: 'sm',
-                borderColor: '#E8DEC8',
+                borderColor: resolvedTheme.info_box_border_color,
                 borderWidth: '1px',
                 contents: safeInfoRows
               }
@@ -648,8 +688,8 @@ export const buildBrandFlexMessage = ({
         footerButtons.push({
           type: 'button',
           style: btn.style || (idx === 0 ? 'primary' : 'secondary'),
-          color: btn.color || (idx === 0 ? '#8B5B43' : '#EFE6DC'),
-          height: 'sm',
+          color: btn.color || (idx === 0 ? resolvedTheme.primary_btn_color : resolvedTheme.secondary_btn_color),
+          height: resolvedTheme.button_height,
           action
         });
       });
@@ -658,8 +698,8 @@ export const buildBrandFlexMessage = ({
         footerButtons.push({
           type: 'button',
           style: 'primary',
-          color: '#8B5B43',
-          height: 'sm',
+          color: resolvedTheme.primary_btn_color,
+          height: resolvedTheme.button_height,
           action: {
             type: 'uri',
             label: buttonLabel,
@@ -671,8 +711,8 @@ export const buildBrandFlexMessage = ({
         footerButtons.push({
           type: 'button',
           style: 'secondary',
-          color: '#EFE6DC',
-          height: 'sm',
+          color: resolvedTheme.secondary_btn_color,
+          height: resolvedTheme.button_height,
           action: {
             type: 'uri',
             label: secondaryButtonLabel,
@@ -684,7 +724,7 @@ export const buildBrandFlexMessage = ({
     bubbleContents.footer = {
       type: 'box',
       layout: 'vertical',
-      backgroundColor: '#FAF7F2',
+      backgroundColor: resolvedTheme.body_bg,
       paddingAll: '14px',
       paddingTop: '0px',
       spacing: 'sm',

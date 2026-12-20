@@ -111,6 +111,8 @@ export async function sendBookingReminderOnce(
     db.globalSetting?.findUnique?.({
       where: { id: 1 },
       select: {
+        line_automation_master_enabled: true,
+        line_auto_push_enabled: true,
         line_auto_reminder_regular: true,
         line_auto_reminder_self: true,
         store_address: true,
@@ -119,6 +121,10 @@ export async function sendBookingReminderOnce(
     }).catch(() => null) ?? null,
     db.kioskSetting?.findUnique?.({ where: { id: 1 } }).catch(() => null) ?? null
   ]);
+
+  if (globalSetting?.line_automation_master_enabled === false || globalSetting?.line_auto_push_enabled === false) {
+    return { skipped: true, reason: 'automation_disabled', disabled: true };
+  }
 
   const check = isBookingEligibleForReminder(rows, prepay, now);
   if (!check.eligible) {
@@ -192,8 +198,17 @@ export async function runBooking24hReminderScan(
 ) {
   const gs = await client.globalSetting?.findUnique?.({
     where: { id: 1 },
-    select: { line_auto_reminder_regular: true, line_auto_reminder_self: true }
+    select: {
+      line_automation_master_enabled: true,
+      line_auto_push_enabled: true,
+      line_auto_reminder_regular: true,
+      line_auto_reminder_self: true
+    }
   }).catch(() => null);
+
+  if (gs?.line_automation_master_enabled === false || gs?.line_auto_push_enabled === false) {
+    return { scanned: 0, sent: 0, skipped: 0, deduplicated: 0, disabled: true };
+  }
 
   if (!gs?.line_auto_reminder_regular && !gs?.line_auto_reminder_self) {
     return { scanned: 0, sent: 0, skipped: 0, deduplicated: 0, disabled: true };
