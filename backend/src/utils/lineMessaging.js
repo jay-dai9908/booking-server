@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import prisma from '../prismaClient.js';
 import { toTaipeiDateString } from '../../../shared/time.js';
 import { signSelfWorkToken } from '../services/selfService/workToken.js';
+import { resolveLineTemplate, TEMPLATE_KEY_MAP } from '../services/line/templates.js';
 
 /**
  * Get active LINE Messaging API Channel Access Token
@@ -220,6 +221,11 @@ export async function recordLineOutboundLog({
         status,
         delivery_mode: deliveryMode,
         error_message: errorMessage ? String(errorMessage).slice(0, 500) : null,
+        media_path: meta.mediaPath || null,
+        media_mime: meta.mediaMime || null,
+        media_size: meta.mediaSize ?? null,
+        public_token: meta.publicToken || null,
+        payload_summary_json: meta.payloadSummaryJson ?? undefined,
         booking_ref: meta.bookingRef || null,
         staff_id: meta.staffId || null,
         staff_name: meta.staffName || null
@@ -687,19 +693,36 @@ export const formatDateStr = (dateVal) => {
 };
 
 /**
- * Send automated booking confirmation Flex card
+ * Build booking confirmation Flex card using centralized template
  */
-export const sendBookingConfirmationNotification = async (reservation, user) => {
-  if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
-
+export const buildBookingConfirmationFlex = async (reservation, user = {}, { client = prisma, overrideDraft = null, force = false } = {}) => {
   const shortRef = formatBookingRef(reservation.booking_ref);
-
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
   const historyUrl = `${frontendUrl}/history`;
+  const dateDisplay = formatDateStr(reservation.session_date);
+
+  const tpl = await resolveLineTemplate(
+    'booking_confirmed',
+    {
+      name: user?.name || '貴賓',
+      booking_ref: shortRef,
+      date: dateDisplay,
+      time_range: reservation.time_range || '已排定時段',
+      pax: String(reservation.pax ?? ''),
+      equipment_summary: reservation.equipment_summary || '',
+      total_amount: reservation.total_amount != null ? reservation.total_amount.toLocaleString() : ''
+    },
+    client,
+    overrideDraft
+  );
+
+  if (!force && !overrideDraft && tpl.template_row_disabled) {
+    return { skipped: true, reason: 'template_disabled', tpl };
+  }
 
   const infoRows = [
     { label: '預約單號', value: shortRef },
-    { label: '預約日期', value: formatDateStr(reservation.session_date) },
+    { label: '預約日期', value: dateDisplay },
     { label: '預約時段', value: reservation.time_range || '已排定時段' },
     { label: '預約人數', value: `${reservation.pax} 位` }
   ];
@@ -717,21 +740,33 @@ export const sendBookingConfirmationNotification = async (reservation, user) => 
   }
 
   const flexMessage = buildBrandFlexMessage({
-    title: '預約成功電子憑證',
-    subtitle: '感謝您的預約，我們期待您的蒞臨！',
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您於【拾光製所】的手作時段已預約完成！現場預約保留 15 分鐘，請預留充裕時間前來門市體驗。`,
+    title: tpl.title,
+    subtitle: tpl.subtitle,
+    bodyText: tpl.body_text,
     infoRows,
-    buttonLabel: '查看 / 管理我的預約',
+    buttonLabel: tpl.button_label || '查看 / 管理我的預約',
     buttonUrl: historyUrl,
-    tagText: '✅ 預約確認'
+    tagText: tpl.tag_text
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage], {
-    isAuto: true,
+  return { skipped: false, tpl, flexMessage };
+};
+
+/**
+ * Send automated booking confirmation Flex card
+ */
+export const sendBookingConfirmationNotification = async (reservation, user, options = {}) => {
+  if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
+
+  const built = await buildBookingConfirmationFlex(reservation, user, options);
+  if (built.skipped) return { skipped: true, reason: built.reason };
+
+  return sendLinePushMessage(user.line_user_id, [built.flexMessage], {
+    isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'booking_confirmed',
     userId: user.id || null,
     bookingRef: reservation.booking_ref || null,
-    title: '預約成功電子憑證',
+    title: built.tpl.title,
     content: `${formatDateStr(reservation.session_date)} ${reservation.time_range || ''}（${reservation.pax} 位）`
   });
 };
@@ -739,45 +774,128 @@ export const sendBookingConfirmationNotification = async (reservation, user) => 
 /**
  * Send automated booking cancellation notification
  */
-export const sendBookingCancellationNotification = async (reservation, user, cancelledBy = 'admin') => {
+export const sendBookingCancellationNotification = async (reservation, user, cancelledBy = 'admin', options = {}) => {
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
 
   const shortRef = formatBookingRef(reservation.booking_ref);
-
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
   const bookingUrl = `${frontendUrl}/booking`;
+  const dateDisplay = formatDateStr(reservation.session_date);
+  const cancelledSource = cancelledBy === 'admin' ? '門市人員取消' : '顧客自行取消';
+
+  const tpl = await resolveLineTemplate(
+    'booking_cancelled',
+    {
+      name: user.name || '貴賓',
+      booking_ref: shortRef,
+      date: dateDisplay,
+      time_range: reservation.time_range || '原時段',
+      cancelled_by: cancelledSource
+    },
+    options.client || prisma,
+    options.overrideDraft || null
+  );
+  if (!options.force && !options.overrideDraft && tpl.template_row_disabled) {
+    return { skipped: true, reason: 'template_disabled' };
+  }
 
   const infoRows = [
     { label: '預約單號', value: shortRef },
-    { label: '預約日期', value: formatDateStr(reservation.session_date) },
+    { label: '預約日期', value: dateDisplay },
     { label: '預約時段', value: reservation.time_range || '原時段' },
-    { label: '取消來源', value: cancelledBy === 'admin' ? '門市人員取消' : '顧客自行取消' }
+    { label: '取消來源', value: cancelledSource }
   ];
 
   const flexMessage = buildBrandFlexMessage({
-    title: '預約已取消通知',
-    subtitle: '您的預約時段已成功取消釋出',
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您原定於【拾光製所】的預約體驗已取消。若需重新預約其他時段，歡迎隨時點擊下方按鈕線上挑選！`,
+    title: tpl.title,
+    subtitle: tpl.subtitle,
+    bodyText: tpl.body_text,
     infoRows,
-    buttonLabel: '前往重新線上預約',
+    buttonLabel: tpl.button_label || '前往重新線上預約',
     buttonUrl: bookingUrl,
-    tagText: '⚠️ 預約取消'
+    tagText: tpl.tag_text
   });
 
   return sendLinePushMessage(user.line_user_id, [flexMessage], {
-    isAuto: true,
+    isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'booking_cancelled',
     userId: user.id || null,
     bookingRef: reservation.booking_ref || null,
-    title: '預約已取消通知',
-    content: `${formatDateStr(reservation.session_date)} ${reservation.time_range || ''}`
+    title: tpl.title,
+    content: `${dateDisplay} ${reservation.time_range || ''}`
+  });
+};
+
+/**
+ * Send automated 24h-before booking reminder Flex card (regular & self-service)
+ */
+export const sendBookingReminderNotification = async (info, user, options = {}) => {
+  if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
+
+  const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
+  const isSelf = Boolean(info.is_self_service);
+  const templateKey = isSelf ? 'booking_reminder_1d_self' : 'booking_reminder_1d_regular';
+  const shortRef = formatBookingRef(info.booking_ref);
+  const dateDisplay = formatDateStr(info.session_date);
+
+  const tpl = await resolveLineTemplate(
+    templateKey,
+    {
+      name: user.name || '貴賓',
+      booking_ref: shortRef,
+      date: dateDisplay,
+      time_range: info.time_range || '',
+      pax: String(info.pax ?? ''),
+      open_at: info.open_at || '',
+      iron_text: info.iron_text || '店員會在今天下午到店協助熨燙',
+      store_address: info.store_address || '請依門市公告地址前往',
+      store_hours_text: info.store_hours_text || ''
+    },
+    options.client || prisma,
+    options.overrideDraft || null
+  );
+
+  if (!options.force && !options.overrideDraft && !tpl.is_enabled) {
+    return { skipped: true, reason: 'template_disabled' };
+  }
+
+  const infoRows = [
+    { label: '預約編號', value: shortRef },
+    { label: '預約日期', value: dateDisplay },
+    { label: '預約時段', value: info.time_range || '' },
+    { label: '預約人數', value: `${info.pax || 1} 位` }
+  ];
+  if (isSelf && info.open_at) {
+    infoRows.push({ label: '最早進場', value: `${info.open_at} 起`, color: '#2E7D32' });
+  }
+  if (info.store_address) {
+    infoRows.push({ label: '門市地址', value: info.store_address });
+  }
+
+  const flexMessage = buildBrandFlexMessage({
+    title: tpl.title,
+    subtitle: tpl.subtitle,
+    bodyText: tpl.body_text,
+    infoRows,
+    buttonLabel: tpl.button_label || (isSelf ? '打開我的預約 / 進場 QR' : '查看我的預約'),
+    buttonUrl: `${frontendUrl}/history?tab=bookings`,
+    tagText: tpl.tag_text
+  });
+
+  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+    isAuto: options.isAuto !== undefined ? options.isAuto : true,
+    eventType: options.eventType || 'booking_reminder_1d',
+    userId: user.id || null,
+    bookingRef: info.booking_ref || null,
+    title: tpl.title,
+    content: `${dateDisplay} ${info.time_range || ''}（${info.pax || 1} 位）`
   });
 };
 
 /**
  * Send preorder deposit verified notification
  */
-export const sendProductOrderDepositVerifiedNotification = async (order, user) => {
+export const sendProductOrderDepositVerifiedNotification = async (order, user, options = {}) => {
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
 
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
@@ -786,6 +904,22 @@ export const sendProductOrderDepositVerifiedNotification = async (order, user) =
   const itemsSummary = (order.items || [])
     .map(i => `${i.product_name_snapshot} x${i.quantity}`)
     .join('、') || '預購商品';
+
+  const tpl = await resolveLineTemplate(
+    'shop_deposit_verified',
+    {
+      name: user.name || '貴賓',
+      order_ref: order.order_ref,
+      items_summary: itemsSummary,
+      paid_amount: (order.paid_amount || 0).toLocaleString(),
+      balance_amount: (order.balance_amount || 0).toLocaleString()
+    },
+    options.client || prisma,
+    options.overrideDraft || null
+  );
+  if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
+    return { skipped: true, reason: 'template_disabled' };
+  }
 
   const infoRows = [
     { label: '預購單號', value: order.order_ref },
@@ -799,21 +933,21 @@ export const sendProductOrderDepositVerifiedNotification = async (order, user) =
   }
 
   const flexMessage = buildBrandFlexMessage({
-    title: '預購訂金收款成功',
-    subtitle: '您的訂金已成功對帳完成！',
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您於【拾光製所】的預購訂單訂金款項已對帳完成！商品抵達門市時我們將第一時間透過 LINE 通知您前來取貨。`,
+    title: tpl.title,
+    subtitle: tpl.subtitle,
+    bodyText: tpl.body_text,
     infoRows,
-    buttonLabel: '查看我的預購訂單',
+    buttonLabel: tpl.button_label || '查看我的預購訂單',
     buttonUrl: historyUrl,
-    tagText: '🎉 款項對帳完成'
+    tagText: tpl.tag_text
   });
 
   return sendLinePushMessage(user.line_user_id, [flexMessage], {
-    isAuto: true,
+    isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'shop_deposit_verified',
     userId: user.id || null,
     bookingRef: order.order_ref || null,
-    title: '預購訂金收款成功',
+    title: tpl.title,
     content: `${order.order_ref}：${itemsSummary}`
   });
 };
@@ -821,7 +955,7 @@ export const sendProductOrderDepositVerifiedNotification = async (order, user) =
 /**
  * Send product arrival notification
  */
-export const sendProductArrivalNotification = async (order, user) => {
+export const sendProductArrivalNotification = async (order, user, options = {}) => {
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
 
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
@@ -844,6 +978,27 @@ export const sendProductArrivalNotification = async (order, user) => {
     .map(i => `${i.product_name_snapshot} x${i.quantity}`)
     .join('、') || '預購商品';
 
+  const hoursReminder = storeHoursText
+    ? `可於門市營業時間（${storeHoursText}）內`
+    : '歡迎於門市營業時間內';
+
+  const tpl = await resolveLineTemplate(
+    'shop_arrival',
+    {
+      name: user.name || '貴賓',
+      order_ref: order.order_ref,
+      items_summary: itemsSummary,
+      hours_reminder: hoursReminder,
+      store_hours_text: storeHoursText,
+      balance_amount: (order.balance_amount || 0).toLocaleString()
+    },
+    options.client || prisma,
+    options.overrideDraft || null
+  );
+  if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
+    return { skipped: true, reason: 'template_disabled' };
+  }
+
   const infoRows = [
     { label: '預購單號', value: order.order_ref },
     { label: '到貨品項', value: itemsSummary },
@@ -862,26 +1017,22 @@ export const sendProductArrivalNotification = async (order, user) => {
     });
   }
 
-  const hoursReminder = storeHoursText
-    ? `可於門市營業時間（${storeHoursText}）內`
-    : '歡迎於門市營業時間內';
-
   const flexMessage = buildBrandFlexMessage({
-    title: '商品已到貨取件通知',
-    subtitle: '您預購的商品已送達門市囉！',
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您預購的拼豆商品已備妥抵達門市！${hoursReminder}攜帶手機至門市櫃檯出示預購單號取貨，如需確認取貨時段可直接在此 LINE 聯繫我們。`,
+    title: tpl.title,
+    subtitle: tpl.subtitle,
+    bodyText: tpl.body_text,
     infoRows,
-    buttonLabel: '查看預購單號與取貨詳情',
+    buttonLabel: tpl.button_label || '查看預購單號與取貨詳情',
     buttonUrl: historyUrl,
-    tagText: '🎁 到貨取件通知'
+    tagText: tpl.tag_text
   });
 
   return sendLinePushMessage(user.line_user_id, [flexMessage], {
-    isAuto: true,
+    isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'shop_arrival',
     userId: user.id || null,
     bookingRef: order.order_ref || null,
-    title: '商品已到貨取件通知',
+    title: tpl.title,
     content: `${order.order_ref}：${itemsSummary}`
   });
 };
@@ -912,34 +1063,52 @@ export function formatTaipeiDateTimeZh(dtInput) {
 /**
  * 半自助預約（需匯款）：建立後通知請於期限前完成匯款
  */
-export const sendSelfServiceTransferPendingNotification = async (info, user) => {
+export const sendSelfServiceTransferPendingNotification = async (info, user, options = {}) => {
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
   const deadlineDisplay = formatTaipeiDateTimeZh(info.deadline_at);
   const amountText = `NT$ ${(info.amount_due || 0).toLocaleString()}`;
+  const dateStr = toTaipeiDateString(info.session_date) || '指定日期';
+
+  const tpl = await resolveLineTemplate(
+    'self_prepay_pending',
+    {
+      name: user.name || '貴賓',
+      booking_ref: formatBookingRef(info.booking_ref),
+      date: dateStr,
+      time_range: info.time_range || '',
+      amount_due: (info.amount_due || 0).toLocaleString(),
+      deadline: deadlineDisplay
+    },
+    options.client || prisma,
+    options.overrideDraft || null
+  );
+  if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
+    return { skipped: true, reason: 'template_disabled' };
+  }
 
   const flexMessage = buildBrandFlexMessage({
-    title: `預約已保留，請在 ${deadlineDisplay} 前完成匯款`,
-    subtitle: '完成匯款並回報末五碼後，預約才算正式成立',
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您於【拾光製所】的半自助時段預約已暫時保留，請於 ${deadlineDisplay} 前完成匯款並於頁面回報帳號末五碼；逾時未完成匯款將自動取消。`,
+    title: tpl.title,
+    subtitle: tpl.subtitle,
+    bodyText: tpl.body_text,
     infoRows: [
       { label: '預約編號', value: formatBookingRef(info.booking_ref) },
-      { label: '預約日期', value: toTaipeiDateString(info.session_date) || '指定日期' },
+      { label: '預約日期', value: dateStr },
       { label: '預約時段', value: info.time_range || '' },
       { label: '需匯金額', value: amountText, color: '#8B5B43' },
       { label: '付款期限', value: deadlineDisplay, color: '#C65332' }
     ],
-    buttonLabel: '查看匯款帳號與回報末五碼',
+    buttonLabel: tpl.button_label || '查看匯款帳號與回報末五碼',
     buttonUrl: `${frontendUrl}/history?tab=bookings`,
-    tagText: '⏳ 半自助預約待付款'
+    tagText: tpl.tag_text
   });
 
   return sendLinePushMessage(user.line_user_id, [flexMessage], {
-    isAuto: true,
+    isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'self_prepay_pending',
     userId: user.id || null,
     bookingRef: info.booking_ref || null,
-    title: `預約已保留，請在 ${deadlineDisplay} 前完成匯款`,
+    title: tpl.title,
     content: `${amountText}（期限：${deadlineDisplay}）`
   });
 };
@@ -947,12 +1116,31 @@ export const sendSelfServiceTransferPendingNotification = async (info, user) => 
 /**
  * 半自助預約逾期未付款：系統自動取消通知
  */
-export const sendSelfServiceExpiredNotification = async (info, user) => {
+export const sendSelfServiceExpiredNotification = async (info, user, options = {}) => {
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
+  const dateStr = toTaipeiDateString(info.session_date) || '';
+  const passRestoredLine = info.pass_restored ? '\n\n先前扣除的計次不限時卡次數已退回您的帳戶。' : '';
+
+  const tpl = await resolveLineTemplate(
+    'self_prepay_expired',
+    {
+      name: user.name || '貴賓',
+      booking_ref: formatBookingRef(info.booking_ref),
+      date: dateStr,
+      time_range: info.time_range || '',
+      pass_restored_line: passRestoredLine
+    },
+    options.client || prisma,
+    options.overrideDraft || null
+  );
+  if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
+    return { skipped: true, reason: 'template_disabled' };
+  }
+
   const infoRows = [
     { label: '預約編號', value: formatBookingRef(info.booking_ref) },
-    { label: '預約日期', value: toTaipeiDateString(info.session_date) || '' },
+    { label: '預約日期', value: dateStr },
     { label: '預約時段', value: info.time_range || '' }
   ];
   if (info.pass_restored) {
@@ -960,53 +1148,70 @@ export const sendSelfServiceExpiredNotification = async (info, user) => {
   }
 
   const flexMessage = buildBrandFlexMessage({
-    title: '預約已取消（超過付款期限）',
-    subtitle: '逾時未完成匯款，預約名額已釋出',
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您預約的半自助時段因超過付款期限未完成匯款，系統已自動取消。${info.pass_restored ? '\n\n先前扣除的計次不限時卡次數已退回您的帳戶。' : ''}\n如已匯款或有疑問，可直接在此 LINE 回傳轉帳截圖聯絡我們。`,
+    title: tpl.title,
+    subtitle: tpl.subtitle,
+    bodyText: tpl.body_text,
     infoRows,
-    buttonLabel: '前往重新線上預約',
+    buttonLabel: tpl.button_label || '前往重新線上預約',
     buttonUrl: `${frontendUrl}/booking`,
-    tagText: '⚠️ 預約逾期取消'
+    tagText: tpl.tag_text
   });
 
   return sendLinePushMessage(user.line_user_id, [flexMessage], {
-    isAuto: true,
+    isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'self_prepay_expired',
     userId: user.id || null,
     bookingRef: info.booking_ref || null,
-    title: '預約已取消（超過付款期限）',
-    content: `${toTaipeiDateString(info.session_date) || ''} ${info.time_range || ''}`.trim()
+    title: tpl.title,
+    content: `${dateStr} ${info.time_range || ''}`.trim()
   });
 };
 
 /**
  * 半自助預約對帳完成：確認可進場通知
  */
-export const sendSelfServiceVerifiedNotification = async (info, user) => {
+export const sendSelfServiceVerifiedNotification = async (info, user, options = {}) => {
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
+  const dateStr = toTaipeiDateString(info.session_date) || '';
+
+  const tpl = await resolveLineTemplate(
+    'self_prepay_verified',
+    {
+      name: user.name || '貴賓',
+      booking_ref: formatBookingRef(info.booking_ref),
+      date: dateStr,
+      time_range: info.time_range || '',
+      open_at: info.open_at || ''
+    },
+    options.client || prisma,
+    options.overrideDraft || null
+  );
+  if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
+    return { skipped: true, reason: 'template_disabled' };
+  }
 
   const flexMessage = buildBrandFlexMessage({
-    title: '付款已確認，半自助預約成立',
-    subtitle: `當天 ${info.open_at || ''} 起可進場`,
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您的半自助時段款項已核對完成！\n• 進場方式：當天 ${info.open_at || ''} 起打開「我的預約」動態進場 QR 掃碼（每 5 分鐘換新，截圖無效），或在門口報到機輸入預約人手機號碼（同行友人分開抵達亦適用）。\n• 店內自助：色豆請至「拼豆牆」取用並倒回原格；作品完成後請連同底板放至「燙豆區」托盤，旁邊放上座位號碼牌。`,
+    title: tpl.title,
+    subtitle: tpl.subtitle,
+    bodyText: tpl.body_text,
     infoRows: [
       { label: '預約編號', value: formatBookingRef(info.booking_ref) },
-      { label: '預約日期', value: toTaipeiDateString(info.session_date) || '' },
+      { label: '預約日期', value: dateStr },
       { label: '預約時段', value: info.time_range || '' },
       { label: '最早進場', value: `${info.open_at || ''} 起`, color: '#2E7D32' }
     ],
-    buttonLabel: '查看預約詳情',
+    buttonLabel: tpl.button_label || '查看預約詳情',
     buttonUrl: `${frontendUrl}/history?tab=bookings`,
-    tagText: '✅ 付款已確認'
+    tagText: tpl.tag_text
   });
 
   return sendLinePushMessage(user.line_user_id, [flexMessage], {
-    isAuto: true,
+    isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'self_prepay_verified',
     userId: user.id || null,
     bookingRef: info.booking_ref || null,
-    title: '付款已確認，半自助預約成立',
+    title: tpl.title,
     content: `當天 ${info.open_at || ''} 起可進場`
   });
 };
@@ -1014,30 +1219,45 @@ export const sendSelfServiceVerifiedNotification = async (info, user) => {
 /**
  * 半自助預約金額不符通知
  */
-export const sendSelfServiceMismatchNotification = async (info, user) => {
+export const sendSelfServiceMismatchNotification = async (info, user, options = {}) => {
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
 
+  const tpl = await resolveLineTemplate(
+    'self_prepay_mismatch',
+    {
+      name: user.name || '貴賓',
+      booking_ref: formatBookingRef(info.booking_ref),
+      amount_due: (info.amount_due || 0).toLocaleString(),
+      note_suffix: info.note ? `（說明：${info.note}）` : ''
+    },
+    options.client || prisma,
+    options.overrideDraft || null
+  );
+  if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
+    return { skipped: true, reason: 'template_disabled' };
+  }
+
   const flexMessage = buildBrandFlexMessage({
-    title: '匯款金額核對異常通知',
-    subtitle: '請確認匯款金額或聯繫拾光製所',
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n您回報的半自助時段預約款項與應匯金額不符${info.note ? `（說明：${info.note}）` : ''}，請查看預約頁資訊，或可直接在此 LINE 回傳轉帳截圖聯絡我們。`,
+    title: tpl.title,
+    subtitle: tpl.subtitle,
+    bodyText: tpl.body_text,
     infoRows: [
       { label: '預約編號', value: formatBookingRef(info.booking_ref) },
       { label: '應匯金額', value: `NT$ ${(info.amount_due || 0).toLocaleString()}`, color: '#C65332' },
       ...(info.note ? [{ label: '備註說明', value: info.note }] : [])
     ],
-    buttonLabel: '查看我的預約',
+    buttonLabel: tpl.button_label || '查看我的預約',
     buttonUrl: `${frontendUrl}/history?tab=bookings`,
-    tagText: '⚠️ 對帳異常通知'
+    tagText: tpl.tag_text
   });
 
   return sendLinePushMessage(user.line_user_id, [flexMessage], {
-    isAuto: true,
+    isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'self_prepay_mismatch',
     userId: user.id || null,
     bookingRef: info.booking_ref || null,
-    title: '匯款金額核對異常通知',
+    title: tpl.title,
     content: info.note || `應匯金額 NT$ ${(info.amount_due || 0).toLocaleString()}`
   });
 };
@@ -1045,41 +1265,57 @@ export const sendSelfServiceMismatchNotification = async (info, user) => {
 /**
  * 半自助預約催款提醒通知
  */
-export const sendSelfServiceRemindNotification = async (info, user) => {
+export const sendSelfServiceRemindNotification = async (info, user, options = {}) => {
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
   const deadlineDisplay = formatTaipeiDateTimeZh(info.deadline_at);
+  const dateStr = toTaipeiDateString(info.session_date) || '';
+
+  const tpl = await resolveLineTemplate(
+    'self_prepay_remind',
+    {
+      name: user.name || '貴賓',
+      booking_ref: formatBookingRef(info.booking_ref),
+      date: dateStr,
+      amount_due: (info.amount_due || 0).toLocaleString(),
+      deadline: deadlineDisplay
+    },
+    options.client || prisma,
+    options.overrideDraft || null
+  );
+  if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
+    return { skipped: true, reason: 'template_disabled' };
+  }
 
   const flexMessage = buildBrandFlexMessage({
-    title: '半自助預約匯款提醒',
-    subtitle: `請於 ${deadlineDisplay} 前完成匯款並回報末五碼`,
-    bodyText: `親愛的 ${user.name || '貴賓'} 您好：\n提醒您於【拾光製所】的半自助時段預約尚未完成匯款與末五碼回報，逾時系統將自動取消預約。若已完成匯款或有疑問，可直接在此 LINE 回傳轉帳截圖聯絡我們。`,
+    title: tpl.title,
+    subtitle: tpl.subtitle,
+    bodyText: tpl.body_text,
     infoRows: [
       { label: '預約編號', value: formatBookingRef(info.booking_ref) },
-      { label: '預約日期', value: toTaipeiDateString(info.session_date) || '' },
+      { label: '預約日期', value: dateStr },
       { label: '需匯金額', value: `NT$ ${(info.amount_due || 0).toLocaleString()}`, color: '#8B5B43' },
       { label: '付款期限', value: deadlineDisplay, color: '#C65332' }
     ],
-    buttonLabel: '前往回報末五碼',
+    buttonLabel: tpl.button_label || '前往回報末五碼',
     buttonUrl: `${frontendUrl}/history?tab=bookings`,
-    tagText: '🔔 匯款提醒'
+    tagText: tpl.tag_text
   });
 
   return sendLinePushMessage(user.line_user_id, [flexMessage], {
-    isAuto: true,
+    isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'self_prepay_remind',
     userId: user.id || null,
     bookingRef: info.booking_ref || null,
-    title: '半自助預約匯款提醒',
+    title: tpl.title,
     content: `請於 ${deadlineDisplay} 前完成匯款並回報末五碼`
   });
 };
 
 /**
- * 報到機首次成功進門推播通知（示意圖 P5）
+ * Build half-self-service 3-button first-checkin Flex card using centralized template
  */
-export const sendSelfServiceFirstCheckinNotification = async (info, user) => {
-  if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
+export const buildSelfServiceFirstCheckinFlex = async (info, { client = prisma, overrideDraft = null, force = false } = {}) => {
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
 
   const hasSeats = Array.isArray(info.seats) && info.seats.length > 0;
@@ -1100,11 +1336,22 @@ export const sendSelfServiceFirstCheckinNotification = async (info, user) => {
   infoRows.push({ label: '進出方式', value: '期間憑進場 QR 或輸入預約人手機可自由進出' });
 
   const resolvedIronText = info.iron_text || '店員會在今天下午到店協助熨燙';
-  const stepLines = [
-    `1. ${hasSeats ? '請對照「我的預約」座位圖入座。' : '請先在店內自由選擇空位入座。'}`,
-    '2. 自助區拿取傳統板與鑷子；色豆請至「拼豆牆」取用，用完請務必倒回原本相同色號的格子。',
-    `3. 作品完成後，請連同底板放至「燙豆區」托盤，旁邊放上您的座位號碼牌（${resolvedIronText}）。`
-  ];
+  const seatStepLine = hasSeats ? '請對照「我的預約」座位圖入座。' : '請先在店內自由選擇空位入座。';
+
+  const tpl = await resolveLineTemplate(
+    'self_first_checkin',
+    {
+      until: info.until || '',
+      seat_step_line: seatStepLine,
+      iron_text: resolvedIronText
+    },
+    client,
+    overrideDraft
+  );
+
+  if (!force && !overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
+    return { skipped: true, reason: 'template_disabled', tpl };
+  }
 
   let buttons = null;
   if (info.booking_ref) {
@@ -1118,7 +1365,7 @@ export const sendSelfServiceFirstCheckinNotification = async (info, user) => {
     const refEnc = encodeURIComponent(info.booking_ref);
     buttons = [
       {
-        label: '打開進場條碼',
+        label: tpl.button_label || '打開進場條碼',
         url: `${frontendUrl}/self-work/${refEnc}?tab=pass${qs}`,
         style: 'primary',
         color: '#085E2B'
@@ -1139,9 +1386,9 @@ export const sendSelfServiceFirstCheckinNotification = async (info, user) => {
   }
 
   const flexMessage = buildBrandFlexMessage({
-    title: '報到成功',
-    subtitle: `今天可使用到 ${info.until || ''}`,
-    bodyText: stepLines.join('\n'),
+    title: tpl.title,
+    subtitle: tpl.subtitle,
+    bodyText: tpl.body_text,
     infoRows,
     ...(buttons
       ? { buttons }
@@ -1149,19 +1396,73 @@ export const sendSelfServiceFirstCheckinNotification = async (info, user) => {
           buttonLabel: '查看我的預約',
           buttonUrl: `${frontendUrl}/history?tab=bookings`
         }),
-    tagText: '🎉 歡迎進場',
+    tagText: tpl.tag_text,
     allowSeatRow: true
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage], {
-    isAuto: true,
+  return { skipped: false, tpl, flexMessage };
+};
+
+/**
+ * 報到機首次成功進門推播通知（示意圖 P5）
+ */
+export const sendSelfServiceFirstCheckinNotification = async (info, user, options = {}) => {
+  if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
+
+  const built = await buildSelfServiceFirstCheckinFlex(info, options);
+  if (built.skipped) return { skipped: true, reason: built.reason };
+
+  return sendLinePushMessage(user.line_user_id, [built.flexMessage], {
+    isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'self_first_checkin',
     userId: user.id || null,
     bookingRef: info.booking_ref || null,
-    title: '報到成功',
+    title: built.tpl.title,
     content: `今天可使用到 ${info.until || ''}`
   });
 };
+
+/**
+ * Helper to build & send a test preview card for any template_key in templates.js.
+ */
+export async function sendTemplateTestPreview(templateKey, user, { overrideDraft = null, staffName = '管理員', staffId = null, pushFn = sendLinePushMessage } = {}) {
+  const def = TEMPLATE_KEY_MAP.get(templateKey);
+  if (!def) {
+    const err = new Error('找不到此通知範本');
+    err.status = 404;
+    throw err;
+  }
+
+  const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
+  const { SAMPLE_TEMPLATE_VARS } = await import('../services/line/templates.js');
+  const vars = { ...SAMPLE_TEMPLATE_VARS, name: user?.name || SAMPLE_TEMPLATE_VARS.name };
+
+  const tpl = await resolveLineTemplate(templateKey, vars, prisma, overrideDraft || null);
+  const infoRows = [
+    { label: '測試範本', value: def.name },
+    { label: '測試對象', value: user?.name || '員工測試帳號' }
+  ];
+
+  const flexMessage = buildBrandFlexMessage({
+    title: `[測試] ${tpl.title}`,
+    subtitle: tpl.subtitle,
+    bodyText: tpl.body_text,
+    infoRows,
+    buttonLabel: tpl.button_label || '前往查看',
+    buttonUrl: `${frontendUrl}/history`,
+    tagText: tpl.tag_text
+  });
+
+  return pushFn(user.line_user_id, [flexMessage], {
+    isAuto: false,
+    eventType: 'template_test',
+    userId: user.id || null,
+    title: `[測試] ${tpl.title}`,
+    content: `範本測試（${def.name}）`,
+    staffId,
+    staffName
+  });
+}
 
 /**
  * Shared dedup helper for kiosk & manual staff check-in first-checkin notification.

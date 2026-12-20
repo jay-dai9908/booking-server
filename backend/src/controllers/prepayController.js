@@ -12,6 +12,7 @@ import {
   sendSelfServiceMismatchNotification,
   sendSelfServiceRemindNotification
 } from '../utils/lineMessaging.js';
+import { sendBookingReminderOnce } from '../services/line/reminderService.js';
 import {
   ensureKioskSetting,
   getPrepayOptions,
@@ -619,6 +620,9 @@ export const verifyAdminPrepayHandler = async (req, res) => {
             },
             user
           );
+          await sendBookingReminderOnce(prisma, booking_ref).catch((remErr) => {
+            console.warn('[prepayController] Immediate 24h reminder check failed:', remErr.message);
+          });
         }
       } catch (lineErr) {
         console.warn('[prepayController] verify LINE notify failed:', lineErr.message);

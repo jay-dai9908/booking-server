@@ -8,6 +8,7 @@ import { solidifyDailyPrices } from './services/pricing/solidify.js';
 import { expireOverduePasses } from './services/billing/passExpiry.js';
 import { purgeExpiredLineMedia } from './services/line/mediaRetention.js';
 import { purgeExpiredSelfWorkPhotos } from './services/selfService/workMediaRetention.js';
+import { runBooking24hReminderScan } from './services/line/reminderService.js';
 import { runCronOnce, taipeiCronRunKeys } from './services/cron/cronLock.js';
 import auditService from './services/audit/auditService.js';
 
@@ -318,7 +319,18 @@ export const startCronJobs = () => {
     }
   }, { timezone: 'Asia/Taipei' });
 
-  console.log('[Cron Job] Scheduled midnight attendance check, 00:10 pass expiry, hourly preorder/prepay cleaners, price solidification, and kiosk offline monitor.');
+  // 5. Rolling 24h-before Booking Reminder Scan (every 5 minutes, Taipei timezone)
+  cron.schedule('*/5 * * * *', async () => {
+    const now = new Date();
+    const { fiveMin } = taipeiCronRunKeys(now);
+    try {
+      await runCronOnce('booking_reminder_1d', fiveMin, () => runBooking24hReminderScan(now));
+    } catch (err) {
+      console.error('[Cron Job] runBooking24hReminderScan error:', err);
+    }
+  }, { timezone: 'Asia/Taipei' });
+
+  console.log('[Cron Job] Scheduled midnight attendance check, 00:10 pass expiry, hourly preorder/prepay cleaners, price solidification, kiosk offline monitor, and 24h reminders.');
 };
 
 /**

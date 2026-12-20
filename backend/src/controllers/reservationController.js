@@ -22,6 +22,7 @@ import {
   sendBookingCancellationNotification,
   sendSelfServiceTransferPendingNotification
 } from '../utils/lineMessaging.js';
+import { sendBookingReminderOnce } from '../services/line/reminderService.js';
 import { markUnpaid, collectPayment, saveDraft, getBookingBill, refreshBillingCache, buildInitialDraft } from '../services/billing/billService.js';
 import { redeemPromo, releasePromo } from '../services/promo/redemption.js';
 import { deductPass, restorePass } from '../services/billing/passTender.js';
@@ -1324,6 +1325,11 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
               user
             );
           }
+        }
+        if (!(result.is_self_service && result.prepay?.status === 'pending_payment')) {
+          await sendBookingReminderOnce(prisma, result.booking_ref).catch((remErr) => {
+            console.warn('[createReservation] Immediate 24h reminder check failed:', remErr.message);
+          });
         }
       } catch (notifyErr) {
         console.warn('[createReservation] Auto LINE booking notification failed:', notifyErr.message);
