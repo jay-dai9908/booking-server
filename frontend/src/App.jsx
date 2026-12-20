@@ -35,6 +35,7 @@ const SeatLayoutPage = lazy(() => import('./pages/Admin/SeatLayoutPage'));
 const PrintStationPage = lazy(() => import('./pages/Admin/PrintStationPage'));
 const KioskPage = lazy(() => import('./pages/Admin/KioskPage'));
 const DisplayAdminPage = lazy(() => import('./pages/Admin/DisplayAdminPage'));
+const LineAdminPage = lazy(() => import('./pages/Admin/LineAdminPage'));
 const DisplayPage = lazy(() => import('./pages/Display/DisplayPage'));
 
 function CustomerRouteGuard({ userRole, children }) {
@@ -195,6 +196,7 @@ function App() {
             <Route path="print-station" element={<PrintStationPage />} />
             <Route path="kiosk" element={<KioskPage />} />
             <Route path="display" element={<DisplayAdminPage />} />
+            <Route path="line" element={<LineAdminPage />} />
             <Route path="staff" element={<StaffPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>

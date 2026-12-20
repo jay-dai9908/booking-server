@@ -19,7 +19,8 @@ import {
   ChevronRight,
   Smartphone,
   MonitorSmartphone,
-  Monitor
+  Monitor,
+  MessageCircle
 } from 'lucide-react';
 import api from '../../api/axios';
 import AdminAppBar from './AdminAppBar';
@@ -44,7 +45,8 @@ export default function AdminShell({ children, title = '拾光製所', subtitle 
     today_unpaid: 0,
     shop_pending_verify: 0,
     shop_arrived_unpicked: 0,
-    self_prepay_pending_verify: 0
+    self_prepay_pending_verify: 0,
+    line_unread_messages: 0
   });
 
   const navigate = useNavigate();
@@ -116,6 +118,7 @@ export default function AdminShell({ children, title = '拾光製所', subtitle 
     { to: '/admin/print-station', perm: 'reservations', fallbackPerm: 'settings', group: '現場櫃檯營運', icon: Printer, label: '商米出單機' },
 
     { to: '/admin/members', perm: 'members', group: '顧客與行銷', icon: UserCog, label: '會員管理' },
+    { to: '/admin/line', perm: 'settings', fallbackPerms: ['members', 'reservations'], group: '顧客與行銷', icon: MessageCircle, label: 'LINE 管理中心', badge: navBadges.line_unread_messages },
     { to: '/admin/coupons', perm: 'coupons', fallbackPerm: 'accounting', group: '顧客與行銷', icon: Ticket, label: '卡券與優惠管理' },
 
     { to: '/admin/sessions', perm: 'sessions', group: '排班與設備', icon: CalendarRange, label: '營業時段設定' },
@@ -135,7 +138,11 @@ export default function AdminShell({ children, title = '拾光製所', subtitle 
   const visibleLinks = allNavLinks.filter((item) => {
     if (isSuper) return true;
     if (item.superAdminOnly) return false;
-    return userPerms.includes(item.perm) || (item.fallbackPerm && userPerms.includes(item.fallbackPerm));
+    return (
+      userPerms.includes(item.perm) ||
+      (item.fallbackPerm && userPerms.includes(item.fallbackPerm)) ||
+      (Array.isArray(item.fallbackPerms) && item.fallbackPerms.some((p) => userPerms.includes(p)))
+    );
   });
 
   const groupedLinks = visibleLinks.reduce((acc, item) => {
@@ -283,7 +290,12 @@ export default function AdminShell({ children, title = '拾光製所', subtitle 
                       }`}
                     >
                       <Icon className="w-4 h-4 flex-shrink-0" />
-                      <span className="truncate">{item.label}</span>
+                      <span className="truncate flex-1">{item.label}</span>
+                      {item.badge ? (
+                        <span className="px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-sg-peach text-white leading-none">
+                          {item.badge}
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}
