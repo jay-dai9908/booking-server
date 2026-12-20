@@ -58,7 +58,7 @@ async function run() {
       data: {
         name: `R70管理員_${runId}`,
         password: adminPass,
-        role: 'superadmin',
+        role: 'super_admin',
         permissions: ['all'],
         is_active: true
       }
@@ -132,8 +132,9 @@ async function run() {
     await admPage.waitForURL((url) => url.pathname.includes('/admin/') && !url.pathname.includes('/admin/login'), { timeout: 15000 });
     await admPage.goto(`${BASE_URL}/admin/self-works`, { waitUntil: 'networkidle' });
 
-    // Section 1 default open
+    // Section 1 default open and URL stays on /admin/self-works
     await admPage.locator('text=雙面細閃測試').waitFor({ state: 'visible', timeout: 10000 });
+    assert.equal(new URL(admPage.url()).pathname, '/admin/self-works', 'Must stay on /admin/self-works and not bounce to /admin/seating');
     await checkNoHorizontalOverflow(admPage, 'admin-desktop-1440');
 
     // Mark iron work as done

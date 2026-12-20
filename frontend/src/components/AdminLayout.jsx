@@ -3,6 +3,7 @@ import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import api from '../api/axios';
 import AdminShell from './admin/AdminShell';
 import { setPrintGloballyEnabled } from '../utils/sunmiPrinter';
+import { ADMIN_ROUTES, canAccessAdminRoute } from '../utils/admin/adminLanding';
 
 export default function AdminLayout({ initialAdminInfo = null }) {
   const [adminInfo, setAdminInfo] = useState(initialAdminInfo);
@@ -33,33 +34,7 @@ export default function AdminLayout({ initialAdminInfo = null }) {
     }
   };
 
-  const allNavLinks = [
-    { to: '/admin/seating', perm: 'seating' },
-    { to: '/admin/seat-layout', perm: 'seating' },
-    { to: '/admin/reservations', perm: 'reservations' },
-    { to: '/admin/shop', perm: 'shop', fallbackPerm: 'reservations' },
-    { to: '/admin/members', perm: 'members' },
-    { to: '/admin/coupons', perm: 'coupons', fallbackPerm: 'accounting' },
-    { to: '/admin/sessions', perm: 'sessions' },
-    { to: '/admin/equipment', perm: 'equipment', fallbackPerm: 'sessions' },
-    { to: '/admin/weekly', perm: 'weekly' },
-    { to: '/admin/accounting', perm: 'accounting' },
-    { to: '/admin/print-station', perm: 'settings', fallbackPerm: 'accounting' },
-    { to: '/admin/kiosk', perm: 'settings' },
-    { to: '/admin/display', perm: 'settings' },
-    { to: '/admin/settings', perm: 'settings', fallbackPerm: 'sessions' },
-    { to: '/admin/staff', perm: 'staff', superAdminOnly: true },
-  ];
-
-  const allowedLinks = allNavLinks.filter(link => {
-    if (!adminInfo) return false;
-    if (adminInfo.isSuperAdmin) return true;
-    if (link.superAdminOnly) return false;
-    return Array.isArray(adminInfo.permissions) && (
-      adminInfo.permissions.includes(link.perm) || 
-      (link.fallbackPerm && adminInfo.permissions.includes(link.fallbackPerm))
-    );
-  });
+  const allowedLinks = ADMIN_ROUTES.filter((link) => canAccessAdminRoute(adminInfo, link));
 
   // Guard: if current path is forbidden or root /admin, redirect to first allowed route
   useEffect(() => {

@@ -53,7 +53,7 @@ async function run() {
       data: {
         name: `R69管理員_${runId}`,
         password: adminPass,
-        role: 'superadmin',
+        role: 'super_admin',
         permissions: ['all'],
         is_active: true
       }
@@ -136,6 +136,7 @@ async function run() {
     await navLink.click();
     await page.waitForURL('**/admin/line*', { timeout: 10000 });
     await page.locator('[data-testid="line-panel-inbox"]').waitFor({ state: 'visible', timeout: 10000 });
+    assert.equal(new URL(page.url()).pathname, '/admin/line', 'Must stay on /admin/line and not bounce to /admin/seating');
 
     // Select conversation and verify unread cleared & desktop zero overflow
     const convItem = page.locator(`[data-testid="line-conv-item-${conv.id}"]`);
@@ -164,6 +165,7 @@ async function run() {
     await page.locator('[data-testid="line-settings-feedback"]').waitFor({ state: 'visible', timeout: 10000 });
     await page.reload({ waitUntil: 'networkidle' });
     await page.locator('[data-testid="line-retention-days-input"]').waitFor({ state: 'visible', timeout: 10000 });
+    assert.equal(new URL(page.url()).pathname, '/admin/line', 'Reload must stay on /admin/line');
     assert.equal(await page.locator('[data-testid="line-retention-days-input"]').inputValue(), '21');
     await checkNoHorizontalOverflow(page, 'desktop-1440-settings');
 
