@@ -12,31 +12,43 @@ import LineFlexPreview from './LineFlexPreview';
 
 const CATEGORY_TABS = [
   { id: 'all', label: '全部範本' },
-  { id: 'booking', label: '預約與提醒' },
-  { id: 'self', label: '半自助進場' },
+  { id: 'booking', label: '一般預約' },
+  { id: 'reminder', label: '24h 提醒' },
+  { id: 'self_service', label: '半自助進場' },
   { id: 'shop', label: '商城與訂金' }
 ];
 
 const SAMPLE_PREVIEW_VARS = {
-  date: '2026-05-10',
-  startTime: '14:00',
-  endTime: '17:00',
+  name: '王小明',
+  booking_ref: 'BK-TEST-0001',
+  order_ref: 'ORD-TEST-0001',
+  date: '2026/12/25',
+  time_range: '14:00-17:00',
   pax: '2',
-  bookingRef: 'SG26051001',
-  reason: '當日包場公休',
-  orderRef: 'ORD26051001',
-  totalAmount: '680',
-  amount: '450',
-  paymentDeadline: '05/09 12:00',
-  earlyMinutes: '30',
-  note: '請補充匯款後五碼或金額'
+  equipment_summary: '中板×1',
+  total_amount: '900',
+  cancelled_by: '門市人員取消',
+  store_address: '台北市拼豆街 100 號 5 樓',
+  store_hours_text: '週二～週日 12:00-21:00',
+  open_at: '13:30',
+  iron_text: '店員會在今天下午到店協助熨燙',
+  amount_due: '900',
+  deadline: '12/24（四）12:00',
+  note_suffix: '（說明：金額少匯 100 元）',
+  pass_restored_line: '\n\n先前扣除的計次不限時卡次數已退回您的帳戶。',
+  until: '17:00',
+  seat_step_line: '請對照「我的預約」座位圖入座。',
+  items_summary: '拼豆材料包 x2',
+  paid_amount: '500',
+  balance_amount: '400',
+  hours_reminder: '可於門市營業時間（週二～週日 12:00-21:00）內'
 };
 
 const FIELD_LIMITS = {
-  tag_text: 20,
-  title: 40,
-  subtitle: 60,
-  body_text: 300,
+  tag_text: 40,
+  title: 100,
+  subtitle: 150,
+  body_text: 1000,
   button_label: 20
 };
 
@@ -52,7 +64,7 @@ export default function LineTemplatesTab({
   onTestTemplate
 }) {
   const [categoryFilter, setCategoryFilter] = useState('all');
-  const [expandedKey, setExpandedKey] = useState('booking_confirm');
+  const [expandedKey, setExpandedKey] = useState('booking_confirmed');
   const [drafts, setDrafts] = useState({});
   const [selectedStaffByKey, setSelectedStaffByKey] = useState({});
   const [busyKey, setBusyKey] = useState('');
@@ -64,11 +76,11 @@ export default function LineTemplatesTab({
     for (const t of templates || []) {
       nextDrafts[t.template_key] = {
         is_enabled: Boolean(t.is_enabled),
-        tag_text: t.tag_text ?? t.defaults?.tag_text ?? '',
-        title: t.title ?? t.defaults?.title ?? '',
-        subtitle: t.subtitle ?? t.defaults?.subtitle ?? '',
-        body_text: t.body_text ?? t.defaults?.body_text ?? '',
-        button_label: t.button_label ?? t.defaults?.button_label ?? ''
+        tag_text: t.tag_text || t.defaults?.tag_text || '',
+        title: t.title || t.defaults?.title || '',
+        subtitle: t.subtitle || t.defaults?.subtitle || '',
+        body_text: t.body_text || t.defaults?.body_text || '',
+        button_label: t.button_label || t.defaults?.button_label || ''
       };
     }
     setDrafts(nextDrafts);
@@ -98,7 +110,7 @@ export default function LineTemplatesTab({
   };
 
   const handleInsertVariable = (templateKey, varKey) => {
-    const token = `{${varKey}}`;
+    const token = `{{${varKey}}}`;
     const active = activeFieldRef.current;
     const targetField =
       active.key === templateKey && active.field && active.field !== 'is_enabled'
@@ -110,7 +122,7 @@ export default function LineTemplatesTab({
     const start = el && typeof el.selectionStart === 'number' ? el.selectionStart : currentVal.length;
     const end = el && typeof el.selectionEnd === 'number' ? el.selectionEnd : currentVal.length;
     const nextVal = `${currentVal.slice(0, start)}${token}${currentVal.slice(end)}`;
-    const maxLen = FIELD_LIMITS[targetField] || 300;
+    const maxLen = FIELD_LIMITS[targetField] || 1000;
 
     if (nextVal.length > maxLen) {
       setFeedbackByKey((p) => ({
@@ -362,11 +374,11 @@ export default function LineTemplatesTab({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label className="block text-xs font-semibold text-[#5C493D] mb-1">
-                            上方標籤（{String(draft.tag_text || '').length}/20）
+                            上方標籤（{String(draft.tag_text || '').length}/40）
                           </label>
                           <input
                             type="text"
-                            maxLength={20}
+                            maxLength={40}
                             disabled={!canSettings}
                             value={draft.tag_text || ''}
                             onFocus={(e) => {
@@ -380,11 +392,11 @@ export default function LineTemplatesTab({
 
                         <div>
                           <label className="block text-xs font-semibold text-[#5C493D] mb-1">
-                            主標題（{String(draft.title || '').length}/40）
+                            主標題（{String(draft.title || '').length}/100）
                           </label>
                           <input
                             type="text"
-                            maxLength={40}
+                            maxLength={100}
                             disabled={!canSettings}
                             value={draft.title || ''}
                             onFocus={(e) => {
@@ -399,11 +411,11 @@ export default function LineTemplatesTab({
 
                       <div>
                         <label className="block text-xs font-semibold text-[#5C493D] mb-1">
-                          副標題／摘要（{String(draft.subtitle || '').length}/60）
+                          副標題／摘要（{String(draft.subtitle || '').length}/150）
                         </label>
                         <input
                           type="text"
-                          maxLength={60}
+                          maxLength={150}
                           disabled={!canSettings}
                           value={draft.subtitle || ''}
                           onFocus={(e) => {
@@ -417,11 +429,11 @@ export default function LineTemplatesTab({
 
                       <div>
                         <label className="block text-xs font-semibold text-[#5C493D] mb-1">
-                          卡片內文（{String(draft.body_text || '').length}/300）
+                          卡片內文（{String(draft.body_text || '').length}/1000）
                         </label>
                         <textarea
                           rows={4}
-                          maxLength={300}
+                          maxLength={1000}
                           disabled={!canSettings}
                           value={draft.body_text || ''}
                           onFocus={(e) => {
@@ -468,7 +480,7 @@ export default function LineTemplatesTab({
                                 data-testid={`line-var-chip-${key}-${v.key}`}
                                 className="px-2.5 py-1 text-xs rounded-full border border-[#DCD2C7] bg-white text-[#5C493D] hover:bg-[#EFE7DE] disabled:opacity-50"
                               >
-                                {v.label} <span className="font-mono text-[#8B5B43]">{`{${v.key}}`}</span>
+                                {v.label} <span className="font-mono text-[#8B5B43]">{`{{${v.key}}}`}</span>
                               </button>
                             ))}
                           </div>

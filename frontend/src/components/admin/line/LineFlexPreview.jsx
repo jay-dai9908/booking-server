@@ -4,12 +4,19 @@ import { ExternalLink } from 'lucide-react';
 function renderPreviewVars(templateStr, vars = {}) {
   const raw = String(templateStr || '');
   if (!raw) return '';
-  return raw.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key) => {
-    if (vars[key] !== undefined && vars[key] !== null) {
-      return String(vars[key]);
-    }
-    return match;
-  });
+  return raw
+    .replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key) => {
+      if (vars[key] !== undefined && vars[key] !== null) {
+        return String(vars[key]);
+      }
+      return match;
+    })
+    .replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key) => {
+      if (vars[key] !== undefined && vars[key] !== null) {
+        return String(vars[key]);
+      }
+      return match;
+    });
 }
 
 export default function LineFlexPreview({
@@ -34,8 +41,8 @@ export default function LineFlexPreview({
   const tagColor = isCancel ? '#B91C1C' : '#8B5B43';
 
   const defaultRows = sampleRows || [
-    { label: '日期時間', value: `${sampleVars.date || '2026-05-10'} ${sampleVars.startTime || '14:00'}` },
-    { label: '預約編號', value: sampleVars.bookingRef || 'SG26051001' }
+    { label: '日期時段', value: `${sampleVars.date || '2026/12/25'} ${sampleVars.time_range || '14:00-17:00'}` },
+    { label: '預約編號', value: sampleVars.booking_ref || 'BK-TEST-0001' }
   ];
 
   return (

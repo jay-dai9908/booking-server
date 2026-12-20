@@ -362,7 +362,12 @@ export const getLineOverview = async (req, res) => {
     const forwardedProto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
     const proto = forwardedProto || req.protocol || 'http';
     const host = String(req.get('x-forwarded-host') || req.get('host') || 'localhost:3001').split(',')[0].trim();
-    const webhookUrl = httpsOrigin ? `${httpsOrigin}/api/line/webhook` : `${proto}://${host}/api/line/webhook`;
+    const webhookUrl =
+      forwardedProto === 'https'
+        ? `${forwardedProto}://${host}/api/line/webhook`
+        : httpsOrigin
+          ? `${httpsOrigin}/api/line/webhook`
+          : `${proto}://${host}/api/line/webhook`;
 
     res.json({
       has_token: Boolean(token),
@@ -640,6 +645,17 @@ async function dispatchWithReplyOrPush(conv, messageList, meta) {
     } catch (replyErr) {
       console.warn('[lineController] Reply API failed, falling back to Push:', replyErr.message);
       fallbackFromReply = true;
+      if (meta?.publicToken) {
+        await prisma.lineMessageLog.updateMany({
+          where: {
+            conversation_id: conv.id,
+            delivery_mode: 'reply',
+            status: 'failed',
+            public_token: meta.publicToken
+          },
+          data: { public_token: null, media_path: null }
+        }).catch(() => {});
+      }
       await getTestPushFn()(conv.line_user_id, messageList, meta);
       deliveryMode = 'push';
       await prisma.lineConversation.update({
