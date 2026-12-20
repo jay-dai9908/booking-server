@@ -209,6 +209,8 @@ model GlobalSetting {
   line_skip_staff_auto_notify Boolean  @default(true)
   line_media_retention_days   Int      @default(14)
   line_last_webhook_at        DateTime?
+  self_work_iron_retention_days    Int @default(14)
+  self_work_storage_retention_days Int @default(30)
   shop_enabled                Boolean  @default(true)
   show_shop_button            Boolean  @default(true)
   shop_deposit_deadline_days  Int      @default(2)
@@ -1144,6 +1146,48 @@ model LineMessageLog {
   @@index([event_type, created_at])
   @@index([status, created_at])
   @@index([media_purged_at, created_at])
+}
+
+model IroningMethodOption {
+  id          Int      @id @default(autoincrement())
+  code        String   @unique
+  name        String
+  extra_price Int      @default(0)
+  is_popular  Boolean  @default(false)
+  sort_order  Int      @default(0)
+  is_active   Boolean  @default(true)
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  @@index([is_active, sort_order])
+}
+
+model SelfServiceWork {
+  id                         Int       @id @default(autoincrement())
+  booking_ref                String
+  user_id                    Int?
+  session_date               DateTime  @db.Date
+  work_type                  String    // iron | storage
+  iron_method_id             Int?
+  iron_method_name_snapshot  String?
+  iron_extra_price_snapshot  Int       @default(0)
+  customer_name              String
+  customer_phone             String
+  assigned_seats_snapshot    String[]  @default([])
+  note                       String?
+  photo_path                 String?
+  photo_mime                 String?
+  photo_size                 Int?
+  photo_purged_at            DateTime?
+  status                     String    @default("pending") // pending | done | picked_up
+  staff_note                 String?
+  handled_by                 String?
+  handled_at                 DateTime?
+  created_at                 DateTime  @default(now())
+  updated_at                 DateTime  @updatedAt
+
+  @@index([session_date, work_type, status])
+  @@index([booking_ref])
 }
 
 

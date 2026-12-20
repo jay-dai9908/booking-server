@@ -34,6 +34,8 @@ export const SETTING_FIELD_LABELS = {
   line_auto_notify_cancel: 'LINE 自動通知取消',
   line_skip_staff_auto_notify: '員工帳號略過自動通知',
   line_media_retention_days: 'LINE 圖片保存天數',
+  self_work_iron_retention_days: '已完成作品圖片保存天數',
+  self_work_storage_retention_days: '未完成存版圖片保存天數',
   show_shop_button: '顯示商城按鈕',
   shop_enabled: '商城總開關',
   business_hours_json: '預設營業時間',

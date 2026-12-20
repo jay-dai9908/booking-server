@@ -1083,6 +1083,8 @@ export const getGlobalSetting = async (req, res) => {
       line_skip_staff_auto_notify: setting.line_skip_staff_auto_notify ?? true,
       line_media_retention_days: setting.line_media_retention_days ?? 14,
       line_last_webhook_at: setting.line_last_webhook_at ?? null,
+      self_work_iron_retention_days: setting.self_work_iron_retention_days ?? 14,
+      self_work_storage_retention_days: setting.self_work_storage_retention_days ?? 30,
       shop_enabled: setting.shop_enabled ?? true,
       show_shop_button: setting.show_shop_button ?? setting.shop_enabled ?? true,
       default_session_capacity: setting.default_session_capacity ?? 16,
@@ -1171,6 +1173,8 @@ const GLOBAL_INT_FIELDS = new Set([
   'board_swap_grace_minutes',
   'cash_float_amount',
   'line_media_retention_days',
+  'self_work_iron_retention_days',
+  'self_work_storage_retention_days',
 ]);
 
 const GLOBAL_NULLABLE_PRICE_FIELDS = new Set([
@@ -1278,6 +1282,8 @@ function getEffectiveOldSetting(oldSetting) {
     line_auto_notify_cancel: oldSetting?.line_auto_notify_cancel ?? false,
     line_skip_staff_auto_notify: oldSetting?.line_skip_staff_auto_notify ?? true,
     line_media_retention_days: oldSetting?.line_media_retention_days ?? 14,
+    self_work_iron_retention_days: oldSetting?.self_work_iron_retention_days ?? 14,
+    self_work_storage_retention_days: oldSetting?.self_work_storage_retention_days ?? 30,
     show_shop_button: oldSetting?.show_shop_button ?? oldSetting?.shop_enabled ?? true,
     shop_enabled: oldSetting?.shop_enabled ?? true,
     business_hours_json: oldSetting?.business_hours_json || DEFAULT_BUSINESS_HOURS,
@@ -1421,6 +1427,8 @@ export const updateGlobalSetting = async (req, res) => {
     line_auto_notify_cancel,
     line_skip_staff_auto_notify,
     line_media_retention_days,
+    self_work_iron_retention_days,
+    self_work_storage_retention_days,
     show_shop_button,
     shop_enabled,
     business_hours_json,
@@ -1845,6 +1853,26 @@ export const updateGlobalSetting = async (req, res) => {
       }
       dataToUpdate.line_media_retention_days = parsedDays;
     }
+    if (self_work_iron_retention_days !== undefined) {
+      const parsedDays = parseStrictInt(self_work_iron_retention_days);
+      if (parsedDays === null || parsedDays < 1 || parsedDays > 365) {
+        return res.status(422).json({
+          field: 'self_work_iron_retention_days',
+          error: '已完成作品圖片保存天數必須為 1 至 365 的整數'
+        });
+      }
+      dataToUpdate.self_work_iron_retention_days = parsedDays;
+    }
+    if (self_work_storage_retention_days !== undefined) {
+      const parsedDays = parseStrictInt(self_work_storage_retention_days);
+      if (parsedDays === null || parsedDays < 1 || parsedDays > 365) {
+        return res.status(422).json({
+          field: 'self_work_storage_retention_days',
+          error: '未完成存版圖片保存天數必須為 1 至 365 的整數'
+        });
+      }
+      dataToUpdate.self_work_storage_retention_days = parsedDays;
+    }
     if (show_shop_button !== undefined) dataToUpdate.show_shop_button = Boolean(show_shop_button);
     if (shop_enabled !== undefined) dataToUpdate.shop_enabled = Boolean(shop_enabled);
 
@@ -1922,7 +1950,9 @@ export const updateGlobalSetting = async (req, res) => {
           line_messaging_token: dataToUpdate.line_messaging_token ?? null,
           line_channel_secret: dataToUpdate.line_channel_secret ?? null,
           line_skip_staff_auto_notify: dataToUpdate.line_skip_staff_auto_notify ?? true,
-          line_media_retention_days: dataToUpdate.line_media_retention_days ?? 14
+          line_media_retention_days: dataToUpdate.line_media_retention_days ?? 14,
+          self_work_iron_retention_days: dataToUpdate.self_work_iron_retention_days ?? 14,
+          self_work_storage_retention_days: dataToUpdate.self_work_storage_retention_days ?? 30
         }
       });
 

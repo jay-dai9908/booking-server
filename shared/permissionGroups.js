@@ -45,6 +45,8 @@ export const GLOBAL_SETTING_FIELD_GROUPS = {
     'line_auto_notify_cancel',
     'line_skip_staff_auto_notify',
     'line_media_retention_days',
+    'self_work_iron_retention_days',
+    'self_work_storage_retention_days',
     'require_line_login_every_time',
     'enable_preview_page',
     'preview_disabled_text',

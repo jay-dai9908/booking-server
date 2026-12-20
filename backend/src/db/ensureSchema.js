@@ -78,6 +78,8 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "line_skip_staff_auto_notify" BOOLEAN NOT NULL DEFAULT true`,
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "line_media_retention_days" INTEGER NOT NULL DEFAULT 14`,
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "line_last_webhook_at" TIMESTAMP(3)`,
+    `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "self_work_iron_retention_days" INTEGER NOT NULL DEFAULT 14`,
+    `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "self_work_storage_retention_days" INTEGER NOT NULL DEFAULT 30`,
 
     `ALTER TABLE "Reservation" ADD COLUMN IF NOT EXISTS "checked_in_by" TEXT`,
     `ALTER TABLE "Reservation" ADD COLUMN IF NOT EXISTS "seat_source" TEXT`,
@@ -1062,7 +1064,48 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
     `CREATE INDEX IF NOT EXISTS "LineMessageLog_direction_created_at_idx" ON "LineMessageLog"("direction", "created_at")`,
     `CREATE INDEX IF NOT EXISTS "LineMessageLog_event_type_created_at_idx" ON "LineMessageLog"("event_type", "created_at")`,
     `CREATE INDEX IF NOT EXISTS "LineMessageLog_status_created_at_idx" ON "LineMessageLog"("status", "created_at")`,
-    `CREATE INDEX IF NOT EXISTS "LineMessageLog_media_purged_at_created_at_idx" ON "LineMessageLog"("media_purged_at", "created_at")`
+    `CREATE INDEX IF NOT EXISTS "LineMessageLog_media_purged_at_created_at_idx" ON "LineMessageLog"("media_purged_at", "created_at")`,
+    `CREATE TABLE IF NOT EXISTS "IroningMethodOption" (
+      "id" SERIAL NOT NULL,
+      "code" TEXT NOT NULL,
+      "name" TEXT NOT NULL,
+      "extra_price" INTEGER NOT NULL DEFAULT 0,
+      "is_popular" BOOLEAN NOT NULL DEFAULT false,
+      "sort_order" INTEGER NOT NULL DEFAULT 0,
+      "is_active" BOOLEAN NOT NULL DEFAULT true,
+      "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "IroningMethodOption_pkey" PRIMARY KEY ("id")
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "IroningMethodOption_code_key" ON "IroningMethodOption"("code")`,
+    `CREATE INDEX IF NOT EXISTS "IroningMethodOption_is_active_sort_order_idx" ON "IroningMethodOption"("is_active", "sort_order")`,
+    `CREATE TABLE IF NOT EXISTS "SelfServiceWork" (
+      "id" SERIAL NOT NULL,
+      "booking_ref" TEXT NOT NULL,
+      "user_id" INTEGER,
+      "session_date" DATE NOT NULL,
+      "work_type" TEXT NOT NULL,
+      "iron_method_id" INTEGER,
+      "iron_method_name_snapshot" TEXT,
+      "iron_extra_price_snapshot" INTEGER NOT NULL DEFAULT 0,
+      "customer_name" TEXT NOT NULL,
+      "customer_phone" TEXT NOT NULL,
+      "assigned_seats_snapshot" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+      "note" TEXT,
+      "photo_path" TEXT,
+      "photo_mime" TEXT,
+      "photo_size" INTEGER,
+      "photo_purged_at" TIMESTAMP(3),
+      "status" TEXT NOT NULL DEFAULT 'pending',
+      "staff_note" TEXT,
+      "handled_by" TEXT,
+      "handled_at" TIMESTAMP(3),
+      "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "SelfServiceWork_pkey" PRIMARY KEY ("id")
+    )`,
+    `CREATE INDEX IF NOT EXISTS "SelfServiceWork_session_date_work_type_status_idx" ON "SelfServiceWork"("session_date", "work_type", "status")`,
+    `CREATE INDEX IF NOT EXISTS "SelfServiceWork_booking_ref_idx" ON "SelfServiceWork"("booking_ref")`
   ];
 
   let shouldMigrateOnsiteScope = false;

@@ -27,6 +27,7 @@ import lineRoutes from './routes/line.js';
 import { ensureDefaultEquipmentConfigs } from './controllers/equipmentController.js';
 import { ensureDefaultCheckoutConfigs } from './controllers/checkoutController.js';
 import { ensureDefaultPaymentMethods, ensureDefaultProducts, ensureDefaultPassPlans } from './utils/shopDefaults.js';
+import { ensureDefaultIroningMethods } from './services/selfService/ironingDefaults.js';
 import { resolveTrustProxy } from './utils/trustProxy.js';
 import { applyBodyParsers } from './middlewares/bodyParsers.js';
 import { startCronJobs } from './cronJobs.js';
@@ -155,6 +156,13 @@ app.use((err, req, res, next) => {
     }
   } catch (err) {
     console.error('[Startup] ensureDefaultPassPlans notice:', err?.message || err);
+  }
+  try {
+    if (prisma?.ironingMethodOption) {
+      await ensureDefaultIroningMethods();
+    }
+  } catch (err) {
+    console.error('[Startup] ensureDefaultIroningMethods notice:', err?.message || err);
   }
   try {
     startCronJobs();
