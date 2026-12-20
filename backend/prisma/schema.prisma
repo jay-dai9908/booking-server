@@ -204,6 +204,11 @@ model GlobalSetting {
   preview_disabled_text       String?  @default("系統維護中，請點擊下方按鈕使用 LINE 進行預約")
   line_messaging_token        String?
   line_channel_secret         String?
+  line_automation_master_enabled Boolean @default(true)
+  line_auto_push_enabled      Boolean  @default(true)
+  line_auto_reply_enabled     Boolean  @default(true)
+  line_postback_enabled       Boolean  @default(true)
+  line_card_theme_json        Json?
   line_auto_notify_booking    Boolean  @default(false)
   line_auto_notify_cancel     Boolean  @default(false)
   line_auto_reminder_regular  Boolean  @default(false)
@@ -1169,17 +1174,21 @@ model LineAsset {
 }
 
 model LineMessageTemplate {
-  id           Int      @id @default(autoincrement())
-  template_key String   @unique
-  category     String
-  is_enabled   Boolean  @default(true)
-  title        String?
-  subtitle     String?
-  body_text    String?
-  tag_text     String?
-  button_label String?
-  updated_by   String?
-  updated_at   DateTime @updatedAt
+  id                 Int      @id @default(autoincrement())
+  template_key       String   @unique
+  category           String
+  is_enabled         Boolean  @default(true)
+  title              String?
+  subtitle           String?
+  body_text          String?
+  tag_text           String?
+  button_label       String?
+  hero_asset_id      Int?
+  style_json         Json?
+  extra_bubbles_json Json?
+  quick_replies_json Json?
+  updated_by         String?
+  updated_at         DateTime @updatedAt
 }
 
 model LineQuickReply {

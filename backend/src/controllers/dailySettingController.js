@@ -17,6 +17,7 @@ import { isSafeHttpUrl, safeHttpUrl } from '../../../shared/safeUrl.js';
 import { normalizeMethodKey, RESERVED_PAYMENT_KEYS } from '../../../shared/paymentMethods.js';
 import { sanitizeGlobalSetting } from '../utils/sanitizeGlobalSetting.js';
 import { getAdminDeviceInfo } from '../utils/deviceParser.js';
+import { validateCardThemePatch } from '../services/line/cardTheme.js';
 import {
   PERMISSION_LABELS,
   findSettingGroupForField,
@@ -1077,6 +1078,11 @@ export const getGlobalSetting = async (req, res) => {
     const safeSetting = {
       ...baseSafe,
       payment_methods_json,
+      line_automation_master_enabled: setting.line_automation_master_enabled ?? true,
+      line_auto_push_enabled: setting.line_auto_push_enabled ?? true,
+      line_auto_reply_enabled: setting.line_auto_reply_enabled ?? true,
+      line_postback_enabled: setting.line_postback_enabled ?? true,
+      line_card_theme_json: setting.line_card_theme_json ?? null,
       business_hours_json: setting.business_hours_json || DEFAULT_BUSINESS_HOURS,
       line_auto_notify_booking: setting.line_auto_notify_booking ?? false,
       line_auto_notify_cancel: setting.line_auto_notify_cancel ?? false,
@@ -1154,6 +1160,10 @@ const GLOBAL_BOOLEAN_FIELDS = new Set([
   'equipment_discount_enabled',
   'equipment_discount_stackable',
   'equipment_discount2_enabled',
+  'line_automation_master_enabled',
+  'line_auto_push_enabled',
+  'line_auto_reply_enabled',
+  'line_postback_enabled',
   'line_auto_notify_booking',
   'line_auto_notify_cancel',
   'line_auto_reminder_regular',
@@ -1304,6 +1314,11 @@ function getEffectiveOldSetting(oldSetting) {
     equipment_discount2_enabled: oldSetting?.equipment_discount2_enabled ?? false,
     equipment_discount2_buy_hours: oldSetting?.equipment_discount2_buy_hours ?? 8,
     equipment_discount2_free_hours: oldSetting?.equipment_discount2_free_hours ?? 4,
+    line_automation_master_enabled: oldSetting?.line_automation_master_enabled ?? true,
+    line_auto_push_enabled: oldSetting?.line_auto_push_enabled ?? true,
+    line_auto_reply_enabled: oldSetting?.line_auto_reply_enabled ?? true,
+    line_postback_enabled: oldSetting?.line_postback_enabled ?? true,
+    line_card_theme_json: oldSetting?.line_card_theme_json ?? null,
     line_auto_notify_booking: oldSetting?.line_auto_notify_booking ?? false,
     line_auto_notify_cancel: oldSetting?.line_auto_notify_cancel ?? false,
     line_auto_reminder_regular: oldSetting?.line_auto_reminder_regular ?? false,
@@ -1462,6 +1477,11 @@ export const updateGlobalSetting = async (req, res) => {
     equipment_discount2_free_hours,
     line_messaging_token,
     line_channel_secret,
+    line_automation_master_enabled,
+    line_auto_push_enabled,
+    line_auto_reply_enabled,
+    line_postback_enabled,
+    line_card_theme_json,
     line_auto_notify_booking,
     line_auto_notify_cancel,
     line_auto_reminder_regular,
@@ -1904,6 +1924,25 @@ export const updateGlobalSetting = async (req, res) => {
         dataToUpdate.line_channel_secret = line_channel_secret.trim();
       }
     }
+    if (line_automation_master_enabled !== undefined) {
+      dataToUpdate.line_automation_master_enabled = Boolean(line_automation_master_enabled);
+    }
+    if (line_auto_push_enabled !== undefined) {
+      dataToUpdate.line_auto_push_enabled = Boolean(line_auto_push_enabled);
+    }
+    if (line_auto_reply_enabled !== undefined) {
+      dataToUpdate.line_auto_reply_enabled = Boolean(line_auto_reply_enabled);
+    }
+    if (line_postback_enabled !== undefined) {
+      dataToUpdate.line_postback_enabled = Boolean(line_postback_enabled);
+    }
+    if (line_card_theme_json !== undefined) {
+      const cleanTheme = validateCardThemePatch(line_card_theme_json, {
+        allowNull: true,
+        fieldName: 'line_card_theme_json'
+      });
+      dataToUpdate.line_card_theme_json = cleanTheme;
+    }
     if (line_auto_notify_booking !== undefined) dataToUpdate.line_auto_notify_booking = Boolean(line_auto_notify_booking);
     if (line_auto_notify_cancel !== undefined) dataToUpdate.line_auto_notify_cancel = Boolean(line_auto_notify_cancel);
     if (line_auto_reminder_regular !== undefined) dataToUpdate.line_auto_reminder_regular = Boolean(line_auto_reminder_regular);
@@ -2017,6 +2056,11 @@ export const updateGlobalSetting = async (req, res) => {
           receipt_footer_text: dataToUpdate.receipt_footer_text !== undefined ? dataToUpdate.receipt_footer_text : '謝謝光臨，作品記得帶回家',
           line_messaging_token: dataToUpdate.line_messaging_token ?? null,
           line_channel_secret: dataToUpdate.line_channel_secret ?? null,
+          line_automation_master_enabled: dataToUpdate.line_automation_master_enabled ?? true,
+          line_auto_push_enabled: dataToUpdate.line_auto_push_enabled ?? true,
+          line_auto_reply_enabled: dataToUpdate.line_auto_reply_enabled ?? true,
+          line_postback_enabled: dataToUpdate.line_postback_enabled ?? true,
+          line_card_theme_json: dataToUpdate.line_card_theme_json ?? null,
           line_auto_notify_booking: dataToUpdate.line_auto_notify_booking ?? false,
           line_auto_notify_cancel: dataToUpdate.line_auto_notify_cancel ?? false,
           line_auto_reminder_regular: dataToUpdate.line_auto_reminder_regular ?? false,

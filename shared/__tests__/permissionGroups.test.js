@@ -63,6 +63,11 @@ test('Round 33 Item 1: GLOBAL_SETTING_FIELD_GROUPS & findSettingGroupForField ca
   assert.equal(findSettingGroupForField('announcement_text'), 'sessions');
   assert.equal(findSettingGroupForField('equipment_discount_buy_hours'), 'equipment');
   assert.equal(findSettingGroupForField('line_messaging_token'), 'settings');
+  assert.equal(findSettingGroupForField('line_automation_master_enabled'), 'settings');
+  assert.equal(findSettingGroupForField('line_auto_push_enabled'), 'settings');
+  assert.equal(findSettingGroupForField('line_auto_reply_enabled'), 'settings');
+  assert.equal(findSettingGroupForField('line_postback_enabled'), 'settings');
+  assert.equal(findSettingGroupForField('line_card_theme_json'), 'settings');
   assert.equal(findSettingGroupForField('store_latitude'), 'settings');
   assert.equal(findSettingGroupForField('store_longitude'), 'settings');
   assert.equal(findSettingGroupForField('line_channel_secret'), 'settings');
