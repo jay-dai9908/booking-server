@@ -65,11 +65,17 @@ export default function LineAdminPage() {
   const [settingsForm, setSettingsForm] = useState({
     line_messaging_token: '',
     line_channel_secret: '',
+    line_automation_master_enabled: true,
+    line_auto_push_enabled: true,
+    line_auto_reply_enabled: true,
+    line_postback_enabled: true,
     line_auto_notify_booking: false,
     line_auto_notify_cancel: false,
     line_skip_staff_auto_notify: true,
     line_media_retention_days: 14
   });
+  const [themeDraft, setThemeDraft] = useState(null);
+  const [savingTheme, setSavingTheme] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [purgingMedia, setPurgingMedia] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
@@ -89,11 +95,18 @@ export default function LineAdminPage() {
       setOverview(data);
       setSettingsForm((prev) => ({
         ...prev,
+        line_automation_master_enabled: data.line_automation_master_enabled !== false,
+        line_auto_push_enabled: data.line_auto_push_enabled !== false,
+        line_auto_reply_enabled: data.line_auto_reply_enabled !== false,
+        line_postback_enabled: data.line_postback_enabled !== false,
         line_auto_notify_booking: Boolean(data.line_auto_notify_booking),
         line_auto_notify_cancel: Boolean(data.line_auto_notify_cancel),
         line_skip_staff_auto_notify: data.line_skip_staff_auto_notify !== false,
         line_media_retention_days: Number(data.line_media_retention_days || 14)
       }));
+      if (data.line_card_theme) {
+        setThemeDraft(data.line_card_theme);
+      }
     } catch (err) {
       setGlobalError(err?.response?.data?.error || '無法載入 LINE 系統總覽');
     }
@@ -311,6 +324,10 @@ export default function LineAdminPage() {
     setSettingsFeedback(null);
     try {
       const payload = {
+        line_automation_master_enabled: settingsForm.line_automation_master_enabled,
+        line_auto_push_enabled: settingsForm.line_auto_push_enabled,
+        line_auto_reply_enabled: settingsForm.line_auto_reply_enabled,
+        line_postback_enabled: settingsForm.line_postback_enabled,
         line_auto_notify_booking: settingsForm.line_auto_notify_booking,
         line_auto_notify_cancel: settingsForm.line_auto_notify_cancel,
         line_skip_staff_auto_notify: settingsForm.line_skip_staff_auto_notify,
@@ -338,6 +355,49 @@ export default function LineAdminPage() {
       });
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleQuickToggleAutomation = async (field, checked) => {
+    if (!canSettings) return;
+    setSettingsForm((prev) => ({ ...prev, [field]: checked }));
+    setSettingsFeedback(null);
+    try {
+      await api.put('/daily-settings/global', { [field]: checked });
+      setSettingsFeedback({
+        type: 'success',
+        text: checked ? '已開啟自動化控制開關' : '已暫停對應 LINE 自動化功能'
+      });
+      await Promise.all([fetchOverview(), fetchTemplates()]);
+    } catch (err) {
+      setSettingsFeedback({
+        type: 'error',
+        text: err?.response?.data?.error || '更新自動化開關失敗'
+      });
+      await fetchOverview();
+    }
+  };
+
+  const handleSaveCardTheme = async (nextThemePayload) => {
+    if (!canSettings) return;
+    setSavingTheme(true);
+    setSettingsFeedback(null);
+    try {
+      await api.put('/daily-settings/global', {
+        line_card_theme_json: nextThemePayload
+      });
+      setSettingsFeedback({
+        type: 'success',
+        text: nextThemePayload === null ? '已恢復原廠經典暖咖樣式' : '已儲存全站 LINE 卡片預設樣式'
+      });
+      await fetchOverview();
+    } catch (err) {
+      setSettingsFeedback({
+        type: 'error',
+        text: err?.response?.data?.error || '儲存卡片樣式失敗，請確認色碼皆為 #RRGGBB'
+      });
+    } finally {
+      setSavingTheme(false);
     }
   };
 
@@ -404,6 +464,87 @@ export default function LineAdminPage() {
         </div>
       )}
 
+      {/* Automation Master Control Status Bar */}
+      {overview && (
+        <div className="space-y-2">
+          <div
+            data-testid="line-automation-status-bar"
+            className="rounded-xl border border-[#E5DDD4] bg-[#FDFBF7] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-[#5C493D]">自動化控制狀態：</span>
+              <span
+                className={`px-2 py-0.5 rounded-full font-semibold border ${
+                  overview.line_automation_master_enabled !== false
+                    ? 'bg-[#E6F4EA] text-[#085E2B] border-[#B7DFC5]'
+                    : 'bg-red-50 text-red-700 border-red-200'
+                }`}
+              >
+                總開關 {overview.line_automation_master_enabled !== false ? '運作中' : '已暫停'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full font-medium border ${
+                  overview.line_automation_master_enabled !== false && overview.line_auto_push_enabled !== false
+                    ? 'bg-white text-[#3E332B] border-[#DCD2C7]'
+                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                }`}
+              >
+                自動推播 {overview.line_automation_master_enabled !== false && overview.line_auto_push_enabled !== false ? '啟用' : '停用'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full font-medium border ${
+                  overview.line_automation_master_enabled !== false && overview.line_auto_reply_enabled !== false
+                    ? 'bg-white text-[#3E332B] border-[#DCD2C7]'
+                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                }`}
+              >
+                關鍵字／迎賓 {overview.line_automation_master_enabled !== false && overview.line_auto_reply_enabled !== false ? '啟用' : '停用'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full font-medium border ${
+                  overview.line_automation_master_enabled !== false && overview.line_postback_enabled !== false
+                    ? 'bg-white text-[#3E332B] border-[#DCD2C7]'
+                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                }`}
+              >
+                Postback 查詢 {overview.line_automation_master_enabled !== false && overview.line_postback_enabled !== false ? '啟用' : '停用'}
+              </span>
+            </div>
+            {activeTab !== 'settings' && (
+              <button
+                type="button"
+                onClick={() => switchTab('settings')}
+                className="text-xs font-semibold text-[#8B5B43] hover:underline shrink-0"
+              >
+                管理總開關與卡片樣式
+              </button>
+            )}
+          </div>
+
+          {overview.line_automation_master_enabled === false && (
+            <div
+              data-testid="line-master-paused-banner"
+              className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800 flex flex-wrap items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2 font-semibold">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-red-700" />
+                <span>
+                  LINE 自動化總開關目前已關閉：所有系統自動推播、24h 提醒、關鍵字自動回覆與 Postback 查詢均暫停運作（店員手動回覆與報到機警示不受影響）。
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => switchTab('settings')}
+                data-testid="line-master-paused-goto-settings"
+                className="px-3 py-1.5 rounded-lg bg-red-700 text-white font-semibold hover:bg-red-800 shrink-0"
+              >
+                前往開啟總開關
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Navigation Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-[#E5DDD4] pb-3" role="tablist">
         {tabs.map((tab) => {
@@ -439,6 +580,7 @@ export default function LineAdminPage() {
         <LineInboxTab
           apiClient={api}
           canSettings={canSettings}
+          overview={overview}
           conversations={conversations}
           convLoading={convLoading}
           unreadOnly={unreadOnly}
@@ -461,6 +603,8 @@ export default function LineAdminPage() {
         <LineTemplatesTab
           overview={overview}
           templates={templates}
+          assets={assets}
+          globalCardTheme={overview?.line_card_theme || null}
           staffRecipients={staffRecipients}
           canSettings={canSettings}
           savingReminderKey={savingReminderKey}
@@ -478,6 +622,7 @@ export default function LineAdminPage() {
           overview={overview}
           autoReplies={autoReplies}
           assets={assets}
+          globalCardTheme={overview?.line_card_theme || null}
           onRefreshAutoReplies={fetchAutoReplies}
           onRefreshOverview={fetchOverview}
         />
@@ -488,6 +633,7 @@ export default function LineAdminPage() {
           publicHttpsOrigin={overview?.public_https_origin || null}
           quickReplies={quickReplies}
           assets={assets}
+          globalCardTheme={overview?.line_card_theme || null}
           canSettings={canSettings}
           onRefreshQuickReplies={fetchQuickReplies}
           onRefreshAssets={fetchAssets}
@@ -535,12 +681,17 @@ export default function LineAdminPage() {
           canSettings={canSettings}
           settingsForm={settingsForm}
           setSettingsForm={setSettingsForm}
+          themeDraft={themeDraft}
+          setThemeDraft={setThemeDraft}
+          savingTheme={savingTheme}
           savingSettings={savingSettings}
           purgingMedia={purgingMedia}
           copiedWebhook={copiedWebhook}
           settingsFeedback={settingsFeedback}
           onCopyWebhook={handleCopyWebhook}
           onSaveSettings={handleSaveSettings}
+          onToggleAutomation={handleQuickToggleAutomation}
+          onSaveCardTheme={handleSaveCardTheme}
           onPurgeMedia={handlePurgeMedia}
           onGoToTemplates={() => switchTab('templates')}
         />
