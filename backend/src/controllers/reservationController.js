@@ -3596,7 +3596,7 @@ export const getAdminNavBadges = async (req, res) => {
     const endDate = new Date(startDate);
     endDate.setDate(endDate.getDate() + 1);
 
-    const [todayReservations, pendingShopVerifyCount, arrivedShopCount, selfPrepayPendingVerifyCount, lineUnreadAgg] = await Promise.all([
+    const [todayReservations, pendingShopVerifyCount, arrivedShopCount, selfPrepayPendingVerifyCount, lineUnreadAgg, selfWorksPendingCount] = await Promise.all([
       prisma.reservation.findMany({
         where: {
           status: 'confirmed',
@@ -3632,7 +3632,13 @@ export const getAdminNavBadges = async (req, res) => {
       }).catch(() => 0) : Promise.resolve(0),
       prisma.lineConversation ? prisma.lineConversation.aggregate({
         _sum: { unread_count: true }
-      }).catch(() => ({ _sum: { unread_count: 0 } })) : Promise.resolve({ _sum: { unread_count: 0 } })
+      }).catch(() => ({ _sum: { unread_count: 0 } })) : Promise.resolve({ _sum: { unread_count: 0 } }),
+      prisma.selfServiceWork ? prisma.selfServiceWork.count({
+        where: {
+          session_date: startDate,
+          status: 'pending'
+        }
+      }).catch(() => 0) : Promise.resolve(0)
     ]);
 
     const refMap = new Map();
@@ -3658,7 +3664,8 @@ export const getAdminNavBadges = async (req, res) => {
       shop_pending_verify: pendingShopVerifyCount,
       shop_arrived_unpicked: arrivedShopCount,
       self_prepay_pending_verify: selfPrepayPendingVerifyCount,
-      line_unread_messages: lineUnreadAgg?._sum?.unread_count || 0
+      line_unread_messages: lineUnreadAgg?._sum?.unread_count || 0,
+      self_works_pending: selfWorksPendingCount || 0
     });
   } catch (error) {
     console.error('getAdminNavBadges error:', error);
@@ -3669,7 +3676,8 @@ export const getAdminNavBadges = async (req, res) => {
       shop_pending_verify: 0,
       shop_arrived_unpicked: 0,
       self_prepay_pending_verify: 0,
-      line_unread_messages: 0
+      line_unread_messages: 0,
+      self_works_pending: 0
     });
   }
 };

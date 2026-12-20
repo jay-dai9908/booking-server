@@ -7,6 +7,7 @@ import { checkKioskOfflineAlerts } from './services/kiosk/alertService.js';
 import { solidifyDailyPrices } from './services/pricing/solidify.js';
 import { expireOverduePasses } from './services/billing/passExpiry.js';
 import { purgeExpiredLineMedia } from './services/line/mediaRetention.js';
+import { purgeExpiredSelfWorkPhotos } from './services/selfService/workMediaRetention.js';
 import { runCronOnce, taipeiCronRunKeys } from './services/cron/cronLock.js';
 import auditService from './services/audit/auditService.js';
 
@@ -201,6 +202,17 @@ export async function runMidnightJob(now = new Date(), client = prisma) {
     console.warn('[Cron Job] Error purging expired LINE media:', mediaErr?.message || mediaErr);
   }
 
+  // Clean up expired self-service work photos (iron vs storage separate retention days)
+  let purgedSelfWorkMedia = { purged_count: 0, freed_bytes: 0 };
+  try {
+    purgedSelfWorkMedia = await purgeExpiredSelfWorkPhotos({ now, client });
+    if (purgedSelfWorkMedia.purged_count > 0) {
+      console.log(`[Cron Job] Purged ${purgedSelfWorkMedia.purged_count} expired self-work photos.`);
+    }
+  } catch (workMediaErr) {
+    console.warn('[Cron Job] Error purging expired self-work photos:', workMediaErr?.message || workMediaErr);
+  }
+
   return {
     noShowCount,
     skippedPaidCount,
@@ -209,7 +221,8 @@ export async function runMidnightJob(now = new Date(), client = prisma) {
     expiredPreorders,
     deletedLoginLogs: deletedLogs.count,
     deletedCronRuns: deletedCronRuns.count,
-    purgedLineMedia
+    purgedLineMedia,
+    purgedSelfWorkMedia
   };
 }
 
