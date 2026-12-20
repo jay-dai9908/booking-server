@@ -543,6 +543,23 @@ export default function EntryPassCard({
             >
               {showQr ? '收起條碼' : '要再進門？顯示進場條碼'}
             </button>
+
+            <div className="grid grid-cols-2 gap-2 mt-2">
+              <a
+                href={`/self-work/${encodeURIComponent(bookingRef)}?tab=iron`}
+                data-testid="entry-pass-upload-iron-btn"
+                className="min-h-[40px] rounded-[10px] bg-[#8B5B43] hover:bg-[#724a35] text-white text-[12.5px] font-bold flex items-center justify-center text-center px-2 transition"
+              >
+                上傳作品・選燙法
+              </a>
+              <a
+                href={`/self-work/${encodeURIComponent(bookingRef)}?tab=storage`}
+                data-testid="entry-pass-upload-storage-btn"
+                className="min-h-[40px] rounded-[10px] border border-[#8B5B43] bg-white hover:bg-[#FAF7F2] text-[#8B5B43] text-[12.5px] font-bold flex items-center justify-center text-center px-2 transition"
+              >
+                未完成存版上傳
+              </a>
+            </div>
           </div>
         </section>
 

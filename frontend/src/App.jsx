@@ -16,6 +16,7 @@ const Preview = lazy(() => import('./pages/Customer/Preview'));
 const HistoryPage = lazy(() => import('./pages/Customer/HistoryPage'));
 const ShopPage = lazy(() => import('./pages/Customer/ShopPage'));
 const SelfServiceGuidePage = lazy(() => import('./pages/Customer/SelfServiceGuidePage'));
+const SelfWorkUploadPage = lazy(() => import('./pages/Customer/SelfWorkUploadPage'));
 
 // Admin Pages (Lazy-loaded via Code Splitting)
 const AdminLogin = lazy(() => import('./pages/Admin/Login'));
@@ -36,6 +37,7 @@ const PrintStationPage = lazy(() => import('./pages/Admin/PrintStationPage'));
 const KioskPage = lazy(() => import('./pages/Admin/KioskPage'));
 const DisplayAdminPage = lazy(() => import('./pages/Admin/DisplayAdminPage'));
 const LineAdminPage = lazy(() => import('./pages/Admin/LineAdminPage'));
+const SelfWorksPage = lazy(() => import('./pages/Admin/SelfWorksPage'));
 const DisplayPage = lazy(() => import('./pages/Display/DisplayPage'));
 
 function CustomerRouteGuard({ userRole, children }) {
@@ -66,11 +68,16 @@ function App() {
   const [loading, setLoading] = useState(
     () =>
       !window.location.pathname.startsWith('/display') &&
-      !window.location.pathname.startsWith('/guide')
+      !window.location.pathname.startsWith('/guide') &&
+      !window.location.pathname.startsWith('/self-work')
   );
 
   useEffect(() => {
-    if (window.location.pathname.startsWith('/display') || window.location.pathname.startsWith('/guide')) {
+    if (
+      window.location.pathname.startsWith('/display') ||
+      window.location.pathname.startsWith('/guide') ||
+      window.location.pathname.startsWith('/self-work')
+    ) {
       setLoading(false);
       return;
     }
@@ -146,6 +153,7 @@ function App() {
           <Route path="/" element={<Home userRole={userRole} />} />
           <Route path="/preview" element={<Preview />} />
           <Route path="/guide/self-service" element={<SelfServiceGuidePage />} />
+          <Route path="/self-work/:bookingRef" element={<SelfWorkUploadPage />} />
           <Route 
             path="/register" 
             element={<RegisterRouteGuard userRole={userRole} setUserRole={setUserRole} />} 
@@ -197,6 +205,7 @@ function App() {
             <Route path="kiosk" element={<KioskPage />} />
             <Route path="display" element={<DisplayAdminPage />} />
             <Route path="line" element={<LineAdminPage />} />
+            <Route path="self-works" element={<SelfWorksPage />} />
             <Route path="staff" element={<StaffPage />} />
             <Route path="settings" element={<SettingsPage />} />
           </Route>
