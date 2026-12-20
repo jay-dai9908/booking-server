@@ -160,8 +160,8 @@ export async function sendBookingReminderOnce(
   const openAt = earliestEntry(check.firstSess.start_time, kioskSetting?.early_minutes ?? 30);
   const ironStr = check.isSelf
     ? ironText({
-        ironMode: dailySetting?.iron_mode || 'today',
-        ironDate: dailySetting?.iron_date,
+        iron_mode: dailySetting?.iron_mode || 'today',
+        iron_date: dailySetting?.iron_date,
         date: dateYmd,
         today: toTaipeiDateString(now)
       })

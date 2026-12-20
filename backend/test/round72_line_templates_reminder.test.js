@@ -97,6 +97,8 @@ test('Round 72: templates CRUD/4-switch sync, 24h rolling reminder, HTTPS asset 
 
   const pushedCalls = [];
   const repliedCalls = [];
+  const inFlightMediaChecks = [];
+  let baseUrl = '';
   let server = null;
 
   t.after(async () => {
@@ -163,8 +165,21 @@ test('Round 72: templates CRUD/4-switch sync, 24h rolling reminder, HTTPS asset 
     }
   });
 
+  const checkInFlightPublicMedia = async (phase, body) => {
+    if (!baseUrl || !Array.isArray(body?.messages)) return;
+    for (const msg of body.messages) {
+      if (msg?.type === 'image' && typeof msg.originalContentUrl === 'string' && msg.originalContentUrl.includes('/api/line/public-media/')) {
+        const tokenPath = msg.originalContentUrl.slice(msg.originalContentUrl.indexOf('/api/line/public-media/'));
+        const res = await fetch(`${baseUrl}${tokenPath}`);
+        const buf = Buffer.from(await res.arrayBuffer());
+        inFlightMediaChecks.push({ phase, tokenPath, status: res.status, byteLength: buf.length, isPng: buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 });
+      }
+    }
+  };
+
   axios.post = async (url, body) => {
     if (url.includes('/message/reply')) {
+      await checkInFlightPublicMedia('reply', body);
       if (body.replyToken === 'EXPIRED_TOKEN') {
         const err = new Error('Invalid reply token');
         err.response = { status: 400, data: { message: 'Invalid reply token' } };
@@ -174,6 +189,7 @@ test('Round 72: templates CRUD/4-switch sync, 24h rolling reminder, HTTPS asset 
       return { data: { ok: true } };
     }
     if (url.includes('/message/push')) {
+      await checkInFlightPublicMedia('push', body);
       pushedCalls.push({ url, body });
       return { data: { ok: true } };
     }
@@ -249,7 +265,7 @@ test('Round 72: templates CRUD/4-switch sync, 24h rolling reminder, HTTPS asset 
   });
 
   server = await startLocalServer();
-  const baseUrl = server.baseUrl;
+  baseUrl = server.baseUrl;
 
   // 1. Permission guard: non-settings admin gets 403 on templates/assets/quick-replies
   const forbiddenTpl = await fetch(`${baseUrl}/api/line/admin/templates/booking_confirmed`, {
@@ -343,11 +359,11 @@ test('Round 72: templates CRUD/4-switch sync, 24h rolling reminder, HTTPS asset 
     if (!createdDailyDates.includes(d)) createdDailyDates.push(d);
   }
 
-  // Ensure daily settings for test dates
+  // Ensure daily settings for test dates (iron_mode: 'next' to verify snake_case ironText integration)
   await prisma.dailySetting.upsert({
     where: { date: new Date(`${soonWindowSelf.dateStr}T00:00:00.000Z`) },
-    update: { is_self_service: true },
-    create: { date: new Date(`${soonWindowSelf.dateStr}T00:00:00.000Z`), is_self_service: true }
+    update: { is_self_service: true, iron_mode: 'next' },
+    create: { date: new Date(`${soonWindowSelf.dateStr}T00:00:00.000Z`), is_self_service: true, iron_mode: 'next' }
   });
 
   const farSession = await prisma.session.create({
@@ -474,12 +490,17 @@ test('Round 72: templates CRUD/4-switch sync, 24h rolling reminder, HTTPS asset 
     where: { id: 1 },
     data: { line_auto_reminder_regular: false, line_auto_reminder_self: true }
   });
+  pushedCalls.length = 0;
   await runBooking24hReminderScan();
 
   selfCashLog = await prisma.lineMessageLog.findFirst({ where: { booking_ref: refSelfCash, event_type: 'booking_reminder_1d' } });
   const selfUnpaidLog = await prisma.lineMessageLog.findFirst({ where: { booking_ref: refSelfUnpaid, event_type: 'booking_reminder_1d' } });
   assert.equal(selfCashLog?.status, 'sent', 'Self pay_at_store within 24h must send reminder when self toggle enabled');
   assert.equal(selfUnpaidLog, null, 'Unverified pending_payment self reservation must NOT send reminder');
+  assert.ok(
+    JSON.stringify(pushedCalls).includes('店員會在隔天協助熨燙'),
+    '24h reminder card must honor DailySetting iron_mode=next via snake_case ironText params'
+  );
 
   // Re-run scan with both true -> zero duplicate logs for refRegSoon & refSelfCash
   await prisma.globalSetting.update({
@@ -599,6 +620,7 @@ test('Round 72: templates CRUD/4-switch sync, 24h rolling reminder, HTTPS asset 
 
   // Valid multi-bubble reply: 1 text + 2 temp images + 1 asset = 4 bubbles, expired reply token falls back to Push
   pushedCalls.length = 0;
+  inFlightMediaChecks.length = 0;
   const multiReplyRes = await fetch(`${baseUrl}/api/line/admin/conversations/${conv.id}/reply`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settingsToken}` },
@@ -614,8 +636,25 @@ test('Round 72: templates CRUD/4-switch sync, 24h rolling reminder, HTTPS asset 
   assert.equal(multiReplyBody.delivery_mode, 'push');
   assert.equal(multiReplyBody.log.status, 'sent');
   assert.equal(multiReplyBody.log.delivery_mode, 'push');
+  assert.equal(multiReplyBody.log.public_token, null, 'Main log row must not hold attachment public_token');
   assert.equal(pushedCalls.length, 1);
   assert.equal(pushedCalls[0].body.messages.length, 4);
+
+  // Verify ALL 2 temp images returned 200 OK with valid PNG bytes DURING in-flight reply & push dispatch
+  const replyMediaChecks = inFlightMediaChecks.filter((c) => c.phase === 'reply');
+  const pushMediaChecks = inFlightMediaChecks.filter((c) => c.phase === 'push');
+  assert.equal(replyMediaChecks.length, 2, 'Must inspect all 2 temp image URLs during reply dispatch');
+  assert.equal(pushMediaChecks.length, 2, 'Must inspect all 2 temp image URLs during push fallback dispatch');
+  for (const chk of [...replyMediaChecks, ...pushMediaChecks]) {
+    assert.equal(chk.status, 200, `In-flight ${chk.phase} fetch for ${chk.tokenPath} must be 200 OK`);
+    assert.equal(chk.isPng, true, `In-flight ${chk.phase} fetch for ${chk.tokenPath} must return valid PNG bytes`);
+  }
+
+  const attRowsAfter = await prisma.lineMessageLog.findMany({
+    where: { line_user_id: custLineId, event_type: 'admin_reply_attachment' }
+  });
+  assert.equal(attRowsAfter.length, 2);
+  assert.ok(attRowsAfter.every((r) => r.status === 'sent'), 'All pre-persisted attachment rows must be updated to sent');
 
   const summaryImages = multiReplyBody.log.payload_summary_json?.images || [];
   assert.equal(summaryImages.length, 3);

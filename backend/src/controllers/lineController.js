@@ -645,17 +645,6 @@ async function dispatchWithReplyOrPush(conv, messageList, meta) {
     } catch (replyErr) {
       console.warn('[lineController] Reply API failed, falling back to Push:', replyErr.message);
       fallbackFromReply = true;
-      if (meta?.publicToken) {
-        await prisma.lineMessageLog.updateMany({
-          where: {
-            conversation_id: conv.id,
-            delivery_mode: 'reply',
-            status: 'failed',
-            public_token: meta.publicToken
-          },
-          data: { public_token: null, media_path: null }
-        }).catch(() => {});
-      }
       await getTestPushFn()(conv.line_user_id, messageList, meta);
       deliveryMode = 'push';
       await prisma.lineConversation.update({
@@ -858,7 +847,6 @@ export const replyLineConversation = async (req, res) => {
       });
     }
 
-    const firstTemp = savedTempImages[0] || null;
     const summaryPreview = [
       effectiveText,
       isQuickReplyFlex ? `[卡片] ${quickReply.title}` : '',
@@ -881,42 +869,52 @@ export const replyLineConversation = async (req, res) => {
       conversationId: conv.id,
       title: isQuickReplyFlex ? (quickReply.messages_json?.title || quickReply.title) : null,
       content: summaryPreview || '[多媒體回覆]',
-      mediaPath: firstTemp?.media_path || null,
-      mediaMime: firstTemp?.media_mime || null,
-      mediaSize: firstTemp?.media_size ?? null,
-      publicToken: firstTemp?.public_token || null,
       payloadSummaryJson,
       staffId: req.user?.id || null,
       staffName: req.user?.name || '管理員'
     };
 
+    // Persist ALL temp image attachment rows BEFORE LINE API dispatch so LINE never gets 404 when fetching public-media/:token
+    const attachmentLogIds = [];
+    for (const tmp of savedTempImages) {
+      const attRow = await prisma.lineMessageLog.create({
+        data: {
+          conversation_id: null,
+          line_user_id: conv.line_user_id,
+          user_id: conv.user_id || null,
+          direction: 'outbound',
+          event_type: 'admin_reply_attachment',
+          message_type: 'image',
+          content: '[附加圖片]',
+          status: 'pending',
+          delivery_mode: null,
+          media_path: tmp.media_path,
+          media_mime: tmp.media_mime,
+          media_size: tmp.media_size,
+          public_token: tmp.public_token
+        },
+        select: { id: true }
+      });
+      attachmentLogIds.push(attRow.id);
+    }
+
     let dispatchResult;
     try {
       dispatchResult = await dispatchWithReplyOrPush(conv, messageList, meta);
-    } finally {
-      // Persist extra temp images (2nd..4th) as standalone attachment rows for public-media streaming & 14d purge
-      if (savedTempImages.length > 1) {
-        for (let i = 1; i < savedTempImages.length; i++) {
-          const extra = savedTempImages[i];
-          await prisma.lineMessageLog.create({
-            data: {
-              conversation_id: null,
-              line_user_id: conv.line_user_id,
-              user_id: conv.user_id || null,
-              direction: 'outbound',
-              event_type: 'admin_reply_attachment',
-              message_type: 'image',
-              content: '[附加圖片]',
-              status: 'sent',
-              delivery_mode: null,
-              media_path: extra.media_path,
-              media_mime: extra.media_mime,
-              media_size: extra.media_size,
-              public_token: extra.public_token
-            }
-          }).catch(() => {});
-        }
+      if (attachmentLogIds.length > 0) {
+        await prisma.lineMessageLog.updateMany({
+          where: { id: { in: attachmentLogIds } },
+          data: { status: 'sent' }
+        });
       }
+    } catch (dispatchErr) {
+      if (attachmentLogIds.length > 0) {
+        await prisma.lineMessageLog.updateMany({
+          where: { id: { in: attachmentLogIds } },
+          data: { status: 'failed' }
+        }).catch(() => {});
+      }
+      throw dispatchErr;
     }
 
     const latestLog = await prisma.lineMessageLog.findFirst({
@@ -1004,8 +1002,8 @@ export const sendBookingCardToConversation = async (req, res) => {
       const openAt = sortedSess[0] ? earliestEntry(sortedSess[0].start_time, kioskSetting?.early_minutes ?? 30) : '';
       const ironStr = dateYmd
         ? ironText({
-            ironMode: dailySetting?.iron_mode || 'today',
-            ironDate: dailySetting?.iron_date,
+            iron_mode: dailySetting?.iron_mode || 'today',
+            iron_date: dailySetting?.iron_date,
             date: dateYmd,
             today: toTaipeiDateString(new Date())
           })
