@@ -1,4 +1,5 @@
 import axios from 'axios';
+import crypto from 'node:crypto';
 import prisma from '../prismaClient.js';
 import { toTaipeiDateString } from '../../../shared/time.js';
 
@@ -22,20 +23,260 @@ export const getMessagingToken = async () => {
 };
 
 /**
- * Send LINE Push Message to a single user
- * @param {string} lineUserId - Target user's LINE userId
- * @param {Array|Object} messages - One message object or array of message objects (max 5)
+ * Get active LINE Messaging API Channel Secret
+ * Priority: Database GlobalSetting.line_channel_secret -> process.env.LINE_CHANNEL_SECRET
  */
-export const sendLinePushMessage = async (lineUserId, messages) => {
-  if (!lineUserId || typeof lineUserId !== 'string' || lineUserId.startsWith('manual_')) {
-    const err = new Error('此會員為櫃檯手動建檔，尚未綁定真實 LINE 帳號');
+export const getChannelSecret = async () => {
+  try {
+    const globalSetting = await prisma.globalSetting.findUnique({
+      where: { id: 1 },
+      select: { line_channel_secret: true }
+    });
+    if (globalSetting?.line_channel_secret && globalSetting.line_channel_secret.trim()) {
+      return globalSetting.line_channel_secret.trim();
+    }
+  } catch (err) {
+    console.warn('[lineMessaging] Error fetching channel secret from DB:', err.message);
+  }
+  return process.env.LINE_CHANNEL_SECRET || '';
+};
+
+/**
+ * Verify X-Line-Signature header using HMAC-SHA256 base64 and timingSafeEqual
+ */
+export const verifyLineSignature = (rawBody, signature, secret) => {
+  if (!secret || !signature || rawBody === undefined || rawBody === null) {
+    return false;
+  }
+  const bodyBuf = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(String(rawBody), 'utf8');
+  const expected = crypto.createHmac('sha256', String(secret)).update(bodyBuf).digest('base64');
+  const sigBuf = Buffer.from(String(signature).trim(), 'utf8');
+  const expBuf = Buffer.from(expected, 'utf8');
+  if (sigBuf.length !== expBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(sigBuf, expBuf);
+};
+
+/**
+ * Download binary content (e.g. image) from LINE Content API
+ */
+export const downloadLineMessageContent = async (messageId) => {
+  const token = await getMessagingToken();
+  if (!token) {
+    const err = new Error('尚未設定 LINE Messaging Channel Access Token');
+    err.status = 400;
+    throw err;
+  }
+  const response = await axios.get(`https://api-data.line.me/v2/bot/message/${encodeURIComponent(messageId)}/content`, {
+    headers: { Authorization: `Bearer ${token}` },
+    responseType: 'arraybuffer',
+    timeout: 15000,
+    maxContentLength: 10 * 1024 * 1024
+  });
+  return {
+    buffer: Buffer.from(response.data),
+    mime: response.headers?.['content-type'] || 'image/jpeg'
+  };
+};
+
+/**
+ * Fetch LINE user profile (displayName, pictureUrl) best-effort
+ */
+export const fetchLineUserProfile = async (lineUserId) => {
+  if (!lineUserId || String(lineUserId).startsWith('manual_')) return null;
+  const token = await getMessagingToken();
+  if (!token) return null;
+  try {
+    const response = await axios.get(`https://api.line.me/v2/bot/profile/${encodeURIComponent(lineUserId)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      timeout: 5000
+    });
+    return {
+      display_name: response.data?.displayName || null,
+      picture_url: response.data?.pictureUrl || null
+    };
+  } catch {
+    return null;
+  }
+};
+
+function summarizeMessagesForLog(messageList, meta = {}) {
+  const first = messageList[0] || {};
+  const messageType = meta.messageType || first.type || 'text';
+  const title = meta.title || (first.type === 'flex' ? first.altText : null) || null;
+  let content = meta.content ?? null;
+  if (content === null) {
+    if (first.type === 'text') content = first.text || '';
+    else if (first.type === 'flex') content = first.altText || title || '[卡片訊息]';
+    else content = `[${messageType}]`;
+  }
+  const previewRaw = String(content || title || `[${messageType}]`).replace(/\s+/g, ' ').trim();
+  return {
+    messageType,
+    title: title ? String(title).slice(0, 200) : null,
+    content: content !== null ? String(content) : null,
+    preview: previewRaw.slice(0, 120)
+  };
+}
+
+async function lookupUserByLineId(lineUserId) {
+  if (!prisma?.user?.findUnique || !lineUserId) return null;
+  try {
+    return await prisma.user.findUnique({
+      where: { line_user_id: lineUserId },
+      select: { id: true, name: true, line_display_name: true, line_picture_url: true, is_staff_account: true }
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function shouldSkipStaffAutoNotify(lineUserId, meta = {}, preloadedUser = null) {
+  if (meta.isAuto !== true) return false;
+  let skipSetting = true;
+  if (prisma?.globalSetting?.findUnique) {
+    try {
+      const gs = await prisma.globalSetting.findUnique({
+        where: { id: 1 },
+        select: { line_skip_staff_auto_notify: true }
+      });
+      if (typeof gs?.line_skip_staff_auto_notify === 'boolean') {
+        skipSetting = gs.line_skip_staff_auto_notify;
+      }
+    } catch {
+      skipSetting = true;
+    }
+  }
+  if (!skipSetting) return false;
+
+  if (typeof meta.isStaffAccount === 'boolean') {
+    return meta.isStaffAccount;
+  }
+  const user = preloadedUser || (await lookupUserByLineId(lineUserId));
+  return Boolean(user?.is_staff_account);
+}
+
+/**
+ * Record outbound LINE message log & optionally update conversation preview (best-effort)
+ */
+export async function recordLineOutboundLog({
+  lineUserId,
+  userId = null,
+  conversationId = null,
+  eventType = 'manual_push',
+  messageList = [],
+  status = 'sent',
+  deliveryMode = 'push',
+  errorMessage = null,
+  meta = {},
+  updateConversation = true
+}) {
+  if (!prisma?.lineMessageLog?.create || !lineUserId) return null;
+  try {
+    const { messageType, title, content, preview } = summarizeMessagesForLog(messageList, meta);
+    const now = new Date();
+    let resolvedConvId = conversationId;
+
+    if (!resolvedConvId && updateConversation && prisma?.lineConversation?.upsert && (status === 'sent' || status === 'delivered')) {
+      const conv = await prisma.lineConversation.upsert({
+        where: { line_user_id: lineUserId },
+        update: {
+          ...(userId ? { user_id: userId } : {}),
+          last_message_at: now,
+          last_message_preview: preview
+        },
+        create: {
+          line_user_id: lineUserId,
+          user_id: userId || null,
+          last_message_at: now,
+          last_message_preview: preview,
+          is_following: true,
+          unread_count: 0
+        }
+      });
+      resolvedConvId = conv?.id || null;
+    } else if (resolvedConvId && updateConversation && prisma?.lineConversation?.update && (status === 'sent' || status === 'delivered')) {
+      await prisma.lineConversation.update({
+        where: { id: resolvedConvId },
+        data: {
+          last_message_at: now,
+          last_message_preview: preview
+        }
+      }).catch(() => {});
+    }
+
+    return await prisma.lineMessageLog.create({
+      data: {
+        conversation_id: resolvedConvId || null,
+        line_user_id: lineUserId,
+        user_id: userId || null,
+        direction: 'outbound',
+        event_type: eventType,
+        message_type: messageType,
+        title,
+        content,
+        status,
+        delivery_mode: deliveryMode,
+        error_message: errorMessage ? String(errorMessage).slice(0, 500) : null,
+        booking_ref: meta.bookingRef || null,
+        staff_id: meta.staffId || null,
+        staff_name: meta.staffName || null
+      }
+    });
+  } catch (err) {
+    console.warn('[lineMessaging] Failed to record outbound log:', err.message);
+    return null;
+  }
+}
+
+function mapLineApiError(error) {
+  const status = error.response?.status;
+  const errorDetails = error.response?.data;
+  console.error('[lineMessaging] LINE API failed:', status, errorDetails || error.message);
+
+  let friendlyMessage = '發送 LINE 訊息失敗';
+  if (status === 400) {
+    if (errorDetails?.message === 'Failed to send messages') {
+      friendlyMessage = '發送失敗：該會員尚未加入官方帳號好友、已封鎖官方帳號，或是該會員的 LINE 帳號屬於舊的 Provider（請讓該會員重新登入一次預約系統以更新 LINE 識別碼）';
+    } else if (errorDetails?.message) {
+      const detailsText = Array.isArray(errorDetails.details) && errorDetails.details.length > 0
+        ? ` (${errorDetails.details.map(d => `${d.property ? d.property + ': ' : ''}${d.message}`).join('; ')})`
+        : '';
+      friendlyMessage = `LINE 訊息格式錯誤：${errorDetails.message}${detailsText}`;
+    } else {
+      friendlyMessage = '發送失敗：LINE API 回報請求無效 (400)';
+    }
+  } else if (status === 401) {
+    friendlyMessage = 'LINE Messaging Token 無效或已過期，請至 LINE 管理中心檢查 Channel Access Token';
+  } else if (status === 429) {
+    friendlyMessage = '已達 LINE 官方帳號當月推播訊息配額上限';
+  } else if (errorDetails?.message) {
+    friendlyMessage = `LINE 發送錯誤：${errorDetails.message}`;
+  }
+
+  const err = new Error(friendlyMessage);
+  err.status = status || 500;
+  err.details = errorDetails;
+  return err;
+}
+
+/**
+ * Send LINE Reply Message using a replyToken (free quota within ~50s)
+ * @param {string} replyToken
+ * @param {Array|Object} messages
+ * @param {Object} [meta]
+ */
+export const sendLineReplyMessage = async (replyToken, messages, meta = {}) => {
+  if (!replyToken || typeof replyToken !== 'string') {
+    const err = new Error('缺少有效的 Reply Token');
     err.status = 400;
     throw err;
   }
 
   const token = await getMessagingToken();
   if (!token) {
-    const err = new Error('尚未設定 LINE Messaging Channel Access Token，請先至後台「系統全域設定」填寫');
+    const err = new Error('尚未設定 LINE Messaging Channel Access Token，請先至「LINE 管理中心」填寫');
     err.status = 400;
     throw err;
   }
@@ -44,6 +285,117 @@ export const sendLinePushMessage = async (lineUserId, messages) => {
   if (messageList.length === 0) {
     const err = new Error('訊息內容不能為空');
     err.status = 400;
+    throw err;
+  }
+
+  try {
+    const response = await axios.post(
+      'https://api.line.me/v2/bot/message/reply',
+      {
+        replyToken,
+        messages: messageList.slice(0, 5)
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        timeout: 10000
+      }
+    );
+    if (!meta.skipLog && meta.lineUserId) {
+      await recordLineOutboundLog({
+        lineUserId: meta.lineUserId,
+        userId: meta.userId || null,
+        conversationId: meta.conversationId || null,
+        eventType: meta.eventType || 'admin_reply',
+        messageList,
+        status: 'sent',
+        deliveryMode: 'reply',
+        meta
+      });
+    }
+    return response.data;
+  } catch (error) {
+    const err = mapLineApiError(error);
+    if (!meta.skipLog && meta.lineUserId) {
+      await recordLineOutboundLog({
+        lineUserId: meta.lineUserId,
+        userId: meta.userId || null,
+        conversationId: meta.conversationId || null,
+        eventType: meta.eventType || 'admin_reply',
+        messageList,
+        status: 'failed',
+        deliveryMode: 'reply',
+        errorMessage: err.message,
+        meta,
+        updateConversation: false
+      });
+    }
+    throw err;
+  }
+};
+
+/**
+ * Send LINE Push Message to a single user
+ * @param {string} lineUserId - Target user's LINE userId
+ * @param {Array|Object} messages - One message object or array of message objects (max 5)
+ * @param {Object} [meta] - { isAuto, eventType, userId, bookingRef, title, content, staffId, staffName, conversationId, skipLog, isStaffAccount }
+ */
+export const sendLinePushMessage = async (lineUserId, messages, meta = {}) => {
+  if (!lineUserId || typeof lineUserId !== 'string' || lineUserId.startsWith('manual_')) {
+    const err = new Error('此會員為櫃檯手動建檔，尚未綁定真實 LINE 帳號');
+    err.status = 400;
+    throw err;
+  }
+
+  const messageList = Array.isArray(messages) ? messages : [messages];
+  if (messageList.length === 0) {
+    const err = new Error('訊息內容不能為空');
+    err.status = 400;
+    throw err;
+  }
+
+  const dbUser = await lookupUserByLineId(lineUserId);
+  const resolvedUserId = dbUser?.id || null;
+  const eventType = meta.eventType || (meta.isAuto ? 'auto_notify' : 'manual_push');
+
+  // Skip automated notifications for staff/test customer accounts when enabled
+  if (await shouldSkipStaffAutoNotify(lineUserId, meta, dbUser)) {
+    if (!meta.skipLog) {
+      await recordLineOutboundLog({
+        lineUserId,
+        userId: resolvedUserId,
+        conversationId: meta.conversationId || null,
+        eventType,
+        messageList,
+        status: 'skipped_staff',
+        deliveryMode: 'push',
+        meta,
+        updateConversation: false
+      });
+    }
+    return { skipped: true, reason: 'staff_account' };
+  }
+
+  const token = await getMessagingToken();
+  if (!token) {
+    const err = new Error('尚未設定 LINE Messaging Channel Access Token，請先至後台「LINE 管理中心」填寫');
+    err.status = 400;
+    if (!meta.skipLog) {
+      await recordLineOutboundLog({
+        lineUserId,
+        userId: resolvedUserId,
+        conversationId: meta.conversationId || null,
+        eventType,
+        messageList,
+        status: 'failed',
+        deliveryMode: 'push',
+        errorMessage: err.message,
+        meta,
+        updateConversation: false
+      });
+    }
     throw err;
   }
 
@@ -62,35 +414,35 @@ export const sendLinePushMessage = async (lineUserId, messages) => {
         timeout: 10000
       }
     );
+    if (!meta.skipLog) {
+      await recordLineOutboundLog({
+        lineUserId,
+        userId: resolvedUserId,
+        conversationId: meta.conversationId || null,
+        eventType,
+        messageList,
+        status: 'sent',
+        deliveryMode: 'push',
+        meta
+      });
+    }
     return response.data;
   } catch (error) {
-    const status = error.response?.status;
-    const errorDetails = error.response?.data;
-    console.error('[lineMessaging] Push message failed:', status, errorDetails || error.message);
-
-    let friendlyMessage = '發送 LINE 訊息失敗';
-    if (status === 400) {
-      if (errorDetails?.message === 'Failed to send messages') {
-        friendlyMessage = '發送失敗：該會員尚未加入官方帳號好友、已封鎖官方帳號，或是該會員的 LINE 帳號屬於舊的 Provider（請讓該會員重新登入一次預約系統以更新 LINE 識別碼）';
-      } else if (errorDetails?.message) {
-        const detailsText = Array.isArray(errorDetails.details) && errorDetails.details.length > 0
-          ? ` (${errorDetails.details.map(d => `${d.property ? d.property + ': ' : ''}${d.message}`).join('; ')})`
-          : '';
-        friendlyMessage = `LINE 訊息格式錯誤：${errorDetails.message}${detailsText}`;
-      } else {
-        friendlyMessage = '發送失敗：LINE API 回報請求無效 (400)';
-      }
-    } else if (status === 401) {
-      friendlyMessage = 'LINE Messaging Token 無效或已過期，請至系統全域設定檢查 Channel Access Token';
-    } else if (status === 429) {
-      friendlyMessage = '已達 LINE 官方帳號當月推播訊息配額上限';
-    } else if (errorDetails?.message) {
-      friendlyMessage = `LINE 發送錯誤：${errorDetails.message}`;
+    const err = mapLineApiError(error);
+    if (!meta.skipLog) {
+      await recordLineOutboundLog({
+        lineUserId,
+        userId: resolvedUserId,
+        conversationId: meta.conversationId || null,
+        eventType,
+        messageList,
+        status: 'failed',
+        deliveryMode: 'push',
+        errorMessage: err.message,
+        meta,
+        updateConversation: false
+      });
     }
-
-    const err = new Error(friendlyMessage);
-    err.status = status || 500;
-    err.details = errorDetails;
     throw err;
   }
 };
@@ -352,7 +704,14 @@ export const sendBookingConfirmationNotification = async (reservation, user) => 
     tagText: '✅ 預約確認'
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage]);
+  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+    isAuto: true,
+    eventType: 'booking_confirmed',
+    userId: user.id || null,
+    bookingRef: reservation.booking_ref || null,
+    title: '預約成功電子憑證',
+    content: `${formatDateStr(reservation.session_date)} ${reservation.time_range || ''}（${reservation.pax} 位）`
+  });
 };
 
 /**
@@ -383,7 +742,14 @@ export const sendBookingCancellationNotification = async (reservation, user, can
     tagText: '⚠️ 預約取消'
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage]);
+  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+    isAuto: true,
+    eventType: 'booking_cancelled',
+    userId: user.id || null,
+    bookingRef: reservation.booking_ref || null,
+    title: '預約已取消通知',
+    content: `${formatDateStr(reservation.session_date)} ${reservation.time_range || ''}`
+  });
 };
 
 /**
@@ -420,7 +786,14 @@ export const sendProductOrderDepositVerifiedNotification = async (order, user) =
     tagText: '🎉 款項對帳完成'
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage]);
+  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+    isAuto: true,
+    eventType: 'shop_deposit_verified',
+    userId: user.id || null,
+    bookingRef: order.order_ref || null,
+    title: '預購訂金收款成功',
+    content: `${order.order_ref}：${itemsSummary}`
+  });
 };
 
 /**
@@ -481,7 +854,14 @@ export const sendProductArrivalNotification = async (order, user) => {
     tagText: '🎁 到貨取件通知'
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage]);
+  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+    isAuto: true,
+    eventType: 'shop_arrival',
+    userId: user.id || null,
+    bookingRef: order.order_ref || null,
+    title: '商品已到貨取件通知',
+    content: `${order.order_ref}：${itemsSummary}`
+  });
 };
 
 const WEEKDAY_ZH_LINE = ['日', '一', '二', '三', '四', '五', '六'];
@@ -532,7 +912,14 @@ export const sendSelfServiceTransferPendingNotification = async (info, user) => 
     tagText: '⏳ 半自助預約待付款'
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage]);
+  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+    isAuto: true,
+    eventType: 'self_prepay_pending',
+    userId: user.id || null,
+    bookingRef: info.booking_ref || null,
+    title: `預約已保留，請在 ${deadlineDisplay} 前完成匯款`,
+    content: `${amountText}（期限：${deadlineDisplay}）`
+  });
 };
 
 /**
@@ -560,7 +947,14 @@ export const sendSelfServiceExpiredNotification = async (info, user) => {
     tagText: '⚠️ 預約逾期取消'
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage]);
+  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+    isAuto: true,
+    eventType: 'self_prepay_expired',
+    userId: user.id || null,
+    bookingRef: info.booking_ref || null,
+    title: '預約已取消（超過付款期限）',
+    content: `${toTaipeiDateString(info.session_date) || ''} ${info.time_range || ''}`.trim()
+  });
 };
 
 /**
@@ -585,7 +979,14 @@ export const sendSelfServiceVerifiedNotification = async (info, user) => {
     tagText: '✅ 付款已確認'
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage]);
+  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+    isAuto: true,
+    eventType: 'self_prepay_verified',
+    userId: user.id || null,
+    bookingRef: info.booking_ref || null,
+    title: '付款已確認，半自助預約成立',
+    content: `當天 ${info.open_at || ''} 起可進場`
+  });
 };
 
 /**
@@ -609,7 +1010,14 @@ export const sendSelfServiceMismatchNotification = async (info, user) => {
     tagText: '⚠️ 對帳異常通知'
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage]);
+  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+    isAuto: true,
+    eventType: 'self_prepay_mismatch',
+    userId: user.id || null,
+    bookingRef: info.booking_ref || null,
+    title: '匯款金額核對異常通知',
+    content: info.note || `應匯金額 NT$ ${(info.amount_due || 0).toLocaleString()}`
+  });
 };
 
 /**
@@ -635,7 +1043,14 @@ export const sendSelfServiceRemindNotification = async (info, user) => {
     tagText: '🔔 匯款提醒'
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage]);
+  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+    isAuto: true,
+    eventType: 'self_prepay_remind',
+    userId: user.id || null,
+    bookingRef: info.booking_ref || null,
+    title: '半自助預約匯款提醒',
+    content: `請於 ${deadlineDisplay} 前完成匯款並回報末五碼`
+  });
 };
 
 /**
@@ -680,5 +1095,12 @@ export const sendSelfServiceFirstCheckinNotification = async (info, user) => {
     allowSeatRow: true
   });
 
-  return sendLinePushMessage(user.line_user_id, [flexMessage]);
+  return sendLinePushMessage(user.line_user_id, [flexMessage], {
+    isAuto: true,
+    eventType: 'self_first_checkin',
+    userId: user.id || null,
+    bookingRef: info.booking_ref || null,
+    title: '報到成功',
+    content: `今天可使用到 ${info.until || ''}`
+  });
 };

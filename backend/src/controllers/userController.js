@@ -1092,7 +1092,16 @@ export const sendLineMessageToUser = async (req, res) => {
         ? globalThis.__TEST_LINE_PUSH_FN__
         : sendLinePushMessage;
 
-    await pushFn(user.line_user_id, [linePayload]);
+    await pushFn(user.line_user_id, [linePayload], {
+      isAuto: false,
+      eventType: 'manual_push',
+      userId: user.id,
+      bookingRef: booking_info?.booking_ref || null,
+      title: message_type === 'flex' ? (title || '拾光製所 會員專屬通知') : (title || null),
+      content: content.trim(),
+      staffId,
+      staffName
+    });
 
     await auditService.log(prisma, {
       event_type: 'line_message_sent',

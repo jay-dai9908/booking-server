@@ -1246,9 +1246,13 @@ export const notifyOrderArrival = async (req, res) => {
           let sendError = null;
           if (order.user?.line_user_id) {
             try {
-              await sendProductArrivalNotification(order, order.user);
-              lineSent = true;
-              successCount++;
+              const pushRes = await sendProductArrivalNotification(order, order.user);
+              if (pushRes?.skipped) {
+                lineSent = false;
+              } else {
+                lineSent = true;
+                successCount++;
+              }
             } catch (pushErr) {
               sendError = pushErr.message;
               errors.push(`單號 ${order.order_ref}: ${pushErr.message}`);

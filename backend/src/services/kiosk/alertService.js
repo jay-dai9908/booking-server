@@ -71,10 +71,20 @@ export async function sendKioskAlertMessage(
         continue;
       }
       try {
-        await pushFn(u.line_user_id, {
-          type: 'text',
-          text: textMessage
-        });
+        await pushFn(
+          u.line_user_id,
+          {
+            type: 'text',
+            text: textMessage
+          },
+          {
+            isAuto: false,
+            eventType: 'kiosk_alert',
+            userId: u.id,
+            title: '報到機警示',
+            content: textMessage
+          }
+        );
         sent++;
       } catch (err) {
         console.warn(`[kioskAlert] Failed to push to user #${u.id} (${u.name}):`, err.message);

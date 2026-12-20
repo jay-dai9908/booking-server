@@ -284,7 +284,19 @@ export async function dispatchClosureLineNotice(
   });
 
   const pushFn = getPushFn();
-  await pushFn(user.line_user_id, flexPayload);
+  const pushRes = await pushFn(user.line_user_id, flexPayload, {
+    isAuto: true,
+    eventType: 'closure_cancel',
+    userId: user.id || null,
+    bookingRef: booking_ref || null,
+    title: `臨時公休通知（${dateStr}）`,
+    content: rendered,
+    staffId: staffId || null,
+    staffName: staffName || '管理員'
+  });
+  if (pushRes?.skipped) {
+    return { rendered, skipped: true, reason: pushRes.reason || 'staff_account' };
+  }
 
   await auditLog(db, {
     event_type: 'line_message_sent',
@@ -392,7 +404,7 @@ export async function batchCancelClosureBookings(
           lineStatus = 'no_line';
         } else {
           try {
-            await dispatchClosureLineNotice(db, {
+            const noticeRes = await dispatchClosureLineNotice(db, {
               booking_ref: ref,
               user: { id: item.user_id, name: item.user_name, line_user_id: item.line_user_id },
               dateStr: targetDateStr,
@@ -404,7 +416,7 @@ export async function batchCancelClosureBookings(
               staffId,
               deviceInfo
             });
-            lineStatus = 'sent';
+            lineStatus = noticeRes?.skipped ? 'skipped_staff' : 'sent';
           } catch (pushErr) {
             lineStatus = 'failed';
             lineError = pushErr.message || 'LINE 推播失敗';
