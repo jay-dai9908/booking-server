@@ -6,6 +6,7 @@ import {
   verifyLineSignature,
   sendLineReplyMessage,
   sendLinePushMessage,
+  recordLineOutboundLog,
   downloadLineMessageContent,
   fetchLineUserProfile,
   buildBrandFlexMessage,
@@ -13,6 +14,12 @@ import {
   buildSelfServiceFirstCheckinFlex,
   sendTemplateTestPreview
 } from '../utils/lineMessaging.js';
+import {
+  resolveAutoReplyForEvent,
+  validateAutoReplyRulePayload,
+  getDefaultAutoReplySeeds,
+  BUILTIN_POSTBACK_OPTIONS
+} from '../services/line/autoReplyEngine.js';
 import {
   resolveSafeMediaPath,
   saveLineMediaBuffer,
@@ -87,6 +94,10 @@ function buildMessagePreview(messageType, content) {
   if (messageType === 'sticker') return '[貼圖]';
   if (messageType === 'follow') return '[加入好友]';
   if (messageType === 'unfollow') return '[封鎖／解除好友]';
+  if (messageType === 'postback') {
+    const clean = String(content || '[點選按鈕]').replace(/\s+/g, ' ').trim();
+    return `[按鈕] ${clean}`.slice(0, 120);
+  }
   const clean = String(content || `[${messageType}]`).replace(/\s+/g, ' ').trim();
   return clean.slice(0, 120);
 }
@@ -94,8 +105,9 @@ function buildMessagePreview(messageType, content) {
 /**
  * Process parsed LINE webhook events (exported for direct integration testing).
  */
-export async function processLineWebhookEvents(events = [], now = new Date()) {
+export async function processLineWebhookEvents(events = [], now = new Date(), options = {}) {
   if (!Array.isArray(events)) return { processed: 0, duplicates: 0 };
+  const httpsOrigin = options?.httpsOrigin || resolveLinePublicHttpsOrigin(null);
 
   await prisma.globalSetting.upsert({
     where: { id: 1 },
@@ -148,8 +160,9 @@ export async function processLineWebhookEvents(events = [], now = new Date()) {
 
       let messageType = 'other';
       let content = null;
+      let postbackData = '';
       let mediaMeta = {};
-      let bumpUnread = false;
+      let defaultUnread = false;
       let isFollowing = conv ? conv.is_following : true;
 
       if (eventType === 'follow') {
@@ -160,8 +173,14 @@ export async function processLineWebhookEvents(events = [], now = new Date()) {
         messageType = 'unfollow';
         content = '已封鎖或解除官方帳號好友';
         isFollowing = false;
+      } else if (eventType === 'postback') {
+        messageType = 'postback';
+        postbackData = String(evt?.postback?.data || '').trim();
+        content = postbackData || '[按鈕互動]';
+        isFollowing = true;
+        defaultUnread = false;
       } else if (eventType === 'message') {
-        bumpUnread = true;
+        defaultUnread = true;
         isFollowing = true;
         const msg = evt.message || {};
         const rawType = String(msg.type || 'other');
@@ -211,7 +230,7 @@ export async function processLineWebhookEvents(events = [], now = new Date()) {
             is_following: isFollowing,
             last_message_at: validTime,
             last_message_preview: preview,
-            unread_count: bumpUnread ? 1 : 0,
+            unread_count: 0,
             last_reply_token: replyToken,
             last_reply_token_at: replyToken ? validTime : null
           }
@@ -226,7 +245,6 @@ export async function processLineWebhookEvents(events = [], now = new Date()) {
             is_following: isFollowing,
             last_message_at: validTime,
             last_message_preview: preview,
-            ...(bumpUnread ? { unread_count: { increment: 1 } } : {}),
             ...(replyToken ? { last_reply_token: replyToken, last_reply_token_at: validTime } : {})
           }
         });
@@ -257,9 +275,99 @@ export async function processLineWebhookEvents(events = [], now = new Date()) {
       } catch (createErr) {
         if (createErr?.code === 'P2002') {
           duplicates++;
+          continue;
         } else {
           throw createErr;
         }
+      }
+
+      // Free Reply auto-reply engine (NEVER falls back to paid Push API)
+      let autoHandled = false;
+      let shouldBumpUnread = defaultUnread;
+
+      const eligibleAutoReply =
+        eventType === 'follow' ||
+        (eventType === 'message' && messageType === 'text') ||
+        eventType === 'postback';
+
+      if (eligibleAutoReply) {
+        try {
+          const autoRes = await resolveAutoReplyForEvent({
+            db: prisma,
+            eventType,
+            text: messageType === 'text' ? content : '',
+            postbackData,
+            lineUserId,
+            user: linkedUser,
+            conv,
+            httpsOrigin,
+            now
+          });
+
+          if (autoRes?.matched) {
+            if (autoRes.forceUnread) {
+              shouldBumpUnread = true;
+            }
+            if (replyToken && Array.isArray(autoRes.messages) && autoRes.messages.length > 0) {
+              await getTestReplyFn()(replyToken, autoRes.messages, {
+                skipLog: true,
+                lineUserId,
+                userId: linkedUser?.id || conv.user_id || null,
+                conversationId: conv.id,
+                eventType: 'auto_reply'
+              });
+
+              autoHandled = true;
+              shouldBumpUnread = Boolean(autoRes.forceUnread || autoRes.markUnread);
+
+              await recordLineOutboundLog({
+                lineUserId,
+                userId: linkedUser?.id || conv.user_id || null,
+                conversationId: conv.id,
+                eventType: 'auto_reply',
+                messageList: autoRes.messages,
+                status: 'sent',
+                deliveryMode: 'reply',
+                meta: {
+                  title: autoRes.rule?.name || (autoRes.postback_action ? `互動查詢 ${autoRes.postback_action}` : '自動回覆'),
+                  payloadSummaryJson: {
+                    source: autoRes.source,
+                    rule_id: autoRes.rule?.id || null,
+                    rule_name: autoRes.rule?.name || null,
+                    postback_action: autoRes.postback_action || null,
+                    message_count: autoRes.messages.length
+                  }
+                }
+              });
+
+              await prisma.lineConversation.update({
+                where: { id: conv.id },
+                data: {
+                  last_reply_token: null,
+                  last_reply_token_at: null,
+                  ...(shouldBumpUnread ? { unread_count: { increment: 1 } } : {})
+                }
+              }).catch(() => {});
+
+              if (autoRes.rule?.id) {
+                await prisma.lineAutoReplyRule.update({
+                  where: { id: autoRes.rule.id },
+                  data: { hit_count: { increment: 1 }, last_hit_at: now }
+                }).catch(() => {});
+              }
+            }
+          }
+        } catch (autoErr) {
+          console.warn('[lineWebhook] Auto-reply execution failed (preserving unread & replyToken):', autoErr?.message || autoErr);
+          autoHandled = false;
+        }
+      }
+
+      if (!autoHandled && shouldBumpUnread) {
+        await prisma.lineConversation.update({
+          where: { id: conv.id },
+          data: { unread_count: { increment: 1 } }
+        }).catch(() => {});
       }
     } catch (evtErr) {
       console.error('[lineWebhook] Event handling error:', evtErr?.message || evtErr);
@@ -291,14 +399,15 @@ export const handleLineWebhook = async (req, res) => {
   }
 
   const events = Array.isArray(parsed?.events) ? parsed.events : [];
+  const httpsOrigin = resolveLinePublicHttpsOrigin(req);
   if (process.env.NODE_ENV === 'test') {
-    await processLineWebhookEvents(events, new Date());
+    await processLineWebhookEvents(events, new Date(), { httpsOrigin });
     return res.status(200).json({ ok: true });
   }
 
   res.status(200).json({ ok: true });
   setImmediate(() => {
-    processLineWebhookEvents(events, new Date()).catch((err) => {
+    processLineWebhookEvents(events, new Date(), { httpsOrigin }).catch((err) => {
       console.error('[lineWebhook] Async processing error:', err?.message || err);
     });
   });

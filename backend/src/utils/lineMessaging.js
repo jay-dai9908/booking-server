@@ -469,6 +469,7 @@ export const buildBrandFlexMessage = ({
   secondaryButtonUrl,
   buttons = null,
   tagText,
+  heroUrl = null,
   allowSeatRow = false
 }) => {
   // Filter out any accidental seat-related keys or text unless explicitly permitted (e.g. kiosk post-checkin card)
@@ -603,23 +604,53 @@ export const buildBrandFlexMessage = ({
   };
 
   const customButtons = Array.isArray(buttons)
-    ? buttons.filter((b) => b && b.label && b.url)
+    ? buttons
+        .filter((b) => b && b.label && (b.url || b.uri || b.data || b.text))
+        .slice(0, 4)
     : [];
+
+  if (heroUrl && /^https?:\/\//i.test(String(heroUrl).trim())) {
+    bubbleContents.hero = {
+      type: 'image',
+      url: String(heroUrl).trim(),
+      size: 'full',
+      aspectRatio: '20:13',
+      aspectMode: 'cover'
+    };
+  }
 
   if (customButtons.length > 0 || (buttonLabel && buttonUrl) || (secondaryButtonLabel && secondaryButtonUrl)) {
     const footerButtons = [];
     if (customButtons.length > 0) {
       customButtons.forEach((btn, idx) => {
+        const label = String(btn.label).trim().slice(0, 20);
+        let action;
+        if (btn.type === 'postback' && btn.data) {
+          action = {
+            type: 'postback',
+            label,
+            data: String(btn.data).slice(0, 300),
+            ...(btn.displayText ? { displayText: String(btn.displayText).slice(0, 300) } : {})
+          };
+        } else if (btn.type === 'message' && btn.text) {
+          action = {
+            type: 'message',
+            label,
+            text: String(btn.text).slice(0, 300)
+          };
+        } else {
+          action = {
+            type: 'uri',
+            label,
+            uri: String(btn.uri || btn.url)
+          };
+        }
         footerButtons.push({
           type: 'button',
           style: btn.style || (idx === 0 ? 'primary' : 'secondary'),
           color: btn.color || (idx === 0 ? '#8B5B43' : '#EFE6DC'),
           height: 'sm',
-          action: {
-            type: 'uri',
-            label: btn.label,
-            uri: btn.url
-          }
+          action
         });
       });
     } else {
