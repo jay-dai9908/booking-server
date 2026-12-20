@@ -326,9 +326,23 @@ export const getLineOverview = async (req, res) => {
       ]);
 
     const safeSetting = sanitizeGlobalSetting(globalSetting);
-    const proto = req.get('x-forwarded-proto') || req.protocol || 'http';
-    const host = req.get('x-forwarded-host') || req.get('host') || 'localhost:3001';
-    const webhookUrl = `${proto}://${host}/api/line/webhook`;
+    const forwardedProto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+    const proto = forwardedProto || req.protocol || 'http';
+    const host = String(req.get('x-forwarded-host') || req.get('host') || 'localhost:3001').split(',')[0].trim();
+    let webhookUrl = `${proto}://${host}/api/line/webhook`;
+    if (forwardedProto !== 'https') {
+      const candidateOriginUrl = [process.env.PUBLIC_SITE_URL, process.env.FRONTEND_URL]
+        .map((v) => String(v || '').trim())
+        .find((v) => v.toLowerCase().startsWith('https://'));
+      if (candidateOriginUrl) {
+        try {
+          const parsedOrigin = new URL(candidateOriginUrl).origin.replace(/\/+$/, '');
+          webhookUrl = `${parsedOrigin}/api/line/webhook`;
+        } catch {
+          // Keep fallback webhookUrl
+        }
+      }
+    }
 
     res.json({
       has_token: Boolean(token),

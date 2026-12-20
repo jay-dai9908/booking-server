@@ -16,7 +16,7 @@ import lineRoutes from '../src/routes/line.js';
 import { getGlobalSetting } from '../src/controllers/dailySettingController.js';
 import { applyBodyParsers } from '../src/middlewares/bodyParsers.js';
 import { sanitizeGlobalSetting } from '../src/utils/sanitizeGlobalSetting.js';
-import { sendLinePushMessage, verifyLineSignature } from '../src/utils/lineMessaging.js';
+import { sendLinePushMessage, verifyLineSignature, getChannelSecret } from '../src/utils/lineMessaging.js';
 import { purgeExpiredLineMedia, LINE_MEDIA_ROOT } from '../src/services/line/mediaRetention.js';
 
 function startLocalServer() {
@@ -380,4 +380,52 @@ test('Round 69 LINE Hub: masking, audit, webhook HMAC, dedup, staff skip, 50s re
   const purgedLog = await prisma.lineMessageLog.findUnique({ where: { id: imgLog.id } });
   assert.ok(purgedLog, 'Text log row must remain after media purge');
   assert.ok(purgedLog.media_purged_at, 'media_purged_at must be stamped');
+
+  // 8. Messaging API Channel Secret env fallback must NOT read LINE Login's LINE_CHANNEL_SECRET
+  const origLoginSecret = process.env.LINE_CHANNEL_SECRET;
+  const origMsgSecret = process.env.LINE_MESSAGING_CHANNEL_SECRET;
+  const origPublicUrl = process.env.PUBLIC_SITE_URL;
+  try {
+    await prisma.globalSetting.update({ where: { id: 1 }, data: { line_channel_secret: null } });
+    process.env.LINE_CHANNEL_SECRET = `login_only_secret_${runId}_9999`;
+    delete process.env.LINE_MESSAGING_CHANNEL_SECRET;
+
+    const sanLoginOnly = sanitizeGlobalSetting({ id: 1, line_channel_secret: null });
+    assert.equal(sanLoginOnly.has_line_channel_secret, false, 'Must NOT treat LINE_CHANNEL_SECRET as Messaging API secret');
+    assert.equal(await getChannelSecret(), '', 'getChannelSecret() must NOT fall back to LINE_CHANNEL_SECRET');
+
+    const msgEnvSecret = `msg_only_secret_${runId}_m4k8`;
+    process.env.LINE_MESSAGING_CHANNEL_SECRET = msgEnvSecret;
+    const sanMsgEnv = sanitizeGlobalSetting({ id: 1, line_channel_secret: null });
+    assert.equal(sanMsgEnv.has_line_channel_secret, true, 'Must recognize LINE_MESSAGING_CHANNEL_SECRET');
+    assert.equal(sanMsgEnv.line_channel_secret_masked, '••••••••m4k8');
+    assert.equal(await getChannelSecret(), msgEnvSecret);
+
+    // 9. GET /api/line/admin/overview webhook_url HTTPS fallback
+    process.env.PUBLIC_SITE_URL = 'https://booking.example.com/subpath/';
+    const ovFallbackRes = await fetch(`${baseUrl}/api/line/admin/overview`, {
+      headers: { Authorization: `Bearer ${settingsToken}` }
+    });
+    assert.equal(ovFallbackRes.status, 200);
+    const ovFallback = await ovFallbackRes.json();
+    assert.equal(ovFallback.webhook_url, 'https://booking.example.com/api/line/webhook');
+
+    const ovHttpsRes = await fetch(`${baseUrl}/api/line/admin/overview`, {
+      headers: {
+        Authorization: `Bearer ${settingsToken}`,
+        'x-forwarded-proto': 'https',
+        'x-forwarded-host': 'proxy.example.com'
+      }
+    });
+    assert.equal(ovHttpsRes.status, 200);
+    const ovHttps = await ovHttpsRes.json();
+    assert.equal(ovHttps.webhook_url, 'https://proxy.example.com/api/line/webhook');
+  } finally {
+    if (origLoginSecret === undefined) delete process.env.LINE_CHANNEL_SECRET;
+    else process.env.LINE_CHANNEL_SECRET = origLoginSecret;
+    if (origMsgSecret === undefined) delete process.env.LINE_MESSAGING_CHANNEL_SECRET;
+    else process.env.LINE_MESSAGING_CHANNEL_SECRET = origMsgSecret;
+    if (origPublicUrl === undefined) delete process.env.PUBLIC_SITE_URL;
+    else process.env.PUBLIC_SITE_URL = origPublicUrl;
+  }
 });

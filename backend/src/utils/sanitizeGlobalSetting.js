@@ -13,7 +13,7 @@ export function sanitizeGlobalSetting(setting) {
 
   const rawSecret =
     (setting.line_channel_secret && String(setting.line_channel_secret).trim()) ||
-    process.env.LINE_CHANNEL_SECRET ||
+    process.env.LINE_MESSAGING_CHANNEL_SECRET ||
     '';
   const has_line_channel_secret = Boolean(rawSecret);
   const line_channel_secret_masked = rawSecret ? `••••••••${rawSecret.slice(-4)}` : '';

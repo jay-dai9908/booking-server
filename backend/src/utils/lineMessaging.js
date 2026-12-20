@@ -24,7 +24,7 @@ export const getMessagingToken = async () => {
 
 /**
  * Get active LINE Messaging API Channel Secret
- * Priority: Database GlobalSetting.line_channel_secret -> process.env.LINE_CHANNEL_SECRET
+ * Priority: Database GlobalSetting.line_channel_secret -> process.env.LINE_MESSAGING_CHANNEL_SECRET
  */
 export const getChannelSecret = async () => {
   try {
@@ -38,7 +38,7 @@ export const getChannelSecret = async () => {
   } catch (err) {
     console.warn('[lineMessaging] Error fetching channel secret from DB:', err.message);
   }
-  return process.env.LINE_CHANNEL_SECRET || '';
+  return process.env.LINE_MESSAGING_CHANNEL_SECRET || '';
 };
 
 /**
