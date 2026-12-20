@@ -46,6 +46,8 @@ async function run() {
   let adminUser = null;
   let custUser = null;
   let session = null;
+  let targetMethod = null;
+  let origMethodSnapshot = null;
 
   const launchOptions = { headless: HEADLESS };
   if (process.env.PLAYWRIGHT_CHROMIUM_PATH) {
@@ -148,6 +150,61 @@ async function run() {
     await admPage.locator('[data-testid="sec-methods-toggle"]').click();
     await admPage.locator('[data-testid="new-iron-method-name"]').waitFor({ state: 'visible', timeout: 10000 });
 
+    // Inline edit an ironing method option and verify persistence + overflow
+    targetMethod =
+      (await prisma.ironingMethodOption.findFirst({ where: { code: 'towel_bath' } })) ||
+      (await prisma.ironingMethodOption.findFirst({ orderBy: { id: 'asc' } }));
+    assert.ok(targetMethod, 'Must have at least one ironing method option to edit');
+    origMethodSnapshot = {
+      name: targetMethod.name,
+      extra_price: targetMethod.extra_price,
+      sort_order: targetMethod.sort_order,
+      is_popular: targetMethod.is_popular
+    };
+
+    await admPage.locator(`[data-testid="edit-iron-method-${targetMethod.id}"]`).click();
+    await admPage.locator(`[data-testid="edit-iron-method-name-${targetMethod.id}"]`).waitFor({ state: 'visible', timeout: 10000 });
+    await checkNoHorizontalOverflow(admPage, 'admin-desktop-1440-edit-method');
+
+    await admPage.locator(`[data-testid="edit-iron-method-name-${targetMethod.id}"]`).fill('澡巾特調燙');
+    await admPage.locator(`[data-testid="edit-iron-method-price-${targetMethod.id}"]`).fill('25');
+    await admPage.locator(`[data-testid="edit-iron-method-sort-${targetMethod.id}"]`).fill('15');
+    await admPage.locator(`[data-testid="edit-iron-method-popular-${targetMethod.id}"]`).check();
+
+    await admPage.setViewportSize({ width: 375, height: 812 });
+    await admPage.waitForTimeout(200);
+    await checkNoHorizontalOverflow(admPage, 'admin-mobile-375-edit-method');
+    await admPage.setViewportSize({ width: 1440, height: 900 });
+    await admPage.waitForTimeout(200);
+
+    await admPage.locator(`[data-testid="save-iron-method-${targetMethod.id}"]`).click();
+    await admPage.locator('[data-testid="admin-self-works-feedback"]').filter({ hasText: '已更新燙法' }).waitFor({ state: 'visible', timeout: 10000 });
+
+    const editedRow = admPage.locator(`[data-testid="iron-method-row-${targetMethod.id}"]`);
+    await editedRow.filter({ hasText: '澡巾特調燙' }).waitFor({ state: 'visible', timeout: 10000 });
+    const rowText = await editedRow.innerText();
+    assert.ok(rowText.includes('澡巾特調燙'), `Expected updated name, got: ${rowText}`);
+    assert.ok(rowText.includes('+NT$25'), `Expected updated price +NT$25, got: ${rowText}`);
+    assert.ok(rowText.includes('熱門'), `Expected popular badge, got: ${rowText}`);
+
+    // Reload and verify persistence + both viewports overflow
+    await admPage.reload({ waitUntil: 'networkidle' });
+    assert.equal(new URL(admPage.url()).pathname, '/admin/self-works', 'Must stay on /admin/self-works after reload');
+    await admPage.locator('[data-testid="sec-methods-toggle"]').click();
+    const persistedRow = admPage.locator(`[data-testid="iron-method-row-${targetMethod.id}"]`);
+    await persistedRow.filter({ hasText: '澡巾特調燙' }).waitFor({ state: 'visible', timeout: 10000 });
+    const persistedText = await persistedRow.innerText();
+    assert.ok(persistedText.includes('澡巾特調燙'), `Expected persisted name, got: ${persistedText}`);
+    assert.ok(persistedText.includes('+NT$25'), `Expected persisted price +NT$25, got: ${persistedText}`);
+    assert.ok(persistedText.includes('熱門'), `Expected persisted popular badge, got: ${persistedText}`);
+    await checkNoHorizontalOverflow(admPage, 'admin-desktop-1440-after-edit-reload');
+
+    await admPage.setViewportSize({ width: 375, height: 812 });
+    await admPage.waitForTimeout(200);
+    await checkNoHorizontalOverflow(admPage, 'admin-mobile-375-after-edit-reload');
+    await admPage.setViewportSize({ width: 1440, height: 900 });
+    await admPage.waitForTimeout(200);
+
     await admPage.locator('[data-testid="sec-retention-toggle"]').click();
     await admPage.locator('[data-testid="iron-retention-days-input"]').fill('10');
     await admPage.locator('[data-testid="storage-retention-days-input"]').fill('45');
@@ -168,6 +225,12 @@ async function run() {
     if (session?.id) await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
     if (custUser?.id) await prisma.user.delete({ where: { id: custUser.id } }).catch(() => {});
     if (adminUser?.id) await prisma.adminUser.delete({ where: { id: adminUser.id } }).catch(() => {});
+    if (targetMethod?.id && origMethodSnapshot) {
+      await prisma.ironingMethodOption.update({
+        where: { id: targetMethod.id },
+        data: origMethodSnapshot
+      }).catch(() => {});
+    }
     if (origGlobal) {
       await prisma.globalSetting.update({
         where: { id: 1 },

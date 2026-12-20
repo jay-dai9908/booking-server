@@ -147,6 +147,9 @@ export default function SelfWorksPage() {
   const [newMethodName, setNewMethodName] = useState('');
   const [newMethodPrice, setNewMethodPrice] = useState('0');
   const [newMethodPopular, setNewMethodPopular] = useState(false);
+  const [editingMethodId, setEditingMethodId] = useState(null);
+  const [editMethodDraft, setEditMethodDraft] = useState(null);
+  const [savingMethodEdit, setSavingMethodEdit] = useState(false);
 
   const [mediaStats, setMediaStats] = useState({
     iron: { count: 0, total_mb: 0, retention_days: 14 },
@@ -268,6 +271,63 @@ export default function SelfWorksPage() {
       setFeedback({ type: 'success', text: '已新增燙法選項' });
     } catch (err) {
       setFeedback({ type: 'error', text: err.response?.data?.error || '新增燙法失敗' });
+    }
+  };
+
+  const handleStartEditMethod = (m) => {
+    if (!canSettings) return;
+    setFeedback(null);
+    setEditingMethodId(m.id);
+    setEditMethodDraft({
+      name: m.name ?? '',
+      extra_price: String(m.extra_price ?? 0),
+      sort_order: String(m.sort_order ?? 0),
+      is_popular: Boolean(m.is_popular)
+    });
+  };
+
+  const handleCancelEditMethod = () => {
+    setEditingMethodId(null);
+    setEditMethodDraft(null);
+  };
+
+  const handleSaveEditMethod = async (e, methodId) => {
+    e.preventDefault();
+    if (!canSettings || !editMethodDraft || savingMethodEdit) return;
+    const name = String(editMethodDraft.name || '').trim();
+    if (!name || name.length > 20) {
+      setFeedback({ type: 'error', text: '燙法名稱必須為 1 至 20 字' });
+      return;
+    }
+    const priceRaw = String(editMethodDraft.extra_price ?? '').trim();
+    const extraPrice = Number(priceRaw);
+    if (priceRaw === '' || !Number.isInteger(extraPrice) || extraPrice < 0 || extraPrice > 500) {
+      setFeedback({ type: 'error', text: '加價金額必須為 0 至 500 的整數' });
+      return;
+    }
+    const sortRaw = String(editMethodDraft.sort_order ?? '').trim();
+    const sortOrder = Number(sortRaw);
+    if (sortRaw === '' || !Number.isInteger(sortOrder)) {
+      setFeedback({ type: 'error', text: '排序必須為整數' });
+      return;
+    }
+    setSavingMethodEdit(true);
+    setFeedback(null);
+    try {
+      await api.put(`/self-works/admin/iron-methods/${methodId}`, {
+        name,
+        extra_price: extraPrice,
+        sort_order: sortOrder,
+        is_popular: Boolean(editMethodDraft.is_popular)
+      });
+      setEditingMethodId(null);
+      setEditMethodDraft(null);
+      await loadMethodsAndMedia();
+      setFeedback({ type: 'success', text: `已更新燙法「${name}」` });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.response?.data?.error || '更新燙法失敗' });
+    } finally {
+      setSavingMethodEdit(false);
     }
   };
 
@@ -540,49 +600,146 @@ export default function SelfWorksPage() {
             </div>
           )}
           <div className="divide-y divide-gray-100 border border-[#E8DEC8] rounded-xl overflow-hidden">
-            {methods.map((m) => (
-              <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-white">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-xs font-bold text-[#3E332B]">{m.name}</span>
-                  {m.extra_price > 0 ? (
-                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">
-                      +NT${m.extra_price}
-                    </span>
-                  ) : (
-                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold">
-                      免費
-                    </span>
-                  )}
-                  {m.is_popular && (
-                    <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold">
-                      <Star className="w-2.5 h-2.5" />
-                      熱門
-                    </span>
-                  )}
-                  {!m.is_active && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">已停用</span>
+            {methods.map((m) => {
+              const isEditing = canSettings && editingMethodId === m.id && editMethodDraft;
+              if (isEditing) {
+                return (
+                  <div
+                    key={m.id}
+                    data-testid={`iron-method-row-${m.id}`}
+                    className="px-3.5 py-3 bg-[#FAF7F2]"
+                  >
+                    <form onSubmit={(e) => handleSaveEditMethod(e, m.id)} className="space-y-2.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end">
+                        <div className="col-span-2 sm:col-span-5 min-w-0">
+                          <label className="block text-[11px] font-bold text-[#6D5D52] mb-1">燙法名稱</label>
+                          <input
+                            type="text"
+                            required
+                            maxLength={20}
+                            data-testid={`edit-iron-method-name-${m.id}`}
+                            value={editMethodDraft.name}
+                            onChange={(e) => setEditMethodDraft((prev) => ({ ...prev, name: e.target.value }))}
+                            className="w-full min-w-0 px-2.5 py-1.5 text-xs bg-white border border-[#E8DEC8] rounded-lg"
+                          />
+                        </div>
+                        <div className="col-span-1 sm:col-span-3 min-w-0">
+                          <label className="block text-[11px] font-bold text-[#6D5D52] mb-1">加價（0 免費）</label>
+                          <input
+                            type="number"
+                            required
+                            min={0}
+                            max={500}
+                            step={1}
+                            data-testid={`edit-iron-method-price-${m.id}`}
+                            value={editMethodDraft.extra_price}
+                            onChange={(e) => setEditMethodDraft((prev) => ({ ...prev, extra_price: e.target.value }))}
+                            className="w-full min-w-0 px-2.5 py-1.5 text-xs bg-white border border-[#E8DEC8] rounded-lg font-mono"
+                          />
+                        </div>
+                        <div className="col-span-1 sm:col-span-2 min-w-0">
+                          <label className="block text-[11px] font-bold text-[#6D5D52] mb-1">排序</label>
+                          <input
+                            type="number"
+                            required
+                            step={1}
+                            data-testid={`edit-iron-method-sort-${m.id}`}
+                            value={editMethodDraft.sort_order}
+                            onChange={(e) => setEditMethodDraft((prev) => ({ ...prev, sort_order: e.target.value }))}
+                            className="w-full min-w-0 px-2.5 py-1.5 text-xs bg-white border border-[#E8DEC8] rounded-lg font-mono"
+                          />
+                        </div>
+                        <div className="col-span-2 sm:col-span-2 flex items-center sm:pb-1.5">
+                          <label className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3E332B] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              data-testid={`edit-iron-method-popular-${m.id}`}
+                              checked={Boolean(editMethodDraft.is_popular)}
+                              onChange={(e) => setEditMethodDraft((prev) => ({ ...prev, is_popular: e.target.checked }))}
+                            />
+                            熱門
+                          </label>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          data-testid={`cancel-iron-method-${m.id}`}
+                          disabled={savingMethodEdit}
+                          onClick={handleCancelEditMethod}
+                          className="px-3 py-1.5 rounded-lg border border-[#E8DEC8] bg-white text-xs font-bold text-[#3E332B] disabled:opacity-50"
+                        >
+                          取消
+                        </button>
+                        <button
+                          type="submit"
+                          data-testid={`save-iron-method-${m.id}`}
+                          disabled={savingMethodEdit}
+                          className="px-3 py-1.5 rounded-lg bg-[#8B5B43] text-white text-xs font-bold disabled:opacity-50"
+                        >
+                          {savingMethodEdit ? '儲存中...' : '儲存'}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                );
+              }
+              return (
+                <div
+                  key={m.id}
+                  data-testid={`iron-method-row-${m.id}`}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-white"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-bold text-[#3E332B]">{m.name}</span>
+                    {m.extra_price > 0 ? (
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">
+                        +NT${m.extra_price}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold">
+                        免費
+                      </span>
+                    )}
+                    {m.is_popular && (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold">
+                        <Star className="w-2.5 h-2.5" />
+                        熱門
+                      </span>
+                    )}
+                    {!m.is_active && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">已停用</span>
+                    )}
+                  </div>
+                  {canSettings && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        data-testid={`edit-iron-method-${m.id}`}
+                        onClick={() => handleStartEditMethod(m)}
+                        className="px-2.5 py-1 rounded-lg border border-[#E8DEC8] bg-[#FAF7F2] text-xs font-bold text-[#3E332B] hover:bg-[#F5EFE6]"
+                      >
+                        編輯
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleMethodActive(m)}
+                        className="px-2.5 py-1 rounded-lg border border-[#E8DEC8] text-xs font-bold text-[#3E332B]"
+                      >
+                        {m.is_active ? '停用' : '啟用'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMethod(m)}
+                        className="px-2 py-1 rounded-lg border border-red-200 text-red-700 text-xs font-bold"
+                      >
+                        刪除
+                      </button>
+                    </div>
                   )}
                 </div>
-                {canSettings && (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleMethodActive(m)}
-                      className="px-2.5 py-1 rounded-lg border border-[#E8DEC8] text-xs font-bold text-[#3E332B]"
-                    >
-                      {m.is_active ? '停用' : '啟用'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteMethod(m)}
-                      className="px-2 py-1 rounded-lg border border-red-200 text-red-700 text-xs font-bold"
-                    >
-                      刪除
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {canSettings && (
