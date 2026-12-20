@@ -11,6 +11,7 @@ import {
   getLineConversationMessages,
   markLineConversationRead,
   replyLineConversation,
+  sendBookingCardToConversation,
   listLineMessageLogs,
   streamLineMedia,
   streamPublicLineMedia,
@@ -18,6 +19,14 @@ import {
   listLineAssets,
   createLineAsset,
   deleteLineAsset,
+  listLineTemplates,
+  updateLineTemplate,
+  resetLineTemplate,
+  testLineTemplate,
+  listLineQuickReplies,
+  createLineQuickReply,
+  updateLineQuickReply,
+  deleteLineQuickReply,
   purgeLineMediaHandler
 } from '../controllers/lineController.js';
 
@@ -37,11 +46,20 @@ router.get('/admin/conversations', ...lineHubReadWrite, listLineConversations);
 router.get('/admin/conversations/:id/messages', ...lineHubReadWrite, getLineConversationMessages);
 router.post('/admin/conversations/:id/read', ...lineHubReadWrite, markLineConversationRead);
 router.post('/admin/conversations/:id/reply', ...lineHubReadWrite, replyLineConversation);
+router.post('/admin/conversations/:id/send-booking-card', ...lineHubReadWrite, sendBookingCardToConversation);
 router.get('/admin/logs', ...lineHubReadWrite, listLineMessageLogs);
 router.get('/admin/media/:messageId', ...lineHubReadWrite, streamLineMedia);
 router.get('/admin/assets', ...lineHubReadWrite, listLineAssets);
+router.get('/admin/templates', ...lineHubReadWrite, listLineTemplates);
+router.get('/admin/quick-replies', ...lineHubReadWrite, listLineQuickReplies);
 
 // Restricted to settings permission
+router.put('/admin/templates/:key', verifyToken, requirePermission('settings'), updateLineTemplate);
+router.post('/admin/templates/:key/reset', verifyToken, requirePermission('settings'), resetLineTemplate);
+router.post('/admin/templates/:key/test', verifyToken, requirePermission('settings'), testLineTemplate);
+router.post('/admin/quick-replies', verifyToken, requirePermission('settings'), createLineQuickReply);
+router.put('/admin/quick-replies/:id', verifyToken, requirePermission('settings'), updateLineQuickReply);
+router.delete('/admin/quick-replies/:id', verifyToken, requirePermission('settings'), deleteLineQuickReply);
 router.post('/admin/assets', verifyToken, requirePermission('settings'), createLineAsset);
 router.delete('/admin/assets/:id', verifyToken, requirePermission('settings'), deleteLineAsset);
 router.post('/admin/media/purge', verifyToken, requirePermission('settings'), purgeLineMediaHandler);
