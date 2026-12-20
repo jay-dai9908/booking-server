@@ -1919,6 +1919,8 @@ export const updateGlobalSetting = async (req, res) => {
           auto_print_receipt: dataToUpdate.auto_print_receipt ?? true,
           auto_print_summary: dataToUpdate.auto_print_summary ?? true,
           receipt_footer_text: dataToUpdate.receipt_footer_text !== undefined ? dataToUpdate.receipt_footer_text : '謝謝光臨，作品記得帶回家',
+          line_messaging_token: dataToUpdate.line_messaging_token ?? null,
+          line_channel_secret: dataToUpdate.line_channel_secret ?? null,
           line_skip_staff_auto_notify: dataToUpdate.line_skip_staff_auto_notify ?? true,
           line_media_retention_days: dataToUpdate.line_media_retention_days ?? 14
         }
