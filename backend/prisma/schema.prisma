@@ -203,8 +203,12 @@ model GlobalSetting {
   enable_preview_page         Boolean  @default(true)
   preview_disabled_text       String?  @default("系統維護中，請點擊下方按鈕使用 LINE 進行預約")
   line_messaging_token        String?
+  line_channel_secret         String?
   line_auto_notify_booking    Boolean  @default(false)
   line_auto_notify_cancel     Boolean  @default(false)
+  line_skip_staff_auto_notify Boolean  @default(true)
+  line_media_retention_days   Int      @default(14)
+  line_last_webhook_at        DateTime?
   shop_enabled                Boolean  @default(true)
   show_shop_button            Boolean  @default(true)
   shop_deposit_deadline_days  Int      @default(2)
@@ -1084,6 +1088,62 @@ model CronRun {
   host        String?
 
   @@unique([job, run_key])
+}
+
+model LineConversation {
+  id                   Int              @id @default(autoincrement())
+  line_user_id         String           @unique
+  user_id              Int?
+  display_name         String?
+  picture_url          String?
+  is_following         Boolean          @default(true)
+  last_message_at      DateTime?
+  last_message_preview String?
+  unread_count         Int              @default(0)
+  last_reply_token     String?
+  last_reply_token_at  DateTime?
+  created_at           DateTime         @default(now())
+  updated_at           DateTime         @updatedAt
+
+  messages             LineMessageLog[]
+
+  @@index([user_id])
+  @@index([last_message_at])
+  @@index([unread_count])
+}
+
+model LineMessageLog {
+  id              Int               @id @default(autoincrement())
+  conversation_id Int?
+  line_user_id    String
+  user_id         Int?
+  direction       String            // inbound | outbound
+  event_type      String
+  message_type    String            // text | image | sticker | flex | follow | unfollow | other
+  title           String?
+  content         String?
+  status          String            // sent | delivered | failed | skipped_staff
+  delivery_mode   String?           // reply | push
+  error_message   String?
+  line_message_id String?           @unique
+  media_path      String?
+  media_mime      String?
+  media_size      Int?
+  media_purged_at DateTime?
+  booking_ref     String?
+  staff_id        Int?
+  staff_name      String?
+  created_at      DateTime          @default(now())
+
+  conversation    LineConversation? @relation(fields: [conversation_id], references: [id], onDelete: SetNull)
+
+  @@index([conversation_id, created_at])
+  @@index([line_user_id, created_at])
+  @@index([user_id, created_at])
+  @@index([direction, created_at])
+  @@index([event_type, created_at])
+  @@index([status, created_at])
+  @@index([media_purged_at, created_at])
 }
 
 

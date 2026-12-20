@@ -1080,6 +1080,9 @@ export const getGlobalSetting = async (req, res) => {
       business_hours_json: setting.business_hours_json || DEFAULT_BUSINESS_HOURS,
       line_auto_notify_booking: setting.line_auto_notify_booking ?? false,
       line_auto_notify_cancel: setting.line_auto_notify_cancel ?? false,
+      line_skip_staff_auto_notify: setting.line_skip_staff_auto_notify ?? true,
+      line_media_retention_days: setting.line_media_retention_days ?? 14,
+      line_last_webhook_at: setting.line_last_webhook_at ?? null,
       shop_enabled: setting.shop_enabled ?? true,
       show_shop_button: setting.show_shop_button ?? setting.shop_enabled ?? true,
       default_session_capacity: setting.default_session_capacity ?? 16,
@@ -1120,6 +1123,9 @@ const READONLY_GLOBAL_META_FIELDS = new Set([
   'updated_at',
   'has_line_messaging_token',
   'line_messaging_token_masked',
+  'has_line_channel_secret',
+  'line_channel_secret_masked',
+  'line_last_webhook_at',
 ]);
 
 const STORE_TEXT_FIELD_SPECS = [
@@ -1144,6 +1150,7 @@ const GLOBAL_BOOLEAN_FIELDS = new Set([
   'equipment_discount2_enabled',
   'line_auto_notify_booking',
   'line_auto_notify_cancel',
+  'line_skip_staff_auto_notify',
   'show_shop_button',
   'shop_enabled',
   'print_enabled',
@@ -1163,6 +1170,7 @@ const GLOBAL_INT_FIELDS = new Set([
   'billing_block_minutes',
   'board_swap_grace_minutes',
   'cash_float_amount',
+  'line_media_retention_days',
 ]);
 
 const GLOBAL_NULLABLE_PRICE_FIELDS = new Set([
@@ -1268,6 +1276,8 @@ function getEffectiveOldSetting(oldSetting) {
     equipment_discount2_free_hours: oldSetting?.equipment_discount2_free_hours ?? 4,
     line_auto_notify_booking: oldSetting?.line_auto_notify_booking ?? false,
     line_auto_notify_cancel: oldSetting?.line_auto_notify_cancel ?? false,
+    line_skip_staff_auto_notify: oldSetting?.line_skip_staff_auto_notify ?? true,
+    line_media_retention_days: oldSetting?.line_media_retention_days ?? 14,
     show_shop_button: oldSetting?.show_shop_button ?? oldSetting?.shop_enabled ?? true,
     shop_enabled: oldSetting?.shop_enabled ?? true,
     business_hours_json: oldSetting?.business_hours_json || DEFAULT_BUSINESS_HOURS,
@@ -1290,6 +1300,7 @@ function getEffectiveOldSetting(oldSetting) {
     auto_print_summary: oldSetting?.auto_print_summary ?? true,
     receipt_footer_text: oldSetting?.receipt_footer_text ?? '謝謝光臨，作品記得帶回家',
     has_line_messaging_token: Boolean(oldSetting?.line_messaging_token && String(oldSetting.line_messaging_token).trim()),
+    has_line_channel_secret: Boolean(oldSetting?.line_channel_secret && String(oldSetting.line_channel_secret).trim()),
   };
 }
 
@@ -1299,14 +1310,14 @@ function didGlobalSettingFieldChange(field, incoming, oldSetting, effectiveOld) 
   if (field === 'cancel_pending_jobs' || field === 'cancel_unprinted_jobs') {
     return Boolean(incoming);
   }
-  if (field === 'line_messaging_token') {
+  if (field === 'line_messaging_token' || field === 'line_channel_secret') {
     if (typeof incoming === 'string' && (incoming.includes('•') || incoming.includes('****'))) {
       return false;
     }
     if (incoming === '' || incoming === null) {
-      return Boolean(oldSetting?.line_messaging_token);
+      return Boolean(oldSetting?.[field]);
     }
-    return String(incoming).trim() !== String(oldSetting?.line_messaging_token || '').trim();
+    return String(incoming).trim() !== String(oldSetting?.[field] || '').trim();
   }
   if (field === 'payment_methods_json') {
     if (!Array.isArray(incoming)) return false;
@@ -1405,8 +1416,11 @@ export const updateGlobalSetting = async (req, res) => {
     equipment_discount2_buy_hours,
     equipment_discount2_free_hours,
     line_messaging_token,
+    line_channel_secret,
     line_auto_notify_booking,
     line_auto_notify_cancel,
+    line_skip_staff_auto_notify,
+    line_media_retention_days,
     show_shop_button,
     shop_enabled,
     business_hours_json,
@@ -1811,8 +1825,26 @@ export const updateGlobalSetting = async (req, res) => {
         dataToUpdate.line_messaging_token = line_messaging_token.trim();
       }
     }
+    if (line_channel_secret !== undefined) {
+      if (line_channel_secret === '' || line_channel_secret === null) {
+        dataToUpdate.line_channel_secret = null;
+      } else if (typeof line_channel_secret === 'string' && !line_channel_secret.includes('•') && !line_channel_secret.includes('****')) {
+        dataToUpdate.line_channel_secret = line_channel_secret.trim();
+      }
+    }
     if (line_auto_notify_booking !== undefined) dataToUpdate.line_auto_notify_booking = Boolean(line_auto_notify_booking);
     if (line_auto_notify_cancel !== undefined) dataToUpdate.line_auto_notify_cancel = Boolean(line_auto_notify_cancel);
+    if (line_skip_staff_auto_notify !== undefined) dataToUpdate.line_skip_staff_auto_notify = Boolean(line_skip_staff_auto_notify);
+    if (line_media_retention_days !== undefined) {
+      const parsedDays = parseStrictInt(line_media_retention_days);
+      if (parsedDays === null || parsedDays < 1 || parsedDays > 365) {
+        return res.status(422).json({
+          field: 'line_media_retention_days',
+          error: 'LINE 圖片保存天數必須為 1 至 365 的整數'
+        });
+      }
+      dataToUpdate.line_media_retention_days = parsedDays;
+    }
     if (show_shop_button !== undefined) dataToUpdate.show_shop_button = Boolean(show_shop_button);
     if (shop_enabled !== undefined) dataToUpdate.shop_enabled = Boolean(shop_enabled);
 
@@ -1822,7 +1854,9 @@ export const updateGlobalSetting = async (req, res) => {
     const auditBefore = {
       ...effectiveOld,
       line_messaging_token: oldSetting?.line_messaging_token || null,
-      has_line_messaging_token: Boolean(oldSetting?.line_messaging_token && String(oldSetting.line_messaging_token).trim())
+      has_line_messaging_token: Boolean(oldSetting?.line_messaging_token && String(oldSetting.line_messaging_token).trim()),
+      line_channel_secret: oldSetting?.line_channel_secret || null,
+      has_line_channel_secret: Boolean(oldSetting?.line_channel_secret && String(oldSetting.line_channel_secret).trim())
     };
 
     const setting = await prisma.$transaction(async (tx) => {
@@ -1884,7 +1918,9 @@ export const updateGlobalSetting = async (req, res) => {
           cash_float_amount: dataToUpdate.cash_float_amount ?? 2000,
           auto_print_receipt: dataToUpdate.auto_print_receipt ?? true,
           auto_print_summary: dataToUpdate.auto_print_summary ?? true,
-          receipt_footer_text: dataToUpdate.receipt_footer_text !== undefined ? dataToUpdate.receipt_footer_text : '謝謝光臨，作品記得帶回家'
+          receipt_footer_text: dataToUpdate.receipt_footer_text !== undefined ? dataToUpdate.receipt_footer_text : '謝謝光臨，作品記得帶回家',
+          line_skip_staff_auto_notify: dataToUpdate.line_skip_staff_auto_notify ?? true,
+          line_media_retention_days: dataToUpdate.line_media_retention_days ?? 14
         }
       });
 

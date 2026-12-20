@@ -29,8 +29,11 @@ export const SETTING_FIELD_LABELS = {
   equipment_discount2_buy_hours: '智能板二階買時數',
   equipment_discount2_free_hours: '智能板二階送時數',
   line_messaging_token: 'LINE 推播金鑰',
+  line_channel_secret: 'LINE Channel Secret',
   line_auto_notify_booking: 'LINE 自動通知預約',
   line_auto_notify_cancel: 'LINE 自動通知取消',
+  line_skip_staff_auto_notify: '員工帳號略過自動通知',
+  line_media_retention_days: 'LINE 圖片保存天數',
   show_shop_button: '顯示商城按鈕',
   shop_enabled: '商城總開關',
   business_hours_json: '預設營業時間',
@@ -50,7 +53,7 @@ export const SETTING_FIELD_LABELS = {
   receipt_footer_text: '收據頁尾',
 };
 
-const SECRET_SETTING_FIELDS = new Set(['line_messaging_token']);
+const SECRET_SETTING_FIELDS = new Set(['line_messaging_token', 'line_channel_secret']);
 
 function valuesEqual(a, b) {
   if (a === b) return true;
@@ -135,6 +138,9 @@ export async function logSettingChange(tx, { before = {}, after = {}, staff = {}
     ...(before || {}),
     ...(before?.line_messaging_token === undefined && before?.has_line_messaging_token
       ? { line_messaging_token: '__MASKED__' }
+      : {}),
+    ...(before?.line_channel_secret === undefined && before?.has_line_channel_secret
+      ? { line_channel_secret: '__MASKED__' }
       : {})
   };
 
