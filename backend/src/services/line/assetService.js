@@ -169,3 +169,27 @@ export async function findQuickRepliesReferencingAsset(db = prisma, assetId) {
   }
   return refs;
 }
+
+/**
+ * Find any LineAutoReplyRule rows (active or inactive) whose bubbles_json references assetId.
+ */
+export async function findAutoRepliesReferencingAsset(db = prisma, assetId) {
+  const idNum = Number(assetId);
+  if (!Number.isInteger(idNum) || idNum <= 0 || !db?.lineAutoReplyRule?.findMany) return [];
+
+  const rows = await db.lineAutoReplyRule.findMany({
+    select: { id: true, name: true, bubbles_json: true }
+  });
+
+  const refs = [];
+  for (const row of rows) {
+    const bubbles = Array.isArray(row.bubbles_json) ? row.bubbles_json : [];
+    const matched = bubbles.some(
+      (b) => b && (Number(b.asset_id) === idNum || Number(b.hero_asset_id) === idNum)
+    );
+    if (matched) {
+      refs.push({ id: row.id, name: row.name });
+    }
+  }
+  return refs;
+}
