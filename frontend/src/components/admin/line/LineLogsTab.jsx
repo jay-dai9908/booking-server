@@ -1,0 +1,237 @@
+import React from 'react';
+import { RefreshCw, Search, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react';
+import { getEventTypeLabel, formatTaipeiDateTime } from './lineImageHelper';
+
+const STATUS_BADGE = {
+  sent: { label: '已送出', cls: 'bg-[#E6F4EA] text-[#085E2B] border-[#B7DFC5]' },
+  delivered: { label: '已收到', cls: 'bg-[#F4EEE8] text-[#5C493D] border-[#DFD3C6]' },
+  failed: { label: '失敗', cls: 'bg-red-50 text-red-700 border-red-200' },
+  skipped_staff: { label: '員工帳號略過', cls: 'bg-[#FBF3E8] text-[#8B5B43] border-[#E7D4BD]' }
+};
+
+const DELIVERY_MODE_LABEL = {
+  reply: 'Reply 免費',
+  push: 'Push 計費'
+};
+
+export default function LineLogsTab({
+  overview,
+  logs,
+  logsLoading,
+  logsTotal,
+  logsPage,
+  logsStatusFilter,
+  logsDirectionFilter,
+  logsEventTypeFilter,
+  logsSearch,
+  expandedLogId,
+  onStatusFilterChange,
+  onDirectionFilterChange,
+  onEventTypeFilterChange,
+  onSearchChange,
+  onPageChange,
+  onToggleExpand,
+  onRefreshLogs
+}) {
+  const stats = overview?.monthly_stats || {};
+  const totalPages = Math.max(1, Math.ceil((logsTotal || 0) / 30));
+
+  return (
+    <div role="tabpanel" data-testid="line-panel-logs" className="space-y-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-xl border border-[#E5DDD4] bg-[#FDFBF7] p-3.5">
+          <div className="text-xs text-[#7D7066]">本月 Push 計費則數</div>
+          <div data-testid="line-stat-push" className="text-2xl font-bold text-[#3E332B] mt-1">
+            {stats.push_sent ?? 0}
+          </div>
+        </div>
+        <div className="rounded-xl border border-[#E5DDD4] bg-[#FDFBF7] p-3.5">
+          <div className="text-xs text-[#7D7066]">本月 Reply 免費則數</div>
+          <div data-testid="line-stat-reply" className="text-2xl font-bold text-[#085E2B] mt-1">
+            {stats.reply_sent ?? 0}
+          </div>
+        </div>
+        <div className="rounded-xl border border-[#E5DDD4] bg-[#FDFBF7] p-3.5">
+          <div className="text-xs text-[#7D7066]">本月發送失敗</div>
+          <div data-testid="line-stat-failed" className="text-2xl font-bold text-red-700 mt-1">
+            {stats.failed ?? 0}
+          </div>
+        </div>
+        <div className="rounded-xl border border-[#E5DDD4] bg-[#FDFBF7] p-3.5">
+          <div className="text-xs text-[#7D7066]">員工帳號已略過</div>
+          <div data-testid="line-stat-skipped" className="text-2xl font-bold text-[#8B5B43] mt-1">
+            {stats.skipped_staff ?? 0}
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-[#E5DDD4] bg-white p-3.5 flex flex-wrap items-center gap-2.5">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-4 h-4 text-[#8E8075] absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={logsSearch}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="搜尋預約編號、內容、人員名稱或 LINE ID"
+            data-testid="line-logs-search-input"
+            className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-[#DCD2C7] focus:outline-none focus:border-[#8B5B43]"
+          />
+        </div>
+
+        <select
+          value={logsDirectionFilter}
+          onChange={(e) => onDirectionFilterChange(e.target.value)}
+          data-testid="line-logs-direction-select"
+          className="px-3 py-2 text-sm rounded-lg border border-[#DCD2C7] bg-white text-[#3E332B]"
+        >
+          <option value="">全部方向</option>
+          <option value="outbound">系統／後台送出</option>
+          <option value="inbound">顧客傳入</option>
+        </select>
+
+        <select
+          value={logsEventTypeFilter}
+          onChange={(e) => onEventTypeFilterChange(e.target.value)}
+          data-testid="line-logs-event-select"
+          className="px-3 py-2 text-sm rounded-lg border border-[#DCD2C7] bg-white text-[#3E332B]"
+        >
+          <option value="">全部事件類型</option>
+          <option value="booking_confirm">預約確認通知</option>
+          <option value="booking_reminder_1d">預約 24h 前提醒</option>
+          <option value="booking_cancel">預約取消通知</option>
+          <option value="self_first_checkin">半自助報到進門</option>
+          <option value="self_payment_verified">半自助對帳通過</option>
+          <option value="admin_reply">手動回覆</option>
+          <option value="quick_reply">快捷回覆</option>
+          <option value="manual_booking_card">手動補發預約卡片</option>
+          <option value="template_test">範本測試傳送</option>
+        </select>
+
+        <select
+          value={logsStatusFilter}
+          onChange={(e) => onStatusFilterChange(e.target.value)}
+          data-testid="line-logs-status-select"
+          className="px-3 py-2 text-sm rounded-lg border border-[#DCD2C7] bg-white text-[#3E332B]"
+        >
+          <option value="">全部狀態</option>
+          <option value="sent">已送出</option>
+          <option value="delivered">已收到</option>
+          <option value="failed">失敗</option>
+          <option value="skipped_staff">員工帳號略過</option>
+        </select>
+
+        <button
+          type="button"
+          onClick={onRefreshLogs}
+          className="px-3 py-2 text-sm rounded-lg border border-[#DCD2C7] text-[#5C493D] hover:bg-[#F7F1E8] inline-flex items-center gap-1.5"
+        >
+          <RefreshCw className={`w-4 h-4 ${logsLoading ? 'animate-spin' : ''}`} />
+          <span>重新整理</span>
+        </button>
+      </div>
+
+      <div className="rounded-xl border border-[#E5DDD4] bg-white overflow-hidden">
+        {logsLoading ? (
+          <div className="p-8 text-center text-sm text-[#8E8075]">載入發送紀錄中...</div>
+        ) : logs.length === 0 ? (
+          <div className="p-8 text-center text-sm text-[#8E8075]">查無符合條件的訊息紀錄</div>
+        ) : (
+          <div className="divide-y divide-[#EFE7DE]">
+            {logs.map((log) => {
+              const badge = STATUS_BADGE[log.status] || {
+                label: log.status,
+                cls: 'bg-gray-100 text-gray-700 border-gray-200'
+              };
+              const isExpanded = expandedLogId === log.id;
+              const recipientName = log.user?.name || log.user?.line_display_name || log.line_user_id;
+
+              return (
+                <div key={log.id} data-testid={`line-log-row-${log.id}`} className="p-3.5 bg-white">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className={`text-[11px] px-2 py-0.5 rounded-full border font-medium ${badge.cls}`}>
+                        {badge.label}
+                      </span>
+                      {log.delivery_mode && (
+                        <span className="text-[11px] px-2 py-0.5 rounded bg-[#F7F1E8] text-[#5C493D]">
+                          {DELIVERY_MODE_LABEL[log.delivery_mode] || log.delivery_mode}
+                        </span>
+                      )}
+                      <span className="text-xs font-semibold text-[#3E332B]">
+                        {getEventTypeLabel(log.event_type)}
+                      </span>
+                      <span className="text-xs text-[#7D7066] truncate max-w-[200px]">
+                        對象：{recipientName}
+                      </span>
+                      {log.booking_ref && (
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-[#EFE7DE] text-[#5C493D] font-mono">
+                          {log.booking_ref}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-[#8E8075]">{formatTaipeiDateTime(log.created_at)}</span>
+                      <button
+                        type="button"
+                        onClick={() => onToggleExpand(log.id)}
+                        data-testid={`line-log-expand-${log.id}`}
+                        className="px-2 py-1 text-xs rounded border border-[#E5DDD4] text-[#5C493D] hover:bg-[#F7F1E8] inline-flex items-center gap-1"
+                      >
+                        <span>詳情</span>
+                        {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="mt-3 pt-3 border-t border-[#F3ECE4] text-xs text-[#4E4239] space-y-1.5">
+                      <div>標題：{log.title || '—'}</div>
+                      <div className="whitespace-pre-wrap break-words">內容：{log.content || '—'}</div>
+                      {log.staff_name && <div>操作人員：{log.staff_name}</div>}
+                      {log.error_message && (
+                        <div
+                          data-testid={`line-log-error-${log.id}`}
+                          className="p-2 rounded bg-red-50 border border-red-200 text-red-700 flex items-start gap-1.5"
+                        >
+                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                          <span className="break-all">{log.error_message}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between text-xs text-[#7D7066]">
+          <span>
+            共 {logsTotal} 筆紀錄，第 {logsPage} / {totalPages} 頁
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={logsPage <= 1}
+              onClick={() => onPageChange(logsPage - 1)}
+              className="px-3 py-1.5 rounded border border-[#DCD2C7] disabled:opacity-40"
+            >
+              上一頁
+            </button>
+            <button
+              type="button"
+              disabled={logsPage >= totalPages}
+              onClick={() => onPageChange(logsPage + 1)}
+              className="px-3 py-1.5 rounded border border-[#DCD2C7] disabled:opacity-40"
+            >
+              下一頁
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

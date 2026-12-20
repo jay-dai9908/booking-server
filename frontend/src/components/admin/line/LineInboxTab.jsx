@@ -1,0 +1,853 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Send,
+  Search,
+  ImagePlus,
+  Image as ImageIcon,
+  Zap,
+  X,
+  RefreshCw,
+  Clock,
+  ExternalLink,
+  CalendarCheck,
+  AlertTriangle
+} from 'lucide-react';
+import {
+  compressImageFileToDataUrl,
+  formatTaipeiDateTime,
+  getEventTypeLabel
+} from './lineImageHelper';
+
+function AuthenticatedMediaImage({ messageId, apiClient, onZoom }) {
+  const [src, setSrc] = useState('');
+  const [purged, setPurged] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl = '';
+    setSrc('');
+    setPurged(false);
+
+    apiClient
+      .get(`/line/admin/media/${messageId}`, { responseType: 'blob' })
+      .then((res) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(res.data);
+        setSrc(objectUrl);
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err?.response?.status === 410 || err?.response?.status === 404) {
+          setPurged(true);
+        }
+      });
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [messageId, apiClient]);
+
+  if (purged) {
+    return (
+      <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-black/5 text-[11px] text-[#7D7066]">
+        臨時圖片已超過保存天數並自動清理
+      </div>
+    );
+  }
+  if (!src) {
+    return <div className="mt-1.5 w-36 h-24 rounded-lg bg-black/5 animate-pulse" />;
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onZoom(src, '顧客傳送的圖片')}
+      className="mt-1.5 block rounded-lg overflow-hidden border border-black/10 max-w-[200px] hover:opacity-90"
+    >
+      <img src={src} alt="顧客傳送圖片" className="max-h-48 w-auto object-contain bg-white" />
+    </button>
+  );
+}
+
+export default function LineInboxTab({
+  apiClient,
+  canSettings,
+  conversations,
+  convLoading,
+  unreadOnly,
+  convSearch,
+  selectedConvId,
+  convDetail,
+  detailLoading,
+  publicHttpsOrigin,
+  quickReplies,
+  assets,
+  onUnreadOnlyChange,
+  onConvSearchChange,
+  onSelectConversation,
+  onRefreshList,
+  onRefreshDetail
+}) {
+  const [replyText, setReplyText] = useState('');
+  const [tempImages, setTempImages] = useState([]);
+  const [selectedAssetIds, setSelectedAssetIds] = useState([]);
+  const [showAssetPicker, setShowAssetPicker] = useState(false);
+  const [showQuickDrawer, setShowQuickDrawer] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sendingCardKey, setSendingCardKey] = useState('');
+  const [replyFeedback, setReplyFeedback] = useState(null);
+  const [lightbox, setLightbox] = useState(null);
+
+  const selectedConv = convDetail?.conversation || conversations.find((c) => c.id === selectedConvId) || null;
+  const activeQuickReplies = useMemo(
+    () => (quickReplies || []).filter((q) => q.is_active !== false),
+    [quickReplies]
+  );
+
+  // Slash inline filter when typing `/...`
+  const slashQuery = replyText.startsWith('/') ? replyText.trim().toLowerCase() : null;
+  const slashMatches = useMemo(() => {
+    if (slashQuery === null) return [];
+    const term = slashQuery.slice(1);
+    return activeQuickReplies.filter((qr) => {
+      if (!term) return true;
+      const sc = String(qr.shortcut || '').toLowerCase();
+      const tt = String(qr.title || '').toLowerCase();
+      return sc.includes(term) || tt.includes(term);
+    });
+  }, [slashQuery, activeQuickReplies]);
+
+  const totalImageCount = tempImages.length + selectedAssetIds.length;
+  const totalBubbles = (replyText.trim() ? 1 : 0) + totalImageCount;
+
+  const handleSelectTempImages = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    setReplyFeedback(null);
+
+    const remainingSlots = 4 - totalImageCount;
+    if (remainingSlots <= 0) {
+      setReplyFeedback({ type: 'error', text: '單次最多附帶 4 張圖片（且總氣泡不超過 5 則）' });
+      return;
+    }
+
+    const picked = files.slice(0, remainingSlots);
+    try {
+      const next = [];
+      for (const file of picked) {
+        const compressed = await compressImageFileToDataUrl(file);
+        next.push(compressed);
+      }
+      setTempImages((prev) => [...prev, ...next]);
+    } catch (err) {
+      setReplyFeedback({ type: 'error', text: err.message || '圖片處理失敗' });
+    }
+  };
+
+  const toggleAssetAttach = (assetId) => {
+    setSelectedAssetIds((prev) => {
+      if (prev.includes(assetId)) return prev.filter((id) => id !== assetId);
+      if (tempImages.length + prev.length >= 4) {
+        setReplyFeedback({ type: 'error', text: '單次最多附帶 4 張圖片' });
+        return prev;
+      }
+      return [...prev, assetId];
+    });
+  };
+
+  const handleSendReply = async (e) => {
+    if (e) e.preventDefault();
+    if (!selectedConvId || sending) return;
+    if (totalBubbles === 0) {
+      setReplyFeedback({ type: 'error', text: '請輸入回覆文字或附加圖片' });
+      return;
+    }
+    if (totalBubbles > 5) {
+      setReplyFeedback({ type: 'error', text: '單次最多只能傳送 5 則 LINE 訊息氣泡' });
+      return;
+    }
+
+    setSending(true);
+    setReplyFeedback(null);
+    try {
+      const res = await apiClient.post(`/line/admin/conversations/${selectedConvId}/reply`, {
+        content: replyText.trim(),
+        image_base64s: tempImages.map((img) => img.dataUrl),
+        asset_ids: selectedAssetIds
+      });
+      setReplyText('');
+      setTempImages([]);
+      setSelectedAssetIds([]);
+      setShowAssetPicker(false);
+      setReplyFeedback({
+        type: 'success',
+        text:
+          res.data?.delivery_mode === 'reply'
+            ? '已透過免費 Reply Token 回覆成功'
+            : res.data?.fallback_from_reply
+              ? 'Reply Token 已逾期，已自動改用 Push 傳送成功'
+              : '已透過 Push 推播傳送成功'
+      });
+      await Promise.all([onRefreshDetail(selectedConvId, true), onRefreshList(true)]);
+    } catch (err) {
+      setReplyFeedback({ type: 'error', text: err?.response?.data?.error || '傳送失敗' });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleUseQuickReply = async (qr, mode) => {
+    setReplyFeedback(null);
+    if (mode === 'send') {
+      if (!selectedConvId || sending) return;
+      setSending(true);
+      try {
+        const res = await apiClient.post(`/line/admin/conversations/${selectedConvId}/reply`, {
+          quick_reply_id: qr.id
+        });
+        setReplyText('');
+        setShowQuickDrawer(false);
+        setReplyFeedback({
+          type: 'success',
+          text: `已送出快捷回覆「${qr.title}」（${res.data?.delivery_mode === 'reply' ? 'Reply' : 'Push'}）`
+        });
+        await Promise.all([onRefreshDetail(selectedConvId, true), onRefreshList(true)]);
+      } catch (err) {
+        setReplyFeedback({ type: 'error', text: err?.response?.data?.error || '快捷回覆送出失敗' });
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
+    // mode === 'fill'
+    const mj = qr.messages_json || {};
+    if (qr.reply_mode === 'flex') {
+      // Flex quick replies must be sent via quick_reply_id
+      setReplyFeedback({ type: 'success', text: `此快捷回覆為 Flex 卡片，請點擊「直接送出」傳送「${qr.title}」` });
+      return;
+    }
+    setReplyText(mj.text || '');
+    if (Array.isArray(mj.asset_ids)) {
+      setSelectedAssetIds(mj.asset_ids.slice(0, 4).map(Number));
+    }
+    setShowQuickDrawer(false);
+  };
+
+  const handleResendBookingCard = async (bookingRef, cardType) => {
+    if (!selectedConvId || !canSettings || sendingCardKey) return;
+    const opKey = `${bookingRef}:${cardType}`;
+    setSendingCardKey(opKey);
+    setReplyFeedback(null);
+    try {
+      const res = await apiClient.post(`/line/admin/conversations/${selectedConvId}/send-booking-card`, {
+        booking_ref: bookingRef,
+        card_type: cardType
+      });
+      setReplyFeedback({
+        type: 'success',
+        text: `已補發「${cardType === 'self_checkin' ? '進場 QR／作品 3 按鈕' : '預約確認'}」卡片（${res.data?.delivery_mode === 'reply' ? 'Reply' : 'Push'}）`
+      });
+      await Promise.all([onRefreshDetail(selectedConvId, true), onRefreshList(true)]);
+    } catch (err) {
+      setReplyFeedback({ type: 'error', text: err?.response?.data?.error || '補發預約卡片失敗' });
+    } finally {
+      setSendingCardKey('');
+    }
+  };
+
+  const assetMap = useMemo(() => new Map((assets || []).map((a) => [a.id, a])), [assets]);
+
+  return (
+    <div role="tabpanel" data-testid="line-panel-inbox" className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      {/* Left Conversation List */}
+      <div className="lg:col-span-4 rounded-2xl border border-[#E5DDD4] bg-white flex flex-col overflow-hidden min-w-0 max-h-[680px]">
+        <div className="p-3 border-b border-[#EFE7DE] space-y-2.5 bg-[#FDFBF7]">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-[#8E8075] absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={convSearch}
+                onChange={(e) => onConvSearchChange(e.target.value)}
+                placeholder="搜尋顧客姓名、電話或訊息"
+                data-testid="line-inbox-search"
+                className="w-full pl-8 pr-3 py-1.5 text-sm rounded-lg border border-[#DCD2C7] bg-white focus:outline-none focus:border-[#8B5B43]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => onRefreshList(false)}
+              className="p-2 rounded-lg border border-[#DCD2C7] bg-white text-[#5C493D] hover:bg-[#F7F1E8]"
+              title="重新整理對話清單"
+            >
+              <RefreshCw className={`w-4 h-4 ${convLoading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onUnreadOnlyChange(false)}
+              data-testid="line-inbox-filter-all"
+              className={`px-3 py-1 text-xs font-semibold rounded-full border ${
+                !unreadOnly
+                  ? 'bg-[#8B5B43] text-white border-[#8B5B43]'
+                  : 'bg-white text-[#5C493D] border-[#DCD2C7]'
+              }`}
+            >
+              全部對話
+            </button>
+            <button
+              type="button"
+              onClick={() => onUnreadOnlyChange(true)}
+              data-testid="line-inbox-filter-unread"
+              className={`px-3 py-1 text-xs font-semibold rounded-full border ${
+                unreadOnly
+                  ? 'bg-[#8B5B43] text-white border-[#8B5B43]'
+                  : 'bg-white text-[#5C493D] border-[#DCD2C7]'
+              }`}
+            >
+              僅顯示未讀
+            </button>
+          </div>
+        </div>
+
+        <div className="divide-y divide-[#EFE7DE] overflow-y-auto flex-1">
+          {convLoading && conversations.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[#8E8075]">載入對話中...</div>
+          ) : conversations.length === 0 ? (
+            <div className="p-6 text-center text-xs text-[#8E8075]">尚無符合條件的 LINE 對話</div>
+          ) : (
+            conversations.map((conv) => {
+              const active = conv.id === selectedConvId;
+              const title = conv.user?.name || conv.display_name || conv.user?.line_display_name || conv.line_user_id;
+              return (
+                <button
+                  key={conv.id}
+                  type="button"
+                  onClick={() => onSelectConversation(conv.id)}
+                  data-testid={`line-conv-item-${conv.id}`}
+                  className={`w-full text-left p-3.5 transition-colors flex items-start justify-between gap-2 ${
+                    active ? 'bg-[#F7F1E8]' : 'hover:bg-[#FDFBF7]'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm font-bold text-[#3E332B] truncate">{title}</span>
+                      {conv.user?.is_staff_account && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#EFE7DE] text-[#8B5B43] shrink-0">
+                          員工
+                        </span>
+                      )}
+                      {conv.can_free_reply && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E6F4EA] text-[#085E2B] shrink-0">
+                          Reply
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-[#7D7066] truncate mt-0.5">
+                      {conv.last_message_preview || '（尚無訊息摘要）'}
+                    </div>
+                    <div className="text-[11px] text-[#8E8075] mt-1">
+                      {formatTaipeiDateTime(conv.last_message_at)}
+                    </div>
+                  </div>
+                  {conv.unread_count > 0 && (
+                    <span
+                      data-testid={`line-conv-unread-${conv.id}`}
+                      className="px-2 py-0.5 rounded-full bg-[#B91C1C] text-white text-[11px] font-bold shrink-0"
+                    >
+                      {conv.unread_count}
+                    </span>
+                  )}
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* Right Chat Workspace + Member Quick Card */}
+      <div className="lg:col-span-8 rounded-2xl border border-[#E5DDD4] bg-white flex flex-col overflow-hidden min-w-0 min-h-[560px]">
+        {!selectedConv ? (
+          <div className="flex-1 flex items-center justify-center p-8 text-sm text-[#8E8075]">
+            請從左側選擇一筆 LINE 對話開始查看或回覆
+          </div>
+        ) : (
+          <>
+            {/* Conversation Header */}
+            <div className="p-3.5 border-b border-[#EFE7DE] bg-[#FDFBF7] flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-bold text-[#3E332B]">
+                    {convDetail?.user?.name || selectedConv.display_name || selectedConv.line_user_id}
+                  </span>
+                  {convDetail?.user?.phone && (
+                    <span className="text-xs text-[#7D7066]">{convDetail.user.phone}</span>
+                  )}
+                  {convDetail?.user?.id && (
+                    <Link
+                      to={`/admin/reservations?search=${encodeURIComponent(convDetail.user.phone || convDetail.user.name || '')}`}
+                      className="text-xs text-[#8B5B43] hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>查看顧客預約</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </Link>
+                  )}
+                </div>
+              </div>
+
+              <div
+                data-testid="line-reply-mode-badge"
+                className={`text-xs px-2.5 py-1 rounded-full font-semibold inline-flex items-center gap-1.5 ${
+                  selectedConv.can_free_reply
+                    ? 'bg-[#E6F4EA] text-[#085E2B] border border-[#B7DFC5]'
+                    : 'bg-[#FBF3E8] text-[#8B5B43] border border-[#E7D4BD]'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>
+                  {selectedConv.can_free_reply
+                    ? `免費 Reply（剩 ${selectedConv.reply_remaining_seconds || 0} 秒）`
+                    : '超過時限，將改用 Push 計費'}
+                </span>
+              </div>
+            </div>
+
+            {/* Recent Bookings Bar with Card Resend */}
+            {Array.isArray(convDetail?.recent_bookings) && convDetail.recent_bookings.length > 0 && (
+              <div className="px-3.5 py-2.5 border-b border-[#EFE7DE] bg-white space-y-1.5">
+                <div className="text-[11px] font-semibold text-[#7D7066] flex items-center gap-1">
+                  <CalendarCheck className="w-3.5 h-3.5 text-[#8B5B43]" />
+                  <span>近期預約快速補發 LINE 卡片</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {convDetail.recent_bookings.slice(0, 3).map((b) => (
+                    <div
+                      key={b.booking_ref}
+                      className="px-2.5 py-1.5 rounded-lg border border-[#E5DDD4] bg-[#FDFBF7] text-xs flex flex-wrap items-center gap-2"
+                    >
+                      <span className="font-mono font-semibold text-[#3E332B]">{b.booking_ref}</span>
+                      <span className="text-[#7D7066]">
+                        {b.date} {b.start_time}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!canSettings || Boolean(sendingCardKey)}
+                        onClick={() => handleResendBookingCard(b.booking_ref, 'confirm')}
+                        data-testid={`line-resend-confirm-${b.booking_ref}`}
+                        className="px-2 py-0.5 rounded bg-[#EFE7DE] text-[#5C493D] hover:bg-[#E5D7C8] font-medium disabled:opacity-50"
+                      >
+                        補發確認卡
+                      </button>
+                      {b.is_self_service && (
+                        <button
+                          type="button"
+                          disabled={!canSettings || Boolean(sendingCardKey)}
+                          onClick={() => handleResendBookingCard(b.booking_ref, 'self_checkin')}
+                          data-testid={`line-resend-checkin-${b.booking_ref}`}
+                          className="px-2 py-0.5 rounded bg-[#E6F4EA] text-[#085E2B] hover:bg-[#D2EBD9] font-medium disabled:opacity-50"
+                        >
+                          補發進場3按鈕卡
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Message Thread */}
+            <div className="flex-1 p-4 space-y-3 overflow-y-auto bg-[#F4EEE8]/60 max-h-[380px]">
+              {detailLoading && !convDetail?.messages?.length ? (
+                <div className="text-center text-xs text-[#8E8075] py-8">載入訊息紀錄中...</div>
+              ) : !convDetail?.messages?.length ? (
+                <div className="text-center text-xs text-[#8E8075] py-8">尚無訊息往來</div>
+              ) : (
+                convDetail.messages.map((msg) => {
+                  const isOutbound = msg.direction === 'outbound';
+                  const summary = msg.payload_summary_json && typeof msg.payload_summary_json === 'object'
+                    ? msg.payload_summary_json
+                    : null;
+                  const images = Array.isArray(summary?.images) ? summary.images : [];
+                  const displayText = summary?.text || msg.content;
+
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col ${isOutbound ? 'items-end' : 'items-start'}`}
+                    >
+                      <div
+                        className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm shadow-sm border ${
+                          isOutbound
+                            ? msg.status === 'failed'
+                              ? 'bg-red-50 border-red-200 text-red-900'
+                              : 'bg-[#8B5B43] border-[#7B4E38] text-white'
+                            : 'bg-white border-[#E5DDD4] text-[#3E332B]'
+                        }`}
+                      >
+                        <div className={`text-[10px] mb-1 ${isOutbound ? 'text-white/80' : 'text-[#8E8075]'}`}>
+                          {getEventTypeLabel(msg.event_type)}
+                          {msg.staff_name ? ` · ${msg.staff_name}` : ''}
+                          {msg.status === 'skipped_staff' ? '（員工帳號已略過）' : ''}
+                          {msg.status === 'failed' ? '（傳送失敗）' : ''}
+                        </div>
+
+                        {summary?.flex_title && (
+                          <div className={`text-xs font-bold mb-1 ${isOutbound ? 'text-white' : 'text-[#3E332B]'}`}>
+                            卡片：{summary.flex_title}
+                          </div>
+                        )}
+
+                        {displayText && (
+                          <div className="whitespace-pre-wrap break-words leading-relaxed">{displayText}</div>
+                        )}
+
+                        {msg.direction === 'inbound' && msg.message_type === 'image' && (
+                          <AuthenticatedMediaImage
+                            messageId={msg.id}
+                            apiClient={apiClient}
+                            onZoom={(url, label) => setLightbox({ url, label })}
+                          />
+                        )}
+
+                        {images.length > 0 && (
+                          <div className="mt-2 grid grid-cols-2 gap-1.5">
+                            {images.map((imgItem, idx) => (
+                              <button
+                                key={`${msg.id}-img-${idx}`}
+                                type="button"
+                                onClick={() => setLightbox({ url: imgItem.preview_url, label: imgItem.title || '已傳送圖片' })}
+                                className="block rounded-lg overflow-hidden border border-black/15 bg-white hover:opacity-90"
+                              >
+                                <img
+                                  src={imgItem.preview_url}
+                                  alt={imgItem.title || '附圖'}
+                                  className="w-24 h-24 object-cover"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <span className="text-[10px] text-[#8E8075] mt-1 px-1">
+                        {formatTaipeiDateTime(msg.created_at)}
+                        {msg.delivery_mode ? ` · ${msg.delivery_mode}` : ''}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Composer Area */}
+            <form onSubmit={handleSendReply} className="p-3.5 border-t border-[#EFE7DE] bg-white space-y-2.5 relative">
+              {replyFeedback && (
+                <div
+                  data-testid="line-reply-feedback"
+                  className={`rounded-lg px-3 py-2 text-xs border ${
+                    replyFeedback.type === 'error'
+                      ? 'bg-red-50 border-red-200 text-red-700'
+                      : 'bg-[#E6F4EA] border-[#B7DFC5] text-[#085E2B]'
+                  }`}
+                >
+                  {replyFeedback.text}
+                </div>
+              )}
+
+              {!publicHttpsOrigin && totalImageCount > 0 && (
+                <div className="rounded-lg px-3 py-2 text-xs bg-amber-50 border border-amber-200 text-amber-900 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>未偵測到 PUBLIC_SITE_URL HTTPS 網域，送出圖片將會被拒絕。</span>
+                </div>
+              )}
+
+              {/* Slash Inline Quick-Reply Popover */}
+              {slashMatches.length > 0 && (
+                <div
+                  data-testid="line-slash-popover"
+                  className="rounded-xl border border-[#DCD2C7] bg-white shadow-md p-2 space-y-1 max-h-48 overflow-y-auto"
+                >
+                  <div className="text-[11px] font-semibold text-[#7D7066] px-2 py-0.5">
+                    符合「{replyText}」的快捷回覆
+                  </div>
+                  {slashMatches.map((qr) => (
+                    <div
+                      key={qr.id}
+                      data-testid={`line-slash-option-${qr.id}`}
+                      className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-[#FDFBF7]"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-[#3E332B]">{qr.title}</span>
+                        {qr.shortcut && (
+                          <span className="ml-1.5 text-[11px] font-mono text-[#8B5B43]">{qr.shortcut}</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {qr.reply_mode !== 'flex' && (
+                          <button
+                            type="button"
+                            onClick={() => handleUseQuickReply(qr, 'fill')}
+                            className="px-2 py-0.5 text-[11px] rounded border border-[#DCD2C7] text-[#5C493D] hover:bg-[#F7F1E8]"
+                          >
+                            帶入編輯
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleUseQuickReply(qr, 'send')}
+                          className="px-2 py-0.5 text-[11px] rounded bg-[#8B5B43] text-white hover:bg-[#744A35]"
+                        >
+                          直接送出
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Quick Reply Drawer */}
+              {showQuickDrawer && (
+                <div
+                  data-testid="line-quick-drawer"
+                  className="rounded-xl border border-[#DCD2C7] bg-[#FDFBF7] p-2.5 space-y-1.5 max-h-52 overflow-y-auto"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#3E332B]">選擇快捷回覆</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickDrawer(false)}
+                      className="text-xs text-[#7D7066] hover:text-[#3E332B]"
+                    >
+                      關閉
+                    </button>
+                  </div>
+                  {activeQuickReplies.length === 0 ? (
+                    <div className="text-xs text-[#8E8075] py-2">尚無啟用中的快捷回覆</div>
+                  ) : (
+                    activeQuickReplies.map((qr) => (
+                      <div
+                        key={qr.id}
+                        className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-white border border-[#EFE7DE]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-[#3E332B] truncate">
+                            {qr.title} {qr.shortcut ? `(${qr.shortcut})` : ''}
+                          </div>
+                          <div className="text-[11px] text-[#7D7066] truncate">
+                            {qr.reply_mode === 'flex'
+                              ? `Flex：${qr.messages_json?.title || ''}`
+                              : qr.messages_json?.text || '（圖片組合）'}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {qr.reply_mode !== 'flex' && (
+                            <button
+                              type="button"
+                              onClick={() => handleUseQuickReply(qr, 'fill')}
+                              className="px-2 py-1 text-[11px] rounded border border-[#DCD2C7] text-[#5C493D] hover:bg-[#F7F1E8]"
+                            >
+                              帶入
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleUseQuickReply(qr, 'send')}
+                            data-testid={`line-drawer-send-${qr.id}`}
+                            className="px-2.5 py-1 text-[11px] font-semibold rounded bg-[#8B5B43] text-white hover:bg-[#744A35]"
+                          >
+                            直接送出
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {/* Asset Picker Drawer */}
+              {showAssetPicker && (
+                <div
+                  data-testid="line-inbox-asset-drawer"
+                  className="rounded-xl border border-[#DCD2C7] bg-[#FDFBF7] p-2.5 space-y-2 max-h-52 overflow-y-auto"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#3E332B]">
+                      從公開素材圖庫挑選（已選圖片 {totalImageCount}/4）
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAssetPicker(false)}
+                      className="text-xs text-[#7D7066] hover:text-[#3E332B]"
+                    >
+                      完成
+                    </button>
+                  </div>
+                  {!assets?.length ? (
+                    <div className="text-xs text-[#8E8075] py-2">圖庫尚無素材</div>
+                  ) : (
+                    <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                      {assets.map((a) => {
+                        const selected = selectedAssetIds.includes(a.id);
+                        return (
+                          <button
+                            key={a.id}
+                            type="button"
+                            onClick={() => toggleAssetAttach(a.id)}
+                            className={`rounded-lg overflow-hidden border text-left ${
+                              selected ? 'border-[#8B5B43] ring-2 ring-[#8B5B43]/30' : 'border-[#DCD2C7]'
+                            }`}
+                          >
+                            <img src={a.preview_url} alt={a.title} className="w-full h-14 object-cover bg-white" />
+                            <div className="px-1 py-0.5 text-[10px] truncate bg-white text-[#3E332B]">{a.title}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Pending Image Chips */}
+              {(tempImages.length > 0 || selectedAssetIds.length > 0) && (
+                <div className="flex flex-wrap gap-2">
+                  {tempImages.map((img, idx) => (
+                    <div key={`temp-${idx}`} className="relative rounded-lg border border-[#DCD2C7] p-1 bg-[#FDFBF7]">
+                      <img src={img.dataUrl} alt={img.name} className="w-14 h-14 object-cover rounded" />
+                      <button
+                        type="button"
+                        onClick={() => setTempImages((prev) => prev.filter((_, i) => i !== idx))}
+                        className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[#3E332B] text-white flex items-center justify-center"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  ))}
+                  {selectedAssetIds.map((aid) => {
+                    const a = assetMap.get(aid);
+                    if (!a) return null;
+                    return (
+                      <div key={`asset-${aid}`} className="relative rounded-lg border border-[#8B5B43] p-1 bg-[#FDFBF7]">
+                        <img src={a.preview_url} alt={a.title} className="w-14 h-14 object-cover rounded" />
+                        <button
+                          type="button"
+                          onClick={() => toggleAssetAttach(aid)}
+                          className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[#8B5B43] text-white flex items-center justify-center"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <textarea
+                rows={3}
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                disabled={!canSettings}
+                placeholder="輸入回覆訊息，或輸入 / 呼叫快捷回覆..."
+                data-testid="line-reply-input"
+                className="w-full px-3 py-2 text-sm rounded-xl border border-[#DCD2C7] focus:outline-none focus:border-[#8B5B43] disabled:bg-[#F7F1E8]"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <label
+                    className={`px-2.5 py-1.5 text-xs rounded-lg border border-[#DCD2C7] text-[#5C493D] hover:bg-[#F7F1E8] inline-flex items-center gap-1 cursor-pointer ${
+                      !canSettings ? 'opacity-50 pointer-events-none' : ''
+                    }`}
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    <span>上傳圖片</span>
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleSelectTempImages}
+                      disabled={!canSettings}
+                      data-testid="line-inbox-image-input"
+                      className="hidden"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    disabled={!canSettings}
+                    onClick={() => {
+                      setShowAssetPicker((v) => !v);
+                      setShowQuickDrawer(false);
+                    }}
+                    data-testid="line-inbox-asset-picker-btn"
+                    className="px-2.5 py-1.5 text-xs rounded-lg border border-[#DCD2C7] text-[#5C493D] hover:bg-[#F7F1E8] disabled:opacity-50 inline-flex items-center gap-1"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>圖庫素材</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!canSettings}
+                    onClick={() => {
+                      setShowQuickDrawer((v) => !v);
+                      setShowAssetPicker(false);
+                    }}
+                    data-testid="line-inbox-quick-reply-btn"
+                    className="px-2.5 py-1.5 text-xs rounded-lg border border-[#DCD2C7] text-[#5C493D] hover:bg-[#F7F1E8] disabled:opacity-50 inline-flex items-center gap-1"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>快捷回覆</span>
+                  </button>
+
+                  <span className="text-[11px] text-[#8E8075] ml-1">
+                    氣泡 {totalBubbles} / 5
+                  </span>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={!canSettings || sending || totalBubbles === 0 || totalBubbles > 5}
+                  data-testid="line-reply-send-btn"
+                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#085E2B] text-white hover:bg-[#064C22] disabled:opacity-50 inline-flex items-center gap-1.5"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{sending ? '傳送中...' : '送出回覆'}</span>
+                </button>
+              </div>
+            </form>
+          </>
+        )}
+      </div>
+
+      {/* Image Lightbox Modal */}
+      {lightbox && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setLightbox(null)}
+        >
+          <div
+            className="relative max-w-3xl max-h-[90vh] bg-white rounded-2xl p-2 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLightbox(null)}
+              className="absolute top-3 right-3 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <img
+              src={lightbox.url}
+              alt={lightbox.label || '圖片預覽'}
+              className="max-h-[82vh] w-auto object-contain rounded-xl"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,556 @@
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Save,
+  RotateCcw,
+  Send,
+  BellRing,
+  Sparkles
+} from 'lucide-react';
+import LineFlexPreview from './LineFlexPreview';
+
+const CATEGORY_TABS = [
+  { id: 'all', label: '全部範本' },
+  { id: 'booking', label: '預約與提醒' },
+  { id: 'self', label: '半自助進場' },
+  { id: 'shop', label: '商城與訂金' }
+];
+
+const SAMPLE_PREVIEW_VARS = {
+  date: '2026-05-10',
+  startTime: '14:00',
+  endTime: '17:00',
+  pax: '2',
+  bookingRef: 'SG26051001',
+  reason: '當日包場公休',
+  orderRef: 'ORD26051001',
+  totalAmount: '680',
+  amount: '450',
+  paymentDeadline: '05/09 12:00',
+  earlyMinutes: '30',
+  note: '請補充匯款後五碼或金額'
+};
+
+const FIELD_LIMITS = {
+  tag_text: 20,
+  title: 40,
+  subtitle: 60,
+  body_text: 300,
+  button_label: 20
+};
+
+export default function LineTemplatesTab({
+  overview,
+  templates,
+  staffRecipients,
+  canSettings,
+  savingReminderKey,
+  onToggleReminder,
+  onSaveTemplate,
+  onResetTemplate,
+  onTestTemplate
+}) {
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [expandedKey, setExpandedKey] = useState('booking_confirm');
+  const [drafts, setDrafts] = useState({});
+  const [selectedStaffByKey, setSelectedStaffByKey] = useState({});
+  const [busyKey, setBusyKey] = useState('');
+  const [feedbackByKey, setFeedbackByKey] = useState({});
+  const activeFieldRef = useRef({ key: '', field: 'body_text', el: null });
+
+  useEffect(() => {
+    const nextDrafts = {};
+    for (const t of templates || []) {
+      nextDrafts[t.template_key] = {
+        is_enabled: Boolean(t.is_enabled),
+        tag_text: t.tag_text ?? t.defaults?.tag_text ?? '',
+        title: t.title ?? t.defaults?.title ?? '',
+        subtitle: t.subtitle ?? t.defaults?.subtitle ?? '',
+        body_text: t.body_text ?? t.defaults?.body_text ?? '',
+        button_label: t.button_label ?? t.defaults?.button_label ?? ''
+      };
+    }
+    setDrafts(nextDrafts);
+  }, [templates]);
+
+  useEffect(() => {
+    if (!staffRecipients?.length) return;
+    setSelectedStaffByKey((prev) => {
+      const next = { ...prev };
+      for (const t of templates || []) {
+        if (!next[t.template_key]) {
+          next[t.template_key] = String(staffRecipients[0].id);
+        }
+      }
+      return next;
+    });
+  }, [staffRecipients, templates]);
+
+  const updateDraftField = (key, field, value) => {
+    setDrafts((prev) => ({
+      ...prev,
+      [key]: {
+        ...(prev[key] || {}),
+        [field]: value
+      }
+    }));
+  };
+
+  const handleInsertVariable = (templateKey, varKey) => {
+    const token = `{${varKey}}`;
+    const active = activeFieldRef.current;
+    const targetField =
+      active.key === templateKey && active.field && active.field !== 'is_enabled'
+        ? active.field
+        : 'body_text';
+
+    const currentVal = String(drafts[templateKey]?.[targetField] || '');
+    const el = active.key === templateKey && active.field === targetField ? active.el : null;
+    const start = el && typeof el.selectionStart === 'number' ? el.selectionStart : currentVal.length;
+    const end = el && typeof el.selectionEnd === 'number' ? el.selectionEnd : currentVal.length;
+    const nextVal = `${currentVal.slice(0, start)}${token}${currentVal.slice(end)}`;
+    const maxLen = FIELD_LIMITS[targetField] || 300;
+
+    if (nextVal.length > maxLen) {
+      setFeedbackByKey((p) => ({
+        ...p,
+        [templateKey]: { type: 'error', text: `欄位已達 ${maxLen} 字上限，無法插入 ${token}` }
+      }));
+      return;
+    }
+
+    updateDraftField(templateKey, targetField, nextVal);
+    if (el) {
+      requestAnimationFrame(() => {
+        el.focus();
+        const pos = start + token.length;
+        try {
+          el.setSelectionRange(pos, pos);
+        } catch {
+          // ignore selection error on detached input
+        }
+      });
+    }
+  };
+
+  const handleSave = async (templateKey) => {
+    const draft = drafts[templateKey];
+    if (!draft) return;
+    setBusyKey(`save:${templateKey}`);
+    setFeedbackByKey((p) => ({ ...p, [templateKey]: null }));
+    try {
+      await onSaveTemplate(templateKey, draft);
+      setFeedbackByKey((p) => ({
+        ...p,
+        [templateKey]: { type: 'success', text: '範本已儲存並即時套用' }
+      }));
+    } catch (err) {
+      setFeedbackByKey((p) => ({
+        ...p,
+        [templateKey]: { type: 'error', text: err?.response?.data?.error || '儲存範本失敗' }
+      }));
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const handleReset = async (templateKey) => {
+    setBusyKey(`reset:${templateKey}`);
+    setFeedbackByKey((p) => ({ ...p, [templateKey]: null }));
+    try {
+      await onResetTemplate(templateKey);
+      setFeedbackByKey((p) => ({
+        ...p,
+        [templateKey]: { type: 'success', text: '已恢復為系統預設文案（保留目前啟用開關）' }
+      }));
+    } catch (err) {
+      setFeedbackByKey((p) => ({
+        ...p,
+        [templateKey]: { type: 'error', text: err?.response?.data?.error || '重設範本失敗' }
+      }));
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const handleTest = async (templateKey) => {
+    const userId = Number(selectedStaffByKey[templateKey]);
+    if (!userId) {
+      setFeedbackByKey((p) => ({
+        ...p,
+        [templateKey]: { type: 'error', text: '請先選擇已綁定 LINE 的員工／測試帳號' }
+      }));
+      return;
+    }
+    setBusyKey(`test:${templateKey}`);
+    setFeedbackByKey((p) => ({ ...p, [templateKey]: null }));
+    try {
+      await onTestTemplate(templateKey, userId, drafts[templateKey]);
+      setFeedbackByKey((p) => ({
+        ...p,
+        [templateKey]: { type: 'success', text: '已傳送測試卡片至選定員工 LINE' }
+      }));
+    } catch (err) {
+      setFeedbackByKey((p) => ({
+        ...p,
+        [templateKey]: { type: 'error', text: err?.response?.data?.error || '測試傳送失敗' }
+      }));
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const filteredTemplates = (templates || []).filter((t) => {
+    if (categoryFilter === 'all') return true;
+    return t.category === categoryFilter;
+  });
+
+  const upcomingRegular = overview?.upcoming_reminder_counts?.regular ?? 0;
+  const upcomingSelf = overview?.upcoming_reminder_counts?.self ?? 0;
+
+  return (
+    <div role="tabpanel" data-testid="line-panel-templates" className="space-y-5">
+      {/* 24h Rolling Reminder Settings Card */}
+      <div className="rounded-2xl border border-[#E5DDD4] bg-white p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-[#3E332B] flex items-center gap-2">
+              <BellRing className="w-4 h-4 text-[#8B5B43]" />
+              <span>預約開始前 24 小時自動提醒（滾動排程）</span>
+            </h2>
+            <p className="text-xs text-[#7D7066] mt-1">
+              系統每 5 分鐘掃描一次未來 24 小時內開始的預約並自動發送一次提醒；若預約建立或完成對帳時距離開場已不足 24 小時，系統將立即補發一次（不會重複傳送）。
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-[#EFE7DE] bg-[#FDFBF7] cursor-pointer">
+            <div className="space-y-1">
+              <div className="text-sm font-semibold text-[#3E332B]">一般日預約 24h 前自動提醒</div>
+              <div className="text-xs text-[#7D7066]">
+                目前未來 24 小時內待提醒：<strong className="text-[#3E332B]">{upcomingRegular}</strong> 筆
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(overview?.line_auto_reminder_regular)}
+              disabled={!canSettings || savingReminderKey === 'regular'}
+              onChange={(e) => onToggleReminder('regular', e.target.checked)}
+              data-testid="line-toggle-reminder-regular"
+              className="mt-1 h-4 w-4 accent-[#8B5B43]"
+            />
+          </label>
+
+          <label className="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-[#EFE7DE] bg-[#FDFBF7] cursor-pointer">
+            <div className="space-y-1">
+              <div className="text-sm font-semibold text-[#3E332B]">半自助日預約 24h 前自動提醒</div>
+              <div className="text-xs text-[#7D7066]">
+                僅針對已對帳或當天現金結帳有效預約，目前待提醒：<strong className="text-[#3E332B]">{upcomingSelf}</strong> 筆
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(overview?.line_auto_reminder_self)}
+              disabled={!canSettings || savingReminderKey === 'self'}
+              onChange={(e) => onToggleReminder('self', e.target.checked)}
+              data-testid="line-toggle-reminder-self"
+              className="mt-1 h-4 w-4 accent-[#8B5B43]"
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Category Filter + 12 Templates Accordion */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {CATEGORY_TABS.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategoryFilter(cat.id)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-full border transition-colors ${
+                  categoryFilter === cat.id
+                    ? 'bg-[#8B5B43] text-white border-[#8B5B43]'
+                    : 'bg-white text-[#5C493D] border-[#DCD2C7] hover:bg-[#F7F1E8]'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+          <div className="text-xs text-[#7D7066]">共 {filteredTemplates.length} 組通知範本</div>
+        </div>
+
+        <div className="space-y-3">
+          {filteredTemplates.map((tpl) => {
+            const key = tpl.template_key;
+            const isOpen = expandedKey === key;
+            const draft = drafts[key] || {};
+            const fb = feedbackByKey[key];
+            const isBusy = busyKey.endsWith(`:${key}`);
+
+            return (
+              <div
+                key={key}
+                data-testid={`line-template-accordion-${key}`}
+                className="rounded-2xl border border-[#E5DDD4] bg-white overflow-hidden"
+              >
+                <button
+                  type="button"
+                  onClick={() => setExpandedKey(isOpen ? '' : key)}
+                  data-testid={`line-template-toggle-open-${key}`}
+                  className="w-full px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-[#FDFBF7]"
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span
+                      className={`text-[11px] px-2 py-0.5 rounded-full font-semibold border ${
+                        draft.is_enabled
+                          ? 'bg-[#E6F4EA] text-[#085E2B] border-[#B7DFC5]'
+                          : 'bg-gray-100 text-gray-600 border-gray-200'
+                      }`}
+                    >
+                      {draft.is_enabled ? '啟用中' : '已停用'}
+                    </span>
+                    <span className="text-sm font-bold text-[#3E332B]">{tpl.name}</span>
+                    <span className="text-xs text-[#8E8075] font-mono">{key}</span>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-xs text-[#7D7066]">
+                    <span className="hidden sm:inline truncate max-w-[260px]">{tpl.description}</span>
+                    {isOpen ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
+                  </div>
+                </button>
+
+                {isOpen && (
+                  <div className="p-4 pt-3 border-t border-[#EFE7DE] bg-[#FDFBF7] grid grid-cols-1 lg:grid-cols-12 gap-5">
+                    <div className="lg:col-span-7 space-y-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#EFE7DE]">
+                        <label className="inline-flex items-center gap-2 text-sm font-semibold text-[#3E332B] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(draft.is_enabled)}
+                            disabled={!canSettings}
+                            onChange={(e) => updateDraftField(key, 'is_enabled', e.target.checked)}
+                            data-testid={`line-tpl-enabled-${key}`}
+                            className="h-4 w-4 accent-[#8B5B43]"
+                          />
+                          <span>啟用此通知範本</span>
+                        </label>
+                        {tpl.global_switch && (
+                          <span className="text-[11px] px-2 py-0.5 rounded bg-[#EFE7DE] text-[#5C493D]">
+                            同步全店開關：{tpl.global_switch}
+                          </span>
+                        )}
+                      </div>
+
+                      {fb && (
+                        <div
+                          data-testid={`line-tpl-feedback-${key}`}
+                          className={`rounded-lg px-3 py-2 text-xs border ${
+                            fb.type === 'error'
+                              ? 'bg-red-50 border-red-200 text-red-700'
+                              : 'bg-[#E6F4EA] border-[#B7DFC5] text-[#085E2B]'
+                          }`}
+                        >
+                          {fb.text}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-[#5C493D] mb-1">
+                            上方標籤（{String(draft.tag_text || '').length}/20）
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={20}
+                            disabled={!canSettings}
+                            value={draft.tag_text || ''}
+                            onFocus={(e) => {
+                              activeFieldRef.current = { key, field: 'tag_text', el: e.target };
+                            }}
+                            onChange={(e) => updateDraftField(key, 'tag_text', e.target.value)}
+                            data-testid={`line-tpl-tag-${key}`}
+                            className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCD2C7] bg-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-[#5C493D] mb-1">
+                            主標題（{String(draft.title || '').length}/40）
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={40}
+                            disabled={!canSettings}
+                            value={draft.title || ''}
+                            onFocus={(e) => {
+                              activeFieldRef.current = { key, field: 'title', el: e.target };
+                            }}
+                            onChange={(e) => updateDraftField(key, 'title', e.target.value)}
+                            data-testid={`line-tpl-title-${key}`}
+                            className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCD2C7] bg-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#5C493D] mb-1">
+                          副標題／摘要（{String(draft.subtitle || '').length}/60）
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={60}
+                          disabled={!canSettings}
+                          value={draft.subtitle || ''}
+                          onFocus={(e) => {
+                            activeFieldRef.current = { key, field: 'subtitle', el: e.target };
+                          }}
+                          onChange={(e) => updateDraftField(key, 'subtitle', e.target.value)}
+                          data-testid={`line-tpl-subtitle-${key}`}
+                          className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCD2C7] bg-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#5C493D] mb-1">
+                          卡片內文（{String(draft.body_text || '').length}/300）
+                        </label>
+                        <textarea
+                          rows={4}
+                          maxLength={300}
+                          disabled={!canSettings}
+                          value={draft.body_text || ''}
+                          onFocus={(e) => {
+                            activeFieldRef.current = { key, field: 'body_text', el: e.target };
+                          }}
+                          onChange={(e) => updateDraftField(key, 'body_text', e.target.value)}
+                          data-testid={`line-tpl-body-${key}`}
+                          className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCD2C7] bg-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#5C493D] mb-1">
+                          按鈕文字（{String(draft.button_label || '').length}/20）
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={20}
+                          disabled={!canSettings}
+                          value={draft.button_label || ''}
+                          onFocus={(e) => {
+                            activeFieldRef.current = { key, field: 'button_label', el: e.target };
+                          }}
+                          onChange={(e) => updateDraftField(key, 'button_label', e.target.value)}
+                          data-testid={`line-tpl-button-${key}`}
+                          className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCD2C7] bg-white"
+                        />
+                      </div>
+
+                      {Array.isArray(tpl.variables) && tpl.variables.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-xs font-semibold text-[#5C493D] flex items-center gap-1">
+                            <Sparkles className="w-3.5 h-3.5 text-[#8B5B43]" />
+                            <span>點擊插入變數（將插入目前焦點欄位或卡片內文）：</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {tpl.variables.map((v) => (
+                              <button
+                                key={v.key}
+                                type="button"
+                                disabled={!canSettings}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => handleInsertVariable(key, v.key)}
+                                data-testid={`line-var-chip-${key}-${v.key}`}
+                                className="px-2.5 py-1 text-xs rounded-full border border-[#DCD2C7] bg-white text-[#5C493D] hover:bg-[#EFE7DE] disabled:opacity-50"
+                              >
+                                {v.label} <span className="font-mono text-[#8B5B43]">{`{${v.key}}`}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="pt-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={!canSettings || isBusy}
+                            onClick={() => handleSave(key)}
+                            data-testid={`line-tpl-save-${key}`}
+                            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#8B5B43] text-white hover:bg-[#744A35] disabled:opacity-50 inline-flex items-center gap-1.5"
+                          >
+                            <Save className="w-3.5 h-3.5" />
+                            <span>儲存範本</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!canSettings || isBusy}
+                            onClick={() => handleReset(key)}
+                            data-testid={`line-tpl-reset-${key}`}
+                            className="px-3 py-2 text-xs font-semibold rounded-lg border border-[#DCD2C7] bg-white text-[#5C493D] hover:bg-[#F7F1E8] disabled:opacity-50 inline-flex items-center gap-1.5"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>恢復預設</span>
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={selectedStaffByKey[key] || ''}
+                            onChange={(e) =>
+                              setSelectedStaffByKey((p) => ({ ...p, [key]: e.target.value }))
+                            }
+                            disabled={!canSettings || !staffRecipients?.length}
+                            data-testid={`line-tpl-test-staff-${key}`}
+                            className="px-2.5 py-1.5 text-xs rounded-lg border border-[#DCD2C7] bg-white max-w-[180px]"
+                          >
+                            {!staffRecipients?.length ? (
+                              <option value="">尚無已綁定 LINE 員工帳號</option>
+                            ) : (
+                              staffRecipients.map((s) => (
+                                <option key={s.id} value={String(s.id)}>
+                                  {s.name || s.line_display_name}（{s.phone || '已綁定'}）
+                                </option>
+                              ))
+                            )}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={!canSettings || isBusy || !staffRecipients?.length}
+                            onClick={() => handleTest(key)}
+                            data-testid={`line-tpl-test-${key}`}
+                            className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[#085E2B] text-[#085E2B] bg-white hover:bg-[#E6F4EA] disabled:opacity-50 inline-flex items-center gap-1"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span>測試傳送</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="lg:col-span-5">
+                      <LineFlexPreview
+                        tagText={draft.tag_text}
+                        title={draft.title}
+                        subtitle={draft.subtitle}
+                        bodyText={draft.body_text}
+                        buttonLabel={draft.button_label}
+                        sampleVars={SAMPLE_PREVIEW_VARS}
+                        category={tpl.category}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
