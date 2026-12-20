@@ -15,7 +15,8 @@ import { getAdminDeviceInfo } from '../utils/deviceParser.js';
 import { log as auditLog } from '../services/audit/auditService.js';
 import { refreshBillingCache, getBookingBill, saveDraft } from '../services/billing/billService.js';
 import { swapBoundaryOptions, toTaipeiDateString, formatTimeHHmm, dateOnly } from '../../../shared/time.js';
-import { resolveEquipmentTerms } from '../../../shared/selfService.js';
+import { resolveEquipmentTerms, ironText } from '../../../shared/selfService.js';
+import { sendSelfServiceFirstCheckinOnce } from '../utils/lineMessaging.js';
 import { computeDayInfo } from '../../../shared/dayType.js';
 import { formatBookingRef } from '../../../shared/receipts.js';
 import { getReservationEntryPass } from '../services/kiosk/entryService.js';
@@ -84,6 +85,7 @@ export async function checkIn(req, res) {
 
       const firstRes = reservations[0];
       const pax = firstRes.pax;
+      const wasAlreadyCheckedIn = Boolean(firstRes.checked_in_at);
 
       if (defer_seating) {
         await tx.reservation.updateMany({
@@ -94,7 +96,16 @@ export async function checkIn(req, res) {
             checked_in_by: staffName
           }
         });
-        return { booking_ref, deferred: true, displaced: [] };
+        return {
+          booking_ref,
+          deferred: true,
+          displaced: [],
+          was_already_checked_in: wasAlreadyCheckedIn,
+          session_date_str: toTaipeiDateString(firstRes.session.session_date),
+          is_self_service: Boolean(firstRes.is_self_service),
+          user_id: firstRes.user_id,
+          final_seats: seats
+        };
       }
 
       if (seats.length > pax) {
@@ -193,9 +204,67 @@ export async function checkIn(req, res) {
         displaced_reservations: allDisplaced.map(d => ({ ...d, new_seats: d.to })),
         warnings: holdRes.warnings || [],
         seat_hold_until: holdRes.seat_hold_until,
-        billing_end_at: holdRes.billing_end_at
+        billing_end_at: holdRes.billing_end_at,
+        was_already_checked_in: wasAlreadyCheckedIn,
+        session_date_str: toTaipeiDateString(firstRes.session.session_date),
+        is_self_service: Boolean(firstRes.is_self_service),
+        user_id: firstRes.user_id,
+        final_seats: seats
       };
     });
+
+    // Best-effort deduped 3-button LINE card when staff manually checks in a self-service booking for the first time
+    if (!result.was_already_checked_in && result.session_date_str) {
+      try {
+        const sDateObj = dateOnly(result.session_date_str);
+        const [dailySetting, user, allDaySessions, equipRows] = await Promise.all([
+          prisma.dailySetting.findUnique({ where: { date: sDateObj } }),
+          prisma.user.findUnique({
+            where: { id: result.user_id },
+            select: { id: true, name: true, line_user_id: true, is_staff_account: true }
+          }),
+          prisma.session.findMany({
+            where: { session_date: sDateObj },
+            select: { end_time: true }
+          }),
+          prisma.bookingEquipment.findMany({ where: { booking_ref } })
+        ]);
+        const isSelfDay = Boolean(dailySetting?.is_self_service || result.is_self_service);
+        if (isSelfDay && user?.line_user_id && !user.line_user_id.startsWith('manual_')) {
+          const until = allDaySessions.length > 0
+            ? allDaySessions.reduce((mx, s) => (s.end_time > mx ? s.end_time : mx), '')
+            : '21:00';
+          const ironStr = ironText({
+            iron_mode: dailySetting?.iron_mode || 'today',
+            iron_date: dailySetting?.iron_date,
+            date: result.session_date_str,
+            today: toTaipeiDateString(new Date())
+          });
+          const boardsByName = new Map();
+          for (const eq of equipRows) {
+            if (!eq || eq.equipment_id === 'bring_own') continue;
+            const label = eq.equipment_name_snapshot || eq.equipment_id;
+            boardsByName.set(label, (boardsByName.get(label) || 0) + (Number(eq.quantity) || 1));
+          }
+          const boards = Array.from(boardsByName.entries()).map(([name, quantity]) => ({ name, quantity }));
+          await sendSelfServiceFirstCheckinOnce(
+            prisma,
+            {
+              booking_ref,
+              session_date: result.session_date_str,
+              seats: result.final_seats || [],
+              zone: '',
+              until,
+              iron_text: ironStr,
+              boards
+            },
+            user
+          );
+        }
+      } catch (lineErr) {
+        console.warn('[floorController.checkIn] first check-in LINE notify failed:', lineErr.message);
+      }
+    }
 
     displayBus.floorChanged();
     return res.json({

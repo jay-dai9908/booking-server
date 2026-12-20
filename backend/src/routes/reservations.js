@@ -1,6 +1,7 @@
 import express from 'express';
 import { createReservation, getAdminReservations, getAdminReservationDetails, getMyReservations, cancelReservation, adminCancelReservation, adminCreateReservation, updateAttendance, archiveReservationRecord, deleteReservationRecord, moveSeat, swapSeats, getSessionSeats, extendReservation, updatePaymentStatus, updateAmount, updateReservationNotes, adminUpdateReservationNotes, getAdminNavBadges, adminQuickLookup, getReservationEntryPassHandler } from '../controllers/reservationController.js';
 import { verifyToken, requireAdmin, requireAnyPermission, requireRegisteredUser } from '../middlewares/authMiddleware.js';
+import { verifySelfWorkToken, extractSelfWorkTokenFromReq } from '../services/selfService/workToken.js';
 
 import { modifyBookingEquipment, adminModifyBookingEquipment } from '../controllers/equipmentController.js';
 import {
@@ -24,7 +25,26 @@ const prepayStaffAuth = [verifyToken, requireAnyPermission(['reservations', 'sho
 router.get('/prepay-options', verifyToken, requireRegisteredUser, getPrepayOptionsHandler);
 router.post('/prepay-quote', verifyToken, requireRegisteredUser, prepayQuoteLimiter, postPrepayQuoteHandler);
 router.patch('/:booking_ref/prepay/remittance', verifyToken, requireRegisteredUser, patchRemittanceLast5Handler);
-router.get('/:booking_ref/entry', verifyToken, requireRegisteredUser, entryPassLimiter, getReservationEntryPassHandler);
+const allowCustomerOrSelfWorkToken = async (req, res, next) => {
+  const scopedToken = extractSelfWorkTokenFromReq(req);
+  if (scopedToken) {
+    const verified = verifySelfWorkToken(scopedToken);
+    if (!verified.valid) {
+      return res.status(401).json({ error: verified.reason === 'expired' ? '連結已過期，請從我的預約開啟' : '無效的連結憑證' });
+    }
+    if (req.params?.booking_ref && verified.ref !== req.params.booking_ref) {
+      return res.status(403).json({ error: '此連結無權存取這筆預約' });
+    }
+    req.selfWorkAuth = { via: 'token', bookingRef: verified.ref };
+    return next();
+  }
+  return verifyToken(req, res, (err) => {
+    if (err) return next(err);
+    return requireRegisteredUser(req, res, next);
+  });
+};
+
+router.get('/:booking_ref/entry', allowCustomerOrSelfWorkToken, entryPassLimiter, getReservationEntryPassHandler);
 
 router.get('/admin/prepays', ...prepayStaffAuth, getAdminPrepaysHandler);
 router.post('/admin/prepays/:booking_ref/verify', ...prepayStaffAuth, verifyAdminPrepayHandler);

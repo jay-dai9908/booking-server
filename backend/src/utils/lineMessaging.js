@@ -2,6 +2,7 @@ import axios from 'axios';
 import crypto from 'node:crypto';
 import prisma from '../prismaClient.js';
 import { toTaipeiDateString } from '../../../shared/time.js';
+import { signSelfWorkToken } from '../services/selfService/workToken.js';
 
 /**
  * Get active LINE Messaging API Channel Access Token
@@ -460,6 +461,7 @@ export const buildBrandFlexMessage = ({
   buttonUrl,
   secondaryButtonLabel,
   secondaryButtonUrl,
+  buttons = null,
   tagText,
   allowSeatRow = false
 }) => {
@@ -594,33 +596,53 @@ export const buildBrandFlexMessage = ({
     }
   };
 
-  if ((buttonLabel && buttonUrl) || (secondaryButtonLabel && secondaryButtonUrl)) {
+  const customButtons = Array.isArray(buttons)
+    ? buttons.filter((b) => b && b.label && b.url)
+    : [];
+
+  if (customButtons.length > 0 || (buttonLabel && buttonUrl) || (secondaryButtonLabel && secondaryButtonUrl)) {
     const footerButtons = [];
-    if (buttonLabel && buttonUrl) {
-      footerButtons.push({
-        type: 'button',
-        style: 'primary',
-        color: '#8B5B43',
-        height: 'sm',
-        action: {
-          type: 'uri',
-          label: buttonLabel,
-          uri: buttonUrl
-        }
+    if (customButtons.length > 0) {
+      customButtons.forEach((btn, idx) => {
+        footerButtons.push({
+          type: 'button',
+          style: btn.style || (idx === 0 ? 'primary' : 'secondary'),
+          color: btn.color || (idx === 0 ? '#8B5B43' : '#EFE6DC'),
+          height: 'sm',
+          action: {
+            type: 'uri',
+            label: btn.label,
+            uri: btn.url
+          }
+        });
       });
-    }
-    if (secondaryButtonLabel && secondaryButtonUrl) {
-      footerButtons.push({
-        type: 'button',
-        style: 'secondary',
-        color: '#EFE6DC',
-        height: 'sm',
-        action: {
-          type: 'uri',
-          label: secondaryButtonLabel,
-          uri: secondaryButtonUrl
-        }
-      });
+    } else {
+      if (buttonLabel && buttonUrl) {
+        footerButtons.push({
+          type: 'button',
+          style: 'primary',
+          color: '#8B5B43',
+          height: 'sm',
+          action: {
+            type: 'uri',
+            label: buttonLabel,
+            uri: buttonUrl
+          }
+        });
+      }
+      if (secondaryButtonLabel && secondaryButtonUrl) {
+        footerButtons.push({
+          type: 'button',
+          style: 'secondary',
+          color: '#EFE6DC',
+          height: 'sm',
+          action: {
+            type: 'uri',
+            label: secondaryButtonLabel,
+            uri: secondaryButtonUrl
+          }
+        });
+      }
     }
     bubbleContents.footer = {
       type: 'box',
@@ -1084,13 +1106,49 @@ export const sendSelfServiceFirstCheckinNotification = async (info, user) => {
     `3. 作品完成後，請連同底板放至「燙豆區」托盤，旁邊放上您的座位號碼牌（${resolvedIronText}）。`
   ];
 
+  let buttons = null;
+  if (info.booking_ref) {
+    let scopedToken = '';
+    try {
+      scopedToken = signSelfWorkToken(info.booking_ref, info.session_date || new Date());
+    } catch {
+      scopedToken = '';
+    }
+    const qs = scopedToken ? `&t=${encodeURIComponent(scopedToken)}` : '';
+    const refEnc = encodeURIComponent(info.booking_ref);
+    buttons = [
+      {
+        label: '打開進場條碼',
+        url: `${frontendUrl}/self-work/${refEnc}?tab=pass${qs}`,
+        style: 'primary',
+        color: '#085E2B'
+      },
+      {
+        label: '選擇作品燙法',
+        url: `${frontendUrl}/self-work/${refEnc}?tab=iron${qs}`,
+        style: 'primary',
+        color: '#8B5B43'
+      },
+      {
+        label: '未完成作品・存版上傳',
+        url: `${frontendUrl}/self-work/${refEnc}?tab=storage${qs}`,
+        style: 'secondary',
+        color: '#EFE6DC'
+      }
+    ];
+  }
+
   const flexMessage = buildBrandFlexMessage({
     title: '報到成功',
     subtitle: `今天可使用到 ${info.until || ''}`,
     bodyText: stepLines.join('\n'),
     infoRows,
-    buttonLabel: '查看我的預約',
-    buttonUrl: `${frontendUrl}/history?tab=bookings`,
+    ...(buttons
+      ? { buttons }
+      : {
+          buttonLabel: '查看我的預約',
+          buttonUrl: `${frontendUrl}/history?tab=bookings`
+        }),
     tagText: '🎉 歡迎進場',
     allowSeatRow: true
   });
@@ -1103,4 +1161,40 @@ export const sendSelfServiceFirstCheckinNotification = async (info, user) => {
     title: '報到成功',
     content: `今天可使用到 ${info.until || ''}`
   });
+};
+
+/**
+ * Shared dedup helper for kiosk & manual staff check-in first-checkin notification.
+ * Skips sending if LineMessageLog already has a sent or skipped_staff self_first_checkin for this booking_ref.
+ */
+export const sendSelfServiceFirstCheckinOnce = async (
+  db = prisma,
+  info = {},
+  user = null,
+  { notifyFn = sendSelfServiceFirstCheckinNotification } = {}
+) => {
+  const ref = info?.booking_ref ? String(info.booking_ref) : '';
+  if (!ref || !user?.line_user_id || user.line_user_id.startsWith('manual_')) {
+    return { skipped: true, reason: 'no_line_or_ref' };
+  }
+
+  if (db?.lineMessageLog?.findFirst) {
+    try {
+      const existing = await db.lineMessageLog.findFirst({
+        where: {
+          booking_ref: ref,
+          event_type: 'self_first_checkin',
+          status: { in: ['sent', 'skipped_staff'] }
+        },
+        select: { id: true, status: true }
+      });
+      if (existing) {
+        return { deduplicated: true, existing_log_id: existing.id };
+      }
+    } catch (err) {
+      console.warn('[lineMessaging] dedup lookup failed:', err.message);
+    }
+  }
+
+  return notifyFn(info, user);
 };

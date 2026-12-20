@@ -6,7 +6,7 @@ import { ensureKioskSetting } from '../selfService/prepayService.js';
 import { getActiveLayoutForDate, lockDaySeats } from '../seating/layoutService.js';
 import { reseatBookings } from '../seating/allocator.js';
 import { applyCheckInRecords } from '../floor/checkInService.js';
-import { sendSelfServiceFirstCheckinNotification } from '../../utils/lineMessaging.js';
+import { sendSelfServiceFirstCheckinOnce } from '../../utils/lineMessaging.js';
 import { activeUserWhere } from '../../utils/userQuery.js';
 import { getDayInfo } from '../calendar/dayType.js';
 
@@ -116,7 +116,7 @@ export async function processKioskAccess(db = prisma, {
   method,
   payload,
   now = new Date(),
-  notifyFn = sendSelfServiceFirstCheckinNotification,
+  notifyFn = undefined,
   reseatFn = reseatBookings
 }) {
   const cleanMethod = method === 'qr' ? 'qr' : (method === 'phone' ? 'phone' : String(method || 'qr'));
@@ -546,12 +546,14 @@ export async function processKioskAccess(db = prisma, {
     userId: txOutcome.user?.id || firstRes.user_id
   });
 
-  // 首次成功進門於交易完成後才推 LINE（推播失敗不影響開門；不看 line_auto_notify_booking）
-  if (txOutcome.isFirstCheckin && typeof notifyFn === 'function') {
+  // 首次成功進門於交易完成後才推 LINE（推播失敗不影響開門；不看 line_auto_notify_booking；與手動報到共用防重發）
+  if (txOutcome.isFirstCheckin && notifyFn !== null) {
     try {
-      await notifyFn(
+      await sendSelfServiceFirstCheckinOnce(
+        db,
         {
           booking_ref: targetRef,
+          session_date: todayStr,
           seats: txOutcome.seats,
           zone: txOutcome.zone,
           open_at: openAt,
@@ -559,7 +561,8 @@ export async function processKioskAccess(db = prisma, {
           iron_text: ironStr,
           boards: txOutcome.boards || []
         },
-        txOutcome.user
+        txOutcome.user,
+        notifyFn ? { notifyFn } : undefined
       );
     } catch (lineErr) {
       console.warn('[accessService] first check-in LINE notify failed:', lineErr.message);
