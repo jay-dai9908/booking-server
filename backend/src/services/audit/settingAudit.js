@@ -32,6 +32,8 @@ export const SETTING_FIELD_LABELS = {
   line_channel_secret: 'LINE Channel Secret',
   line_auto_notify_booking: 'LINE 自動通知預約',
   line_auto_notify_cancel: 'LINE 自動通知取消',
+  line_auto_reminder_regular: '一般日預約前24h提醒',
+  line_auto_reminder_self: '半自助日預約前24h提醒',
   line_skip_staff_auto_notify: '員工帳號略過自動通知',
   line_media_retention_days: 'LINE 圖片保存天數',
   self_work_iron_retention_days: '已完成作品圖片保存天數',

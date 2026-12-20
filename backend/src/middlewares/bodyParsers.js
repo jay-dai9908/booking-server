@@ -6,7 +6,9 @@ export const LARGE_UPLOAD_PATHS = [
   '/api/kiosk/admin/slides',
   '/api/kiosk/admin/firmware',
   '/api/display/admin/slides',
-  '/api/display/admin/settings'
+  '/api/display/admin/settings',
+  '/api/line/admin/assets',
+  '/api/line/admin/conversations'
 ];
 
 /**
@@ -15,12 +17,21 @@ export const LARGE_UPLOAD_PATHS = [
  */
 export function applyBodyParsers(app) {
   const json15mb = express.json({ limit: '15mb' });
+  const json6mb = express.json({ limit: '6mb' });
   const json5mb = express.json({ limit: '5mb' });
   const json4mb = express.json({ limit: '4mb' });
   const json2mb = express.json({ limit: '2mb' });
 
   app.use('/api/kiosk/v1', express.json({ limit: '16kb' }));
   app.use('/api/line/webhook', express.raw({ type: 'application/json', limit: '2mb' }));
+  app.use('/api/line/admin/assets', (req, res, next) => {
+    if (req.method === 'POST') return json6mb(req, res, next);
+    return next();
+  });
+  app.use('/api/line/admin/conversations', (req, res, next) => {
+    if (req.method === 'POST' && /\/reply\/?$/.test(req.path)) return json6mb(req, res, next);
+    return next();
+  });
   app.use('/api/self-works/booking', (req, res, next) => {
     if (req.method === 'POST') return json4mb(req, res, next);
     return next();

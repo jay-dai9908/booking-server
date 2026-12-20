@@ -43,6 +43,8 @@ export const GLOBAL_SETTING_FIELD_GROUPS = {
     'line_channel_secret',
     'line_auto_notify_booking',
     'line_auto_notify_cancel',
+    'line_auto_reminder_regular',
+    'line_auto_reminder_self',
     'line_skip_staff_auto_notify',
     'line_media_retention_days',
     'self_work_iron_retention_days',

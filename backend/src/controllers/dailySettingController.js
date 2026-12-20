@@ -1080,6 +1080,8 @@ export const getGlobalSetting = async (req, res) => {
       business_hours_json: setting.business_hours_json || DEFAULT_BUSINESS_HOURS,
       line_auto_notify_booking: setting.line_auto_notify_booking ?? false,
       line_auto_notify_cancel: setting.line_auto_notify_cancel ?? false,
+      line_auto_reminder_regular: setting.line_auto_reminder_regular ?? false,
+      line_auto_reminder_self: setting.line_auto_reminder_self ?? false,
       line_skip_staff_auto_notify: setting.line_skip_staff_auto_notify ?? true,
       line_media_retention_days: setting.line_media_retention_days ?? 14,
       line_last_webhook_at: setting.line_last_webhook_at ?? null,
@@ -1152,6 +1154,8 @@ const GLOBAL_BOOLEAN_FIELDS = new Set([
   'equipment_discount2_enabled',
   'line_auto_notify_booking',
   'line_auto_notify_cancel',
+  'line_auto_reminder_regular',
+  'line_auto_reminder_self',
   'line_skip_staff_auto_notify',
   'show_shop_button',
   'shop_enabled',
@@ -1280,6 +1284,8 @@ function getEffectiveOldSetting(oldSetting) {
     equipment_discount2_free_hours: oldSetting?.equipment_discount2_free_hours ?? 4,
     line_auto_notify_booking: oldSetting?.line_auto_notify_booking ?? false,
     line_auto_notify_cancel: oldSetting?.line_auto_notify_cancel ?? false,
+    line_auto_reminder_regular: oldSetting?.line_auto_reminder_regular ?? false,
+    line_auto_reminder_self: oldSetting?.line_auto_reminder_self ?? false,
     line_skip_staff_auto_notify: oldSetting?.line_skip_staff_auto_notify ?? true,
     line_media_retention_days: oldSetting?.line_media_retention_days ?? 14,
     self_work_iron_retention_days: oldSetting?.self_work_iron_retention_days ?? 14,
@@ -1425,6 +1431,8 @@ export const updateGlobalSetting = async (req, res) => {
     line_channel_secret,
     line_auto_notify_booking,
     line_auto_notify_cancel,
+    line_auto_reminder_regular,
+    line_auto_reminder_self,
     line_skip_staff_auto_notify,
     line_media_retention_days,
     self_work_iron_retention_days,
@@ -1842,6 +1850,8 @@ export const updateGlobalSetting = async (req, res) => {
     }
     if (line_auto_notify_booking !== undefined) dataToUpdate.line_auto_notify_booking = Boolean(line_auto_notify_booking);
     if (line_auto_notify_cancel !== undefined) dataToUpdate.line_auto_notify_cancel = Boolean(line_auto_notify_cancel);
+    if (line_auto_reminder_regular !== undefined) dataToUpdate.line_auto_reminder_regular = Boolean(line_auto_reminder_regular);
+    if (line_auto_reminder_self !== undefined) dataToUpdate.line_auto_reminder_self = Boolean(line_auto_reminder_self);
     if (line_skip_staff_auto_notify !== undefined) dataToUpdate.line_skip_staff_auto_notify = Boolean(line_skip_staff_auto_notify);
     if (line_media_retention_days !== undefined) {
       const parsedDays = parseStrictInt(line_media_retention_days);
@@ -1949,12 +1959,31 @@ export const updateGlobalSetting = async (req, res) => {
           receipt_footer_text: dataToUpdate.receipt_footer_text !== undefined ? dataToUpdate.receipt_footer_text : '謝謝光臨，作品記得帶回家',
           line_messaging_token: dataToUpdate.line_messaging_token ?? null,
           line_channel_secret: dataToUpdate.line_channel_secret ?? null,
+          line_auto_notify_booking: dataToUpdate.line_auto_notify_booking ?? false,
+          line_auto_notify_cancel: dataToUpdate.line_auto_notify_cancel ?? false,
+          line_auto_reminder_regular: dataToUpdate.line_auto_reminder_regular ?? false,
+          line_auto_reminder_self: dataToUpdate.line_auto_reminder_self ?? false,
           line_skip_staff_auto_notify: dataToUpdate.line_skip_staff_auto_notify ?? true,
           line_media_retention_days: dataToUpdate.line_media_retention_days ?? 14,
           self_work_iron_retention_days: dataToUpdate.self_work_iron_retention_days ?? 14,
           self_work_storage_retention_days: dataToUpdate.self_work_storage_retention_days ?? 30
         }
       });
+
+      const templateSwitchPairs = [
+        ['line_auto_notify_booking', 'booking_confirmed'],
+        ['line_auto_notify_cancel', 'booking_cancelled'],
+        ['line_auto_reminder_regular', 'booking_reminder_1d_regular'],
+        ['line_auto_reminder_self', 'booking_reminder_1d_self']
+      ];
+      for (const [gsField, tplKey] of templateSwitchPairs) {
+        if (dataToUpdate[gsField] !== undefined && tx.lineMessageTemplate?.updateMany) {
+          await tx.lineMessageTemplate.updateMany({
+            where: { template_key: tplKey },
+            data: { is_enabled: dataToUpdate[gsField] }
+          });
+        }
+      }
 
       await logSettingChange(tx, {
         before: auditBefore,
