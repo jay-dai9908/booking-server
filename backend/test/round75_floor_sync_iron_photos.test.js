@@ -11,6 +11,7 @@ import floorRoutes from '../src/routes/floor.js';
 import selfWorkRoutes from '../src/routes/selfWorks.js';
 import { applyBodyParsers } from '../src/middlewares/bodyParsers.js';
 import { runSyncKioskFloorLayout } from '../scripts/sync-kiosk-floor-layout.mjs';
+import { getActiveLayoutForDate } from '../src/services/seating/layoutService.js';
 import { IRON_METHOD_SAMPLE_ROOT } from '../src/services/selfService/ironSampleStorage.js';
 import { purgeExpiredSelfWorkPhotos } from '../src/services/selfService/workMediaRetention.js';
 import { signSelfWorkToken } from '../src/services/selfService/workToken.js';
@@ -272,8 +273,24 @@ test('Round 75: sync-kiosk-floor-layout, moveSeat is_seat_locked, and iron metho
   createdLayoutIds.push(pubRes.created_layout_id);
   const oldAfterPub = await prisma.seatLayout.findUnique({ where: { id: legacyLayout.id } });
   const newAfterPub = await prisma.seatLayout.findUnique({ where: { id: pubRes.created_layout_id } });
-  assert.equal(oldAfterPub.status, 'archived');
+  // Historical layout (effective_from < today) stays published so past dates resolve accurately
+  assert.equal(oldAfterPub.status, 'published');
   assert.equal(newAfterPub.status, 'published');
+  assert.equal((await getActiveLayoutForDate(prisma, '2025-06-01')).id, legacyLayout.id);
+  assert.equal((await getActiveLayoutForDate(prisma, todayStr)).id, newAfterPub.id);
+  assert.equal((await getActiveLayoutForDate(prisma, addDaysYmd(todayStr, 1))).id, newAfterPub.id);
+
+  // Publishing again on the same day archives the same-day layout while preserving historical layout
+  const pubRes2 = await runSyncKioskFloorLayout({ mode: 'publish', client: prisma });
+  assert.ok(pubRes2.created_layout_id);
+  createdLayoutIds.push(pubRes2.created_layout_id);
+  const oldAfterPub2 = await prisma.seatLayout.findUnique({ where: { id: legacyLayout.id } });
+  const firstSameDayAfterPub2 = await prisma.seatLayout.findUnique({ where: { id: pubRes.created_layout_id } });
+  const secondSameDayAfterPub2 = await prisma.seatLayout.findUnique({ where: { id: pubRes2.created_layout_id } });
+  assert.equal(oldAfterPub2.status, 'published');
+  assert.equal(firstSameDayAfterPub2.status, 'archived');
+  assert.equal(secondSameDayAfterPub2.status, 'published');
+  assert.equal((await getActiveLayoutForDate(prisma, todayStr)).id, pubRes2.created_layout_id);
 
   const demoDry = await runSyncKioskFloorLayout({ mode: 'dry-run', useDemoCodes: true, client: prisma });
   assert.equal(demoDry.counts.seats, 40);

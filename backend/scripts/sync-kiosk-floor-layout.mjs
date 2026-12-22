@@ -1,10 +1,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import prisma from '../src/prismaClient.js';
+import dotenv from 'dotenv';
 import { buildFloorMap } from '../../shared/floorMap.js';
 import { dateOnly, toTaipeiDateString } from '../../shared/time.js';
-import displayBus from '../src/services/display/displayBus.js';
+
+dotenv.config({ path: fileURLToPath(new URL('../.env', import.meta.url)) });
+
+const { default: prisma } = await import('../src/prismaClient.js');
+const { default: displayBus } = await import('../src/services/display/displayBus.js');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -539,7 +543,7 @@ export async function runSyncKioskFloorLayout({
       }
 
       await tx.seatLayout.updateMany({
-        where: { status: 'published' },
+        where: { status: 'published', effective_from: effDate },
         data: { status: 'archived' }
       });
     }
