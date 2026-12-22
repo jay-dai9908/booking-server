@@ -47,15 +47,15 @@ export default function PriceCard({
 
     return (
       <div
-        className={`grid overflow-hidden rounded-[18px] border border-sg-line bg-sg-paper shadow-sg-card ${className}`}
+        className={`flex flex-col w-full min-w-0 max-w-full overflow-hidden rounded-[18px] border border-sg-line bg-sg-paper shadow-sg-card ${className}`}
       >
         <div
-          className={`flex items-center justify-between gap-2 px-[14px] py-[9px] ${
+          className={`flex items-center justify-between gap-2 min-w-0 px-[14px] py-[9px] ${
             isWeekend || isSpecial ? 'bg-sg-peach-soft' : 'bg-sg-brown-soft'
           }`}
         >
           <span
-            className={`text-[12.5px] font-bold ${
+            className={`min-w-0 flex-1 break-words leading-snug text-[12.5px] font-bold ${
               isWeekend || isSpecial ? 'text-sg-peach-ink' : 'text-sg-brown'
             }`}
           >
@@ -66,16 +66,16 @@ export default function PriceCard({
               type="button"
               onClick={handleOpenInfo}
               aria-label="價格說明"
-              className="-mr-2 h-11 w-11 grid place-items-center rounded-full text-sg-muted hover:text-sg-ink transition active:scale-[0.98]"
+              className="-mr-2 h-11 w-11 shrink-0 grid place-items-center rounded-full text-sg-muted hover:text-sg-ink transition active:scale-[0.98]"
             >
               <Info className="w-4 h-4" strokeWidth={2} />
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-2">
+        <div className="grid grid-cols-2 min-w-0">
           {/* 計時 */}
-          <div className="grid gap-px px-[14px] py-3">
+          <div className="grid gap-px min-w-0 px-[14px] py-3">
             <span className="flex items-center gap-1 text-[12px] font-bold text-sg-muted whitespace-nowrap">
               <Clock className="w-[14px] h-[14px]" strokeWidth={2} />
               計時
@@ -93,7 +93,7 @@ export default function PriceCard({
           </div>
 
           {/* 當日不限時暢玩 */}
-          <div className="grid gap-px px-[14px] py-3 border-l border-sg-line">
+          <div className="grid gap-px min-w-0 px-[14px] py-3 border-l border-sg-line">
             <span className="flex items-center gap-1 text-[12px] font-bold text-sg-muted whitespace-nowrap">
               <Sparkles className="w-[14px] h-[14px]" strokeWidth={2} />
               當日不限時暢玩
@@ -176,15 +176,15 @@ export default function PriceCard({
 
   return (
     <div
-      className={`grid overflow-hidden rounded-[18px] border border-sg-line bg-sg-paper shadow-sg-card ${className}`}
+      className={`flex flex-col w-full min-w-0 max-w-full overflow-hidden rounded-[18px] border border-sg-line bg-sg-paper shadow-sg-card ${className}`}
     >
       <div
-        className={`flex items-center justify-between gap-2 px-[14px] py-[9px] ${
+        className={`flex items-center justify-between gap-2 min-w-0 px-[14px] py-[9px] ${
           isPinkHeader ? 'bg-sg-peach-soft' : 'bg-sg-brown-soft'
         }`}
       >
         <span
-          className={`text-[12.5px] font-bold min-w-0 truncate ${
+          className={`text-[12.5px] font-bold min-w-0 flex-1 break-words leading-snug ${
             isPinkHeader ? 'text-sg-peach-ink' : 'text-sg-brown'
           }`}
         >
@@ -200,9 +200,9 @@ export default function PriceCard({
         </Button>
       </div>
 
-      <div className="grid grid-cols-2">
+      <div className="grid grid-cols-2 min-w-0">
         {/* 計時 */}
-        <div className="grid gap-px px-[14px] py-3">
+        <div className="grid gap-px min-w-0 px-[14px] py-3">
           <span className="flex items-center gap-1 text-[12px] font-bold text-sg-muted whitespace-nowrap">
             <Clock className="w-[14px] h-[14px]" strokeWidth={2} />
             計時
@@ -220,7 +220,7 @@ export default function PriceCard({
         </div>
 
         {/* 當日不限時暢玩 */}
-        <div className="grid gap-px px-[14px] py-3 border-l border-sg-line">
+        <div className="grid gap-px min-w-0 px-[14px] py-3 border-l border-sg-line">
           <span className="flex items-center gap-1 text-[12px] font-bold text-sg-muted whitespace-nowrap">
             <Sparkles className="w-[14px] h-[14px]" strokeWidth={2} />
             當日不限時暢玩
@@ -238,9 +238,9 @@ export default function PriceCard({
         </div>
       </div>
 
-      <div className="text-[12px] text-sg-muted px-[14px] pt-2 pb-[10px] border-t border-dashed border-sg-line grid gap-1">
-        <div className="flex items-center justify-between gap-2">
-          <span>每位都附傳統拼豆板、豆子無限使用</span>
+      <div className="min-w-0 text-[12px] text-sg-muted px-[14px] pt-2 pb-[10px] border-t border-dashed border-sg-line grid gap-1">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <span className="min-w-0">每位都附傳統拼豆板、豆子無限使用</span>
           {handleOpenInfo && !hasSelfPricing && (
             <button
               type="button"
@@ -252,8 +252,8 @@ export default function PriceCard({
           )}
         </div>
         {hasSelfPricing && (
-          <div data-testid="price-card-self-note" className="flex items-center justify-between gap-2 text-[12px]">
-            <span>
+          <div data-testid="price-card-self-note" className="flex items-center justify-between gap-2 min-w-0 text-[12px]">
+            <span className="min-w-0">
               半自助日不限時：平日 {selfWdCap != null ? formatMoney(selfWdCap) : '—'} · 假日 {selfWeCap != null ? formatMoney(selfWeCap) : '—'}
             </span>
             {handleOpenInfo && (
