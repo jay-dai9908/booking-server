@@ -18,6 +18,7 @@ import FloorGuideMap from '../common/FloorGuideMap';
 import { toTaipeiDateString } from '../../../../shared/time.js';
 import { safeHttpUrl } from '../../../../shared/safeUrl.js';
 import {
+  CAROUSEL_SLOT_KEYS,
   DEFAULT_GUIDE_CONFIG,
   SELF_GUIDE_SLOT_MAP,
   buildEmptyPublicSelfGuide,
@@ -345,6 +346,9 @@ export default function EntryPassCard({
   const phoneDisplay = rawPhone ? formatPhone(rawPhone) : '';
   const guideAssets = selfGuide?.assets || {};
   const guideConfig = { ...DEFAULT_GUIDE_CONFIG, ...(selfGuide?.guide_config || {}) };
+  const hiddenSlots = Array.isArray(guideConfig.hidden_slots) ? guideConfig.hidden_slots : [];
+  const hiddenSlotSet = new Set(hiddenSlots);
+  const hasVisibleCarouselSlots = CAROUSEL_SLOT_KEYS.some((k) => !hiddenSlotSet.has(k));
   const kioskScannerUrl = resolveSelfGuideAssetUrl(guideAssets['IMG-06']);
   const kioskSpec = SELF_GUIDE_SLOT_MAP['IMG-06'];
 
@@ -407,7 +411,7 @@ export default function EntryPassCard({
           </div>
         )}
 
-        {kioskScannerUrl && (
+        {kioskScannerUrl && !hiddenSlotSet.has('IMG-06') && (
           <div className="w-full pt-3 border-t border-[#DFDDD7] grid gap-2 text-left">
             <div className="text-[13.5px] font-bold text-[#1C1A18]">報到機掃碼口長這樣</div>
             <button
@@ -617,12 +621,15 @@ export default function EntryPassCard({
           )}
 
           {/* Band 3: 5 步驟實景輪播（步驟 3 內嵌 PixDotDot 教學） */}
-          <div className="p-4 min-w-0">
-            <SelfGuidePhotoCarousel
-              assets={guideAssets}
-              smartBoardGuideEnabled={guideConfig.smart_board_guide_enabled}
-            />
-          </div>
+          {hasVisibleCarouselSlots && (
+            <div className="p-4 min-w-0">
+              <SelfGuidePhotoCarousel
+                assets={guideAssets}
+                smartBoardGuideEnabled={guideConfig.smart_board_guide_enabled}
+                hiddenSlots={hiddenSlots}
+              />
+            </div>
+          )}
 
           {/* Band 4: 店內實用小抄（Wi-Fi / 燙豆取件 / 5F 外部路線圖） */}
           <div className="p-4 min-w-0">

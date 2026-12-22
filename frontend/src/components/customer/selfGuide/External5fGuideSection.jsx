@@ -9,13 +9,16 @@ import SelfGuideLightbox from './SelfGuideLightbox';
 
 export default function External5fGuideSection({
   assets = {},
-  foodRule = DEFAULT_GUIDE_CONFIG.food_rule
+  foodRule = DEFAULT_GUIDE_CONFIG.food_rule,
+  hiddenSlots = []
 }) {
   const [lightboxItem, setLightboxItem] = useState(null);
   const resolvedFoodRule =
     typeof foodRule === 'string' && foodRule.trim()
       ? foodRule.trim()
       : DEFAULT_GUIDE_CONFIG.food_rule;
+  const hiddenSet = new Set(Array.isArray(hiddenSlots) ? hiddenSlots : []);
+  const visibleExtKeys = EXT_5F_SLOT_KEYS.filter((k) => !hiddenSet.has(k));
 
   return (
     <div className="grid gap-2.5 text-[13px] text-[#524D48] leading-relaxed min-w-0 max-w-full">
@@ -109,39 +112,42 @@ export default function External5fGuideSection({
         <div>• <strong className="text-[#1C1A18]">飲食規定：</strong>{resolvedFoodRule}</div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5 pt-1" data-testid="external-5f-photo-grid">
-        {EXT_5F_SLOT_KEYS.map((slotKey, idx) => {
-          const spec = SELF_GUIDE_SLOT_MAP[slotKey];
-          const src = resolveSelfGuideAssetUrl(assets?.[slotKey]) || spec.defaultAsset;
-          return (
-            <button
-              key={slotKey}
-              type="button"
-              data-testid={`ext-5f-photo-${slotKey}`}
-              aria-label={`放大檢視 ${spec.title}`}
-              onClick={() =>
-                setLightboxItem({
-                  title: spec.title,
-                  imageUrl: src,
-                  imageAlt: spec.title,
-                  caption: spec.customerCaption
-                })
-              }
-              className={`${idx === 0 ? 'col-span-2' : ''} p-0 border-0 bg-transparent text-left grid gap-1.5 group`}
-            >
-              <img
-                src={src}
-                alt={spec.title}
-                loading="lazy"
-                className="w-full aspect-square object-cover rounded-[8px] border border-[#DFDDD7] group-hover:border-[#7D4226] bg-[#F7F7F5] block"
-              />
-              <span className="text-[12px] font-bold text-[#1C1A18] leading-snug">
-                {spec.shortTitle}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {visibleExtKeys.length > 0 && (
+        <div className="grid grid-cols-2 gap-2.5 pt-1" data-testid="external-5f-photo-grid">
+          {visibleExtKeys.map((slotKey, idx) => {
+            const spec = SELF_GUIDE_SLOT_MAP[slotKey];
+            const src = resolveSelfGuideAssetUrl(assets?.[slotKey]) || spec.defaultAsset;
+            const spanFull = visibleExtKeys.length === 1 || (visibleExtKeys.length === 3 && idx === 0);
+            return (
+              <button
+                key={slotKey}
+                type="button"
+                data-testid={`ext-5f-photo-${slotKey}`}
+                aria-label={`放大檢視 ${spec.title}`}
+                onClick={() =>
+                  setLightboxItem({
+                    title: spec.title,
+                    imageUrl: src,
+                    imageAlt: spec.title,
+                    caption: spec.customerCaption
+                  })
+                }
+                className={`${spanFull ? 'col-span-2' : ''} p-0 border-0 bg-transparent text-left grid gap-1.5 group`}
+              >
+                <img
+                  src={src}
+                  alt={spec.title}
+                  loading="lazy"
+                  className="w-full aspect-square object-cover rounded-[8px] border border-[#DFDDD7] group-hover:border-[#7D4226] bg-[#F7F7F5] block"
+                />
+                <span className="text-[12px] font-bold text-[#1C1A18] leading-snug">
+                  {spec.shortTitle}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <SelfGuideLightbox
         open={Boolean(lightboxItem)}

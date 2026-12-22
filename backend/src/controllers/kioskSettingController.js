@@ -10,6 +10,19 @@ import {
   extractSelfRuleConfig
 } from '../../../shared/selfService.js';
 
+export const VALID_GUIDE_SLOT_KEYS = Object.freeze([
+  'IMG-01',
+  'IMG-02',
+  'IMG-03',
+  'IMG-04',
+  'IMG-05',
+  'IMG-06',
+  'EXT-01',
+  'EXT-02',
+  'EXT-03'
+]);
+const VALID_GUIDE_SLOT_SET = new Set(VALID_GUIDE_SLOT_KEYS);
+
 export const DEFAULT_GUIDE_CONFIG = Object.freeze({
   wifi_ssid: '',
   wifi_password: '',
@@ -17,12 +30,28 @@ export const DEFAULT_GUIDE_CONFIG = Object.freeze({
   food_rule: '可攜帶味道不要太重的食物與飲料。',
   smart_board_guide_enabled: true,
   external_5f_guide_enabled: true,
+  hidden_slots: [],
   ...DEFAULT_SELF_RULE_CONFIG
 });
 
 const GUIDE_STRING_KEYS = ['wifi_ssid', 'wifi_password', 'iron_pickup_note', 'food_rule', ...SELF_RULE_CONFIG_KEYS];
 const GUIDE_BOOL_KEYS = ['smart_board_guide_enabled', 'external_5f_guide_enabled'];
-const GUIDE_ALLOWED_KEYS = new Set([...GUIDE_STRING_KEYS, ...GUIDE_BOOL_KEYS]);
+const GUIDE_ALLOWED_KEYS = new Set([...GUIDE_STRING_KEYS, ...GUIDE_BOOL_KEYS, 'hidden_slots']);
+
+function normalizeHiddenSlots(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (VALID_GUIDE_SLOT_SET.has(trimmed) && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
 
 /**
  * 將資料庫 guide_config_json 與預設值安全合併
@@ -48,6 +77,7 @@ export function mergeGuideConfig(raw) {
       typeof src.external_5f_guide_enabled === 'boolean'
         ? src.external_5f_guide_enabled
         : DEFAULT_GUIDE_CONFIG.external_5f_guide_enabled,
+    hidden_slots: normalizeHiddenSlots(src.hidden_slots),
     ...extractSelfRuleConfig(src)
   };
 }
@@ -78,6 +108,26 @@ export function validateGuideConfigPatch(input) {
         return { error: `${key} 必須為布林值` };
       }
       patch[key] = val;
+    } else if (key === 'hidden_slots') {
+      if (!Array.isArray(val)) {
+        return { error: 'hidden_slots 必須為陣列' };
+      }
+      const seen = new Set();
+      const cleaned = [];
+      for (const item of val) {
+        if (typeof item !== 'string') {
+          return { error: 'hidden_slots 元素必須為槽位代號字串' };
+        }
+        const trimmed = item.trim();
+        if (!VALID_GUIDE_SLOT_SET.has(trimmed)) {
+          return { error: `hidden_slots 包含不合法的槽位代號：${trimmed || '(空字串)'}` };
+        }
+        if (!seen.has(trimmed)) {
+          seen.add(trimmed);
+          cleaned.push(trimmed);
+        }
+      }
+      patch.hidden_slots = cleaned;
     }
   }
   return { patch };

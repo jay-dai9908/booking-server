@@ -85,7 +85,11 @@ export default function StorePracticalAccordion({
               <span>洗手間、垃圾桶（5F 外部路線圖）與飲食規定</span>
             </summary>
             <div className="pb-3.5 pl-6">
-              <External5fGuideSection assets={assets} foodRule={cfg.food_rule} />
+              <External5fGuideSection
+                assets={assets}
+                foodRule={cfg.food_rule}
+                hiddenSlots={Array.isArray(cfg.hidden_slots) ? cfg.hidden_slots : []}
+              />
             </div>
           </details>
         )}

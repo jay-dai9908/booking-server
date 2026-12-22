@@ -7,6 +7,7 @@ import SelfGuideLightbox from './SelfGuideLightbox';
 import { safeHttpUrl } from '../../../../../shared/safeUrl.js';
 import { resolveSelfServiceRuleTexts } from '../../../../../shared/selfService.js';
 import {
+  CAROUSEL_SLOT_KEYS,
   DEFAULT_GUIDE_CONFIG,
   SELF_GUIDE_SLOT_MAP,
   buildEmptyPublicSelfGuide,
@@ -25,6 +26,9 @@ export default function SelfServiceGuideContent({
 
   const data = guideData || buildEmptyPublicSelfGuide();
   const guideConfig = { ...DEFAULT_GUIDE_CONFIG, ...(data?.guide_config || {}) };
+  const hiddenSlots = Array.isArray(guideConfig.hidden_slots) ? guideConfig.hidden_slots : [];
+  const hiddenSlotSet = new Set(hiddenSlots);
+  const hasVisibleCarouselSlots = CAROUSEL_SLOT_KEYS.some((k) => !hiddenSlotSet.has(k));
   const assets = data?.assets || {};
   const store = data?.store || {};
   const kioskScannerUrl = resolveSelfGuideAssetUrl(assets['IMG-06']);
@@ -111,7 +115,7 @@ export default function SelfServiceGuideContent({
                 <li>若預約人已經在店內，點進手機「我的預約」也能查看到座位號。</li>
               </ul>
 
-              {kioskScannerUrl && (
+              {kioskScannerUrl && !hiddenSlotSet.has('IMG-06') && (
                 <div className="pt-2 border-t border-[#DFDDD7] grid gap-2">
                   <div className="text-[13px] font-bold text-[#1C1A18]">報到機掃碼口與螢幕位置</div>
                   <button
@@ -171,13 +175,16 @@ export default function SelfServiceGuideContent({
 
           {/* 5 步實景輪播（含 PixDotDot）、實用小抄（含 5F 路線圖）、門市聯絡 */}
           <div className="rounded-[14px] border border-[#DFDDD7] bg-white divide-y divide-[#DFDDD7] overflow-hidden min-w-0">
-            <div className="p-4 min-w-0">
-              <SelfGuidePhotoCarousel
-                assets={assets}
-                smartBoardGuideEnabled={guideConfig.smart_board_guide_enabled}
-                title="進門後 5 個重點實景圖"
-              />
-            </div>
+            {hasVisibleCarouselSlots && (
+              <div className="p-4 min-w-0">
+                <SelfGuidePhotoCarousel
+                  assets={assets}
+                  smartBoardGuideEnabled={guideConfig.smart_board_guide_enabled}
+                  hiddenSlots={hiddenSlots}
+                  title="進門後 5 個重點實景圖"
+                />
+              </div>
+            )}
 
             <div className="p-4 min-w-0">
               <StorePracticalAccordion

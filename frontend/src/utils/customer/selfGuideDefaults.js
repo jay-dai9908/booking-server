@@ -11,6 +11,7 @@ export const DEFAULT_GUIDE_CONFIG = Object.freeze({
   food_rule: '可攜帶味道不要太重的食物與飲料。',
   smart_board_guide_enabled: true,
   external_5f_guide_enabled: true,
+  hidden_slots: [],
   ...DEFAULT_SELF_RULE_CONFIG
 });
 
@@ -238,7 +239,8 @@ export async function fetchPublicSelfGuide({ force = false } = {}) {
       const normalized = {
         guide_config: {
           ...DEFAULT_GUIDE_CONFIG,
-          ...(d.guide_config && typeof d.guide_config === 'object' ? d.guide_config : {})
+          ...(d.guide_config && typeof d.guide_config === 'object' ? d.guide_config : {}),
+          hidden_slots: Array.isArray(d.guide_config?.hidden_slots) ? d.guide_config.hidden_slots : []
         },
         assets: d.assets && typeof d.assets === 'object' ? d.assets : {},
         store: {

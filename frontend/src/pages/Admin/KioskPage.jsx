@@ -178,6 +178,7 @@ export default function KioskPage() {
   const [loadingGuideAssets, setLoadingGuideAssets] = useState(false);
   const [uploadingGuideSlot, setUploadingGuideSlot] = useState('');
   const [deletingGuideSlot, setDeletingGuideSlot] = useState('');
+  const [togglingGuideSlot, setTogglingGuideSlot] = useState('');
 
   const [notice, setNotice] = useState(null);
 
@@ -719,7 +720,8 @@ export default function KioskPage() {
           iron_pickup_note: String(guideForm.iron_pickup_note || '').trim(),
           food_rule: String(guideForm.food_rule || '').trim(),
           smart_board_guide_enabled: Boolean(guideForm.smart_board_guide_enabled),
-          external_5f_guide_enabled: Boolean(guideForm.external_5f_guide_enabled)
+          external_5f_guide_enabled: Boolean(guideForm.external_5f_guide_enabled),
+          hidden_slots: Array.isArray(guideForm.hidden_slots) ? guideForm.hidden_slots : []
         }
       });
       invalidatePublicSelfGuideCache();
@@ -823,6 +825,44 @@ export default function KioskPage() {
       showNotice('error', err.response?.data?.message || err.response?.data?.error || `移除 ${slotKey} 失敗`);
     } finally {
       setDeletingGuideSlot('');
+    }
+  };
+
+  const handleToggleGuideSlotVisibility = async (slotKey) => {
+    const currentHidden = Array.isArray(guideForm.hidden_slots) ? guideForm.hidden_slots : [];
+    const isCurrentlyHidden = currentHidden.includes(slotKey);
+    const nextHidden = isCurrentlyHidden
+      ? currentHidden.filter((k) => k !== slotKey)
+      : [...currentHidden, slotKey];
+    setTogglingGuideSlot(slotKey);
+    try {
+      const res = await api.put('/kiosk/settings', {
+        guide_config_json: { hidden_slots: nextHidden }
+      });
+      const updatedGuide = res.data?.setting?.guide_config;
+      const resolvedHidden = Array.isArray(updatedGuide?.hidden_slots) ? updatedGuide.hidden_slots : nextHidden;
+      setGuideForm((prev) => ({
+        ...prev,
+        ...(updatedGuide && typeof updatedGuide === 'object' ? updatedGuide : {}),
+        hidden_slots: resolvedHidden
+      }));
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              settings: {
+                ...prev.settings,
+                guide_config: updatedGuide || { ...(prev.settings?.guide_config || {}), hidden_slots: resolvedHidden }
+              }
+            }
+          : prev
+      );
+      invalidatePublicSelfGuideCache();
+      showNotice('success', isCurrentlyHidden ? `已於前台顯示 ${slotKey}` : `已於前台隱藏 ${slotKey}`);
+    } catch (err) {
+      showNotice('error', err.response?.data?.error || `切換 ${slotKey} 顯示狀態失敗`);
+    } finally {
+      setTogglingGuideSlot('');
     }
   };
 
@@ -2142,13 +2182,17 @@ export default function KioskPage() {
                           : spec.defaultAsset || '';
                         const isUploading = uploadingGuideSlot === spec.slot_key;
                         const isDeleting = deletingGuideSlot === spec.slot_key;
+                        const isHidden = (Array.isArray(guideForm.hidden_slots) ? guideForm.hidden_slots : []).includes(spec.slot_key);
+                        const isTogglingVis = togglingGuideSlot === spec.slot_key;
 
                         return (
                           <article
                             key={spec.slot_key}
                             data-testid={`guide-asset-card-${spec.slot_key}`}
                             className={`rounded-xl border p-3.5 flex flex-col gap-2.5 ${
-                              isUploaded
+                              isHidden
+                                ? 'border-stone-300 bg-stone-50 opacity-85'
+                                : isUploaded
                                 ? 'border-emerald-300 bg-emerald-50/40'
                                 : 'border-stone-200 bg-white'
                             }`}
@@ -2157,15 +2201,32 @@ export default function KioskPage() {
                               <span className="font-mono text-xs font-extrabold text-sg-brown">
                                 {spec.slot_key}
                               </span>
-                              <span
-                                className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
-                                  spec.priority === 'P0'
-                                    ? 'bg-rose-50 text-rose-800 border-rose-200'
-                                    : 'bg-amber-50 text-amber-800 border-amber-200'
-                                }`}
-                              >
-                                {isUploaded ? '已自訂上傳' : spec.priorityLabel}
-                              </span>
+                              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                                <button
+                                  type="button"
+                                  disabled={isTogglingVis}
+                                  aria-pressed={!isHidden}
+                                  data-testid={`guide-slot-toggle-${spec.slot_key}`}
+                                  onClick={() => handleToggleGuideSlotVisibility(spec.slot_key)}
+                                  className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border transition disabled:opacity-50 ${
+                                    isHidden
+                                      ? 'bg-stone-200 text-stone-700 border-stone-300 hover:bg-stone-300'
+                                      : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                  }`}
+                                >
+                                  {isHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                                  <span>{isHidden ? '已隱藏' : '前台顯示'}</span>
+                                </button>
+                                <span
+                                  className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                                    spec.priority === 'P0'
+                                      ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                                  }`}
+                                >
+                                  {isUploaded ? '已自訂上傳' : spec.priorityLabel}
+                                </span>
+                              </div>
                             </div>
 
                             <h3 className="text-sm font-bold text-stone-800 leading-snug">{spec.title}</h3>

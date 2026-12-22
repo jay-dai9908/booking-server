@@ -72,6 +72,7 @@ function SlotIllustrationSvg({ slotKey }) {
 export default function SelfGuidePhotoCarousel({
   assets = {},
   smartBoardGuideEnabled = true,
+  hiddenSlots = [],
   title = '店內實景看圖照著做'
 }) {
   const trackRef = useRef(null);
@@ -81,7 +82,15 @@ export default function SelfGuidePhotoCarousel({
   const [statusText, setStatusText] = useState('');
   const [lightboxItem, setLightboxItem] = useState(null);
 
-  const total = CAROUSEL_SLOT_KEYS.length;
+  const hiddenSet = new Set(Array.isArray(hiddenSlots) ? hiddenSlots : []);
+  const visibleKeys = CAROUSEL_SLOT_KEYS.filter((k) => !hiddenSet.has(k));
+  const total = visibleKeys.length;
+
+  useEffect(() => {
+    if (total > 0 && activeIdx >= total) {
+      setActiveIdx(total - 1);
+    }
+  }, [activeIdx, total]);
 
   const getSlideWidth = useCallback(() => {
     const track = trackRef.current;
@@ -142,6 +151,10 @@ export default function SelfGuidePhotoCarousel({
     };
   }, [getSlideWidth, syncSlideState]);
 
+  if (total === 0) {
+    return null;
+  }
+
   return (
     <section
       aria-roledescription="carousel"
@@ -182,7 +195,7 @@ export default function SelfGuidePhotoCarousel({
         aria-label="實景步驟圖片"
         className="sg-carousel-track"
       >
-        {CAROUSEL_SLOT_KEYS.map((slotKey, idx) => {
+        {visibleKeys.map((slotKey, idx) => {
           const spec = SELF_GUIDE_SLOT_MAP[slotKey];
           const uploadedUrl = resolveSelfGuideAssetUrl(assets?.[slotKey]);
           return (
@@ -294,7 +307,7 @@ export default function SelfGuidePhotoCarousel({
       </p>
 
       <nav className="flex items-center justify-center gap-1 mt-2.5" aria-label="選擇實景步驟圖片">
-        {CAROUSEL_SLOT_KEYS.map((slotKey, idx) => {
+        {visibleKeys.map((slotKey, idx) => {
           const isCurrent = idx === activeIdx;
           return (
             <button
