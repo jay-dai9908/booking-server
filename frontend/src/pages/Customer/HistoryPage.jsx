@@ -71,6 +71,18 @@ function isTodayReservation(res, now = new Date()) {
   return formatYMD(rawDate) === taipeiToday(now);
 }
 
+function isSelfEntryCleared(r) {
+  if (!r) return false;
+  return (
+    r.prepay?.status === 'verified' ||
+    r.prepay?.status === 'pay_at_store' ||
+    r.billing?.status === 'paid' ||
+    r.billing?.status === 'waived' ||
+    r.billing_status === 'paid' ||
+    r.billing_status === 'waived'
+  );
+}
+
 function formatBoardDetails(e, resStartTime, discountConfig = null) {
   let startT = '';
   let endT = '';
@@ -704,6 +716,29 @@ export default function HistoryPage() {
               )}
             </>
           )}
+          {r.is_self_service && r.status !== 'cancelled' && !r.prepay && isSelfEntryCleared(r) && (
+            isTodayReservation(r, serverNow) ? (
+              <EntryPassCard
+                bookingRef={r.booking_ref}
+                reservation={r}
+                customerPhone={user?.phone || r.customer_phone}
+                globalSettings={globalSettings}
+                onCheckInSuccess={fetchReservations}
+                onRefreshParent={() => fetchReservations({ silent: true })}
+                onCopyCompanionGuide={handleCopyCompanionGuide}
+              />
+            ) : (
+              <Card data-testid="history-prepay-verified" className="bg-sg-sage-soft border border-sg-sage/50" gap={6}>
+                <div className="text-[15px] font-bold text-sg-sage-ink">付款已確認</div>
+                <div className="text-[14px] font-bold text-sg-ink">
+                  當天 {r.self_info?.open_at || ''} 起可進場
+                </div>
+                <div className="text-[12.5px] text-sg-muted">
+                  預約 {r.start_time} 開始，最早可提前 {r.self_info?.early_minutes ?? 30} 分鐘。進場 QR 到時候會出現在這裡。
+                </div>
+              </Card>
+            )
+          )}
 
           {/* 2. Note Card */}
           <Card gap={6}>
@@ -1245,10 +1280,7 @@ export default function HistoryPage() {
                                   當天現場現金結帳 · 現場應付現金 {formatMoney(r.prepay.amount_due ?? r.total_amount ?? 0)}
                                 </div>
                               )}
-                              {(r.prepay?.status === 'verified' ||
-                                r.prepay?.status === 'pay_at_store' ||
-                                r.billing_status === 'paid' ||
-                                r.billing_status === 'waived') && (
+                              {isSelfEntryCleared(r) && (
                                 <EntryPassCard
                                   bookingRef={r.booking_ref}
                                   reservation={r}
@@ -1550,10 +1582,7 @@ export default function HistoryPage() {
                               當天現場現金結帳 · 現場應付現金 {formatMoney(r.prepay.amount_due ?? r.total_amount ?? 0)}
                             </div>
                           )}
-                          {(r.prepay?.status === 'verified' ||
-                            r.prepay?.status === 'pay_at_store' ||
-                            r.billing_status === 'paid' ||
-                            r.billing_status === 'waived') && (
+                          {isSelfEntryCleared(r) && (
                             <EntryPassCard
                               bookingRef={r.booking_ref}
                               reservation={r}

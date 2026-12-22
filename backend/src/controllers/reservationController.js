@@ -2830,6 +2830,7 @@ export const adminCreateReservation = async (req, res) => {
           is_force_split: forceSplit === true || forceSplit === 'true',
           is_walk_in: effectiveWalkIn,
           is_unlimited: is_unlimited,
+          is_self_service: adminIsSelfServiceDay,
           total_amount: totalAmount,
           checkout_details: initialAdminDraft,
           customer_note: cleanCustomerNote,
