@@ -175,7 +175,8 @@ test('Round 70 Self Works: seed, scoped token, masking, 3-button deduped push, m
   assert.equal(pushedPayloads.length, 1, 'First check-in push must be sent only once per booking_ref');
   assert.equal(secondPush?.deduplicated, true);
   const footerBtns = pushedPayloads[0]?.messages?.[0]?.contents?.footer?.contents || [];
-  assert.equal(footerBtns.length, 3, 'First check-in Flex card must have 3 buttons');
+  assert.equal(footerBtns.length, 4, 'First check-in Flex card must have 4 buttons');
+  assert.ok(footerBtns[0].action?.uri?.includes('/guide/self-service'));
   assert.ok(footerBtns.some((b) => b.action?.uri?.includes('tab=pass')));
   assert.ok(footerBtns.some((b) => b.action?.uri?.includes('tab=iron')));
   assert.ok(footerBtns.some((b) => b.action?.uri?.includes('tab=storage')));

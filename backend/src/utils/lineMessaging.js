@@ -1008,7 +1008,7 @@ export const sendBookingCancellationNotification = async (reservation, user, can
 export const sendBookingReminderNotification = async (info, user, options = {}) => {
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
 
-  const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
+  const frontendUrl = (process.env.FRONTEND_URL || 'https://shiguangstudio.com').replace(/\/+$/, '');
   const isSelf = Boolean(info.is_self_service);
   const templateKey = isSelf ? 'booking_reminder_1d_self' : 'booking_reminder_1d_regular';
   const shortRef = formatBookingRef(info.booking_ref);
@@ -1051,14 +1051,36 @@ export const sendBookingReminderNotification = async (info, user, options = {}) 
     infoRows.push({ label: '門市地址', value: info.store_address });
   }
 
+  const selfGuideBtn = {
+    label: '半自助進店注意事項與指南',
+    url: `${frontendUrl}/guide/self-service`,
+    style: 'primary',
+    color: '#7D4226'
+  };
+  const primaryActionLabel = tpl.button_label || (isSelf ? '打開我的預約 / 進場 QR' : '查看我的預約');
+  const historyBookingsUrl = `${frontendUrl}/history?tab=bookings`;
+
   const assembled = await assembleTemplateMessages({
     mainFlexParams: {
       title: tpl.title,
       subtitle: tpl.subtitle,
       bodyText: tpl.body_text,
       infoRows,
-      buttonLabel: tpl.button_label || (isSelf ? '打開我的預約 / 進場 QR' : '查看我的預約'),
-      buttonUrl: `${frontendUrl}/history?tab=bookings`,
+      ...(isSelf
+        ? {
+            buttons: [
+              selfGuideBtn,
+              {
+                label: primaryActionLabel,
+                url: historyBookingsUrl,
+                style: 'secondary'
+              }
+            ]
+          }
+        : {
+            buttonLabel: primaryActionLabel,
+            buttonUrl: historyBookingsUrl
+          }),
       tagText: tpl.tag_text
     },
     tpl,
@@ -1393,7 +1415,7 @@ export const sendSelfServiceExpiredNotification = async (info, user, options = {
  */
 export const sendSelfServiceVerifiedNotification = async (info, user, options = {}) => {
   if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
-  const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
+  const frontendUrl = (process.env.FRONTEND_URL || 'https://shiguangstudio.com').replace(/\/+$/, '');
   const dateStr = toTaipeiDateString(info.session_date) || '';
   const client = options.client || prisma;
 
@@ -1426,8 +1448,19 @@ export const sendSelfServiceVerifiedNotification = async (info, user, options = 
         { label: '預約時段', value: info.time_range || '' },
         { label: '最早進場', value: `${info.open_at || ''} 起`, color: '#2E7D32' }
       ],
-      buttonLabel: tpl.button_label || '查看預約詳情',
-      buttonUrl: `${frontendUrl}/history?tab=bookings`,
+      buttons: [
+        {
+          label: '半自助進店注意事項與指南',
+          url: `${frontendUrl}/guide/self-service`,
+          style: 'primary',
+          color: '#7D4226'
+        },
+        {
+          label: tpl.button_label || '查看預約詳情',
+          url: `${frontendUrl}/history?tab=bookings`,
+          style: 'secondary'
+        }
+      ],
       tagText: tpl.tag_text
     },
     tpl,
@@ -1564,7 +1597,7 @@ export const sendSelfServiceRemindNotification = async (info, user, options = {}
  * Build half-self-service 3-button first-checkin Flex card using centralized template
  */
 export const buildSelfServiceFirstCheckinFlex = async (info, { client = prisma, overrideDraft = null, force = false, httpsOrigin = null } = {}) => {
-  const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
+  const frontendUrl = (process.env.FRONTEND_URL || 'https://shiguangstudio.com').replace(/\/+$/, '');
 
   const hasSeats = Array.isArray(info.seats) && info.seats.length > 0;
   const seatText = hasSeats
@@ -1603,7 +1636,14 @@ export const buildSelfServiceFirstCheckinFlex = async (info, { client = prisma, 
     return { skipped: true, reason: 'template_disabled', tpl };
   }
 
-  let buttons = null;
+  const selfGuideBtn = {
+    label: '半自助進店注意事項與指南',
+    url: `${frontendUrl}/guide/self-service`,
+    style: 'primary',
+    color: '#7D4226'
+  };
+
+  let buttons;
   if (info.booking_ref) {
     let scopedToken = '';
     try {
@@ -1614,6 +1654,7 @@ export const buildSelfServiceFirstCheckinFlex = async (info, { client = prisma, 
     const qs = scopedToken ? `&t=${encodeURIComponent(scopedToken)}` : '';
     const refEnc = encodeURIComponent(info.booking_ref);
     buttons = [
+      selfGuideBtn,
       {
         label: tpl.button_label || '打開進場條碼',
         url: `${frontendUrl}/self-work/${refEnc}?tab=pass${qs}`,
@@ -1633,6 +1674,15 @@ export const buildSelfServiceFirstCheckinFlex = async (info, { client = prisma, 
         color: '#EFE6DC'
       }
     ];
+  } else {
+    buttons = [
+      selfGuideBtn,
+      {
+        label: '查看我的預約',
+        url: `${frontendUrl}/history?tab=bookings`,
+        style: 'secondary'
+      }
+    ];
   }
 
   const assembled = await assembleTemplateMessages({
@@ -1641,12 +1691,7 @@ export const buildSelfServiceFirstCheckinFlex = async (info, { client = prisma, 
       subtitle: tpl.subtitle,
       bodyText: tpl.body_text,
       infoRows,
-      ...(buttons
-        ? { buttons }
-        : {
-            buttonLabel: '查看我的預約',
-            buttonUrl: `${frontendUrl}/history?tab=bookings`
-          }),
+      buttons,
       tagText: tpl.tag_text,
       allowSeatRow: true
     },

@@ -123,7 +123,7 @@ export const DEFAULT_LINE_TEMPLATES = [
       tag_text: '🔔 半自助進場提醒',
       title: '半自助日預約與進場提醒',
       subtitle: '當天 {{open_at}} 起可透過門口報到機進場',
-      body_text: '親愛的 {{name}} 您好：\n提醒您預約於 {{date}} {{time_range}}（{{pax}} 位）來訪【拾光製所】半自助時段！\n• 最早 {{open_at}} 起可於「我的預約」開動態進場 QR 或在門口報到機輸入預約人手機號碼進門（截圖無效）。\n• 色豆請至「拼豆牆」取用並倒回原格；完成後放至「燙豆區」托盤與座位號碼牌（{{iron_text}}）。',
+      body_text: '親愛的 {{name}} 您好：\n提醒您預約於 {{date}} {{time_range}}（{{pax}} 位）來訪【拾光製所】半自助時段！\n• 最早 {{open_at}} 起可於「我的預約」開動態進場 QR 或在門口報到機輸入預約人手機號碼進門（截圖無效）。\n• 色豆請至「拼豆牆」取用並倒回原格；作品完成後請連同底板放至「燙豆區」托盤，並於手機使用「選擇作品燙法」或「未完成存版上傳」（{{iron_text}}）。',
       button_label: '打開我的預約 / 進場 QR'
     },
     variables: [
@@ -258,7 +258,7 @@ export const DEFAULT_LINE_TEMPLATES = [
       tag_text: '🎉 歡迎進場',
       title: '報到成功',
       subtitle: '今天可使用到 {{until}}',
-      body_text: '1. {{seat_step_line}}\n2. 自助區拿取傳統板與鑷子；色豆請至「拼豆牆」取用，用完請務必倒回原本相同色號的格子。\n3. 作品完成後，請連同底板放至「燙豆區」托盤，旁邊放上您的座位號碼牌（{{iron_text}}）。',
+      body_text: '1. {{seat_step_line}}\n2. 自助區拿取傳統板與鑷子；色豆請至「拼豆牆」取用，用完請務必倒回原本相同色號的格子。\n3. 作品完成後，請連同底板放至「燙豆區」托盤，並透過下方按鈕使用手機「選擇作品燙法」或「未完成作品・存版上傳」（{{iron_text}}）。',
       button_label: '打開進場條碼'
     },
     variables: [
