@@ -264,7 +264,7 @@ export const updateKioskSettings = async (req, res) => {
     dataToUpdate.after_close_minutes = r.value;
   }
   if (prepay_deadline_hour !== undefined) {
-    const r = parseIntStrict(prepay_deadline_hour, 0, 23, '付款期限小時');
+    const r = parseIntStrict(prepay_deadline_hour, 0, 24, '付款期限小時');
     if (r.error) return res.status(422).json({ error: r.error });
     dataToUpdate.prepay_deadline_hour = r.value;
   }

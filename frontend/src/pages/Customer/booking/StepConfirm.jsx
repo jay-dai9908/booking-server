@@ -16,8 +16,7 @@ import { BeadLoader } from '../../../components/customer/Bead';
 import { useToast } from '../../../components/customer/Toast';
 import { useIsDesktop } from '../../../hooks/useMediaQuery';
 import api from '../../../api/axios';
-import { earliestEntry, ironText as buildIronText } from '../../../../../shared/selfService.js';
-import { taipeiAddDays } from '../../../utils/customer/taipeiTime';
+import { earliestEntry, formatPrepayDeadlineHour, ironText as buildIronText, prepayDeadline } from '../../../../../shared/selfService.js';
 import {
   formatDateShort,
   weekdayChar,
@@ -516,18 +515,17 @@ export default function StepConfirm({
   const selectedMethodObj = allSelfMethods.find((m) => m.code === selfTransferMethod?.code) || null;
   const isSelectedSelfCash = isSelfCashMethod(selectedMethodObj) || selfTransferMethod?.code === 'self_cash';
   const canPayPastDeadlineWithCash = selfTransferOpen || hasSelfCashOption;
-  const deadlineHourStr = `${String(daily?.self_service?.prepay_deadline_hour ?? 12).padStart(2, '0')}:00`;
+  const deadlineHourStr = formatPrepayDeadlineHour(daily?.self_service?.prepay_deadline_hour ?? 12);
   const selfIronText =
     daily?.self_service?.iron_text ||
     buildIronText({ iron_mode: daily?.iron_mode, iron_date: daily?.iron_date, date });
   const selfEarliestTime = earliestEntry(startTime, daily?.self_service?.early_minutes ?? 30);
 
-  // Auto re-fetch quote/options when crossing the pre-day remittance deadline (e.g. 12:00)
+  // Auto re-fetch quote/options when crossing the pre-day remittance deadline (e.g. 12:00 / 24:00)
   useEffect(() => {
     if (!isSelfService || !date || !selfTransferOpen) return;
     const hour = Number(daily?.self_service?.prepay_deadline_hour ?? 12);
-    const prevDay = taipeiAddDays(date, -1);
-    const fallbackDeadlineMs = Date.parse(`${prevDay}T${String(hour).padStart(2, '0')}:00:00+08:00`);
+    const fallbackDeadlineMs = prepayDeadline(date, hour).getTime();
     const quoteDeadlineMs = prepayQuote?.deadline_at ? Date.parse(prepayQuote.deadline_at) : NaN;
     const deadlineMs = !Number.isNaN(quoteDeadlineMs) ? quoteDeadlineMs : fallbackDeadlineMs;
     if (Number.isNaN(deadlineMs)) return;

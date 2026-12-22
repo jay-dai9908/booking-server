@@ -1141,17 +1141,45 @@ export default function KioskPage() {
                 />
                 <span>分鐘內仍可進門</span>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span>付款期限：前一日</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={23}
-                  value={rulesForm.prepay_deadline_hour}
-                  onChange={(e) => setRulesForm((f) => ({ ...f, prepay_deadline_hour: e.target.value }))}
-                  className="w-20 px-2.5 py-1.5 border border-stone-300 rounded-lg text-center font-mono"
-                />
-                <span>:00</span>
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>付款期限：前一日</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={24}
+                    data-testid="kiosk-prepay-deadline-hour-input"
+                    value={rulesForm.prepay_deadline_hour}
+                    onChange={(e) => setRulesForm((f) => ({ ...f, prepay_deadline_hour: e.target.value }))}
+                    className="w-20 px-2.5 py-1.5 border border-stone-300 rounded-lg text-center font-mono"
+                  />
+                  <span>{Number(rulesForm.prepay_deadline_hour) === 24 ? '（23:59 前）' : ':00'}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { val: 12, label: '12:00' },
+                      { val: 18, label: '18:00' },
+                      { val: 22, label: '22:00' },
+                      { val: 24, label: '24（23:59前）' }
+                    ].map((opt) => (
+                      <button
+                        key={opt.val}
+                        type="button"
+                        data-testid={`kiosk-deadline-quick-${opt.val}`}
+                        onClick={() => setRulesForm((f) => ({ ...f, prepay_deadline_hour: opt.val }))}
+                        className={`px-2 py-1 rounded-md border text-xs font-medium transition ${
+                          Number(rulesForm.prepay_deadline_hour) === opt.val
+                            ? 'bg-sg-brown text-white border-sg-brown'
+                            : 'bg-stone-50 text-stone-700 border-stone-300 hover:bg-stone-100'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="text-xs text-stone-500">
+                  12＝前一日中午 12:00；24＝前一日晚上 12:00（23:59 前）
+                </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span>同一位會員最多同時</span>

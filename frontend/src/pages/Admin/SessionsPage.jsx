@@ -34,7 +34,7 @@ import ConfirmPanel from '../../components/admin/ConfirmPanel';
 import PricePeriodsPanel from '../../components/admin/PricePeriodsPanel';
 import CheckoutWorkbench from '../../components/admin/checkout/CheckoutWorkbench';
 import SelfServiceInfoCard from '../../components/customer/SelfServiceInfoCard';
-import { ironText as buildIronText, resolveEffectiveDailyRates } from '../../../../shared/selfService.js';
+import { formatPrepayDeadlineHour, ironText as buildIronText, resolveEffectiveDailyRates } from '../../../../shared/selfService.js';
 import { computeDayInfo } from '../../../../shared/dayType.js';
 import { useAdminPermissions } from '../../hooks/admin/useAdminPermissions';
 
@@ -2283,7 +2283,7 @@ export default function SessionsPage() {
             <div className="space-y-3 text-sm">
               <div className="flex items-center justify-between gap-3 bg-gray-50 p-3 rounded-xl border border-gray-100">
                 <span className="font-semibold text-gray-700">付款期限：前一日</span>
-                <span className="font-bold text-gray-900">{kioskSettings.prepay_deadline_hour}:00</span>
+                <span className="font-bold text-gray-900">{formatPrepayDeadlineHour(kioskSettings.prepay_deadline_hour)}</span>
               </div>
 
               <div className="flex items-center justify-between gap-3 bg-gray-50 p-3 rounded-xl border border-gray-100">

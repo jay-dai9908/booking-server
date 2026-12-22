@@ -25,15 +25,30 @@ function normalizeYmd(input) {
 export function prepayDeadline(dateStr, hour = 12) {
   const ymd = normalizeYmd(dateStr);
   if (!ymd) return new Date(NaN);
+  const hRaw = (hour === undefined || hour === null || hour === '') ? 12 : Number(hour);
+  const hSafe = Math.max(0, Math.min(24, Number.isFinite(hRaw) ? Math.floor(hRaw) : 12));
+  if (hSafe === 24) {
+    return new Date(`${ymd}T00:00:00+08:00`);
+  }
   const [y, m, d] = ymd.split('-').map(Number);
   const prevUtc = new Date(Date.UTC(y, m - 1, d - 1));
   const py = prevUtc.getUTCFullYear();
   const pm = String(prevUtc.getUTCMonth() + 1).padStart(2, '0');
   const pd = String(prevUtc.getUTCDate()).padStart(2, '0');
-  const hRaw = hour === undefined || hour === null ? 12 : Number(hour);
-  const hSafe = Math.max(0, Math.min(23, Number.isFinite(hRaw) ? Math.floor(hRaw) : 12));
   const hh = String(hSafe).padStart(2, '0');
   return new Date(`${py}-${pm}-${pd}T${hh}:00:00+08:00`);
+}
+
+/**
+ * 格式化半自助日付款期限小時為顯示字串（24 → 23:59、0..23 → HH:00）
+ * @param {number|string|null} [hour=12]
+ * @returns {string}
+ */
+export function formatPrepayDeadlineHour(hour = 12) {
+  const hRaw = (hour === undefined || hour === null || hour === '') ? 12 : Number(hour);
+  const hSafe = Math.max(0, Math.min(24, Number.isFinite(hRaw) ? Math.floor(hRaw) : 12));
+  if (hSafe === 24) return '23:59';
+  return `${String(hSafe).padStart(2, '0')}:00`;
 }
 
 /**
@@ -554,7 +569,7 @@ export function resolveSelfServiceRuleTexts({
       : ironText({ iron_mode: ironMode, iron_date: ironDate, date });
   const resolvedEarlyMinutes = earlyMinutes ?? 30;
   const resolvedDeadlineHour = deadlineHour ?? 12;
-  const deadlineStr = `${String(resolvedDeadlineHour).padStart(2, '0')}:00`;
+  const deadlineStr = formatPrepayDeadlineHour(resolvedDeadlineHour);
 
   const applyVars = (text) =>
     String(text || '')

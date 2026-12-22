@@ -6,7 +6,7 @@ import DateStrip from '../../../components/customer/DateStrip';
 import MonthCalendar from '../../../components/customer/MonthCalendar';
 import PlanCards from '../../../components/customer/PlanCards';
 import SelfServiceInfoCard from '../../../components/customer/SelfServiceInfoCard';
-import { earliestEntry } from '../../../../../shared/selfService.js';
+import { earliestEntry, formatPrepayDeadlineHour } from '../../../../../shared/selfService.js';
 import SlotGrid, { SlotCell } from '../../../components/customer/SlotGrid';
 import HourChips from '../../../components/customer/HourChips';
 import Button from '../../../components/customer/Button';
@@ -388,8 +388,8 @@ export default function StepSelectTime({
           }
         >
           {daily?.self_service?.cash_open
-            ? `已超過線上匯款期限（前一日 ${String(daily?.self_service?.prepay_deadline_hour ?? 12).padStart(2, '0')}:00），您仍可於最後一步選擇「當天現金結帳」或使用計次不限時卡折抵完成預約。`
-            : `已超過付款期限（前一日 ${String(daily?.self_service?.prepay_deadline_hour ?? 12).padStart(2, '0')}:00）。這天只能全員用計次不限時卡預約，而且不能租智能板；沒有卡的話請選其他日期。`}
+            ? `已超過線上匯款期限（前一日 ${formatPrepayDeadlineHour(daily?.self_service?.prepay_deadline_hour ?? 12)}），您仍可於最後一步選擇「當天現金結帳」或使用計次不限時卡折抵完成預約。`
+            : `已超過付款期限（前一日 ${formatPrepayDeadlineHour(daily?.self_service?.prepay_deadline_hour ?? 12)}）。這天只能全員用計次不限時卡預約，而且不能租智能板；沒有卡的話請選其他日期。`}
         </div>
       )}
       {globalError && !hasPricing ? (
