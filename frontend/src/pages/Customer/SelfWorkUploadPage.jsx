@@ -292,7 +292,7 @@ export default function SelfWorkUploadPage() {
       setConfirmedIdentity(false);
       setFeedback({
         type: 'success',
-        text: workType === 'iron' ? '作品與燙法已送出，請將作品連同底板放至「燙豆區」托盤。' : '未完成作品存版已登記完成。'
+        text: workType === 'iron' ? '作品與燙法已送出，請將作品連同底板平放至「燙豆區」。' : '未完成作品存版已登記完成。'
       });
       await loadWorkData();
     } catch (err) {

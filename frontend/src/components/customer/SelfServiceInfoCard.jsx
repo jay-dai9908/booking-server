@@ -11,10 +11,12 @@ export default function SelfServiceInfoCard({
   ironText = null,
   ironMode = 'today',
   ironDate = null,
+  ironTime = null,
   date = null,
   earlyMinutes = 30,
   deadlineHour = 12,
   showPaymentLine = true,
+  extraItems = [],
   defaultExpanded = false,
   className = '',
 }) {
@@ -28,12 +30,17 @@ export default function SelfServiceInfoCard({
     ironText,
     ironMode,
     ironDate,
+    ironTime,
     date,
     earlyMinutes,
     deadlineHour,
     cashOpen,
     showPaymentLine
   });
+
+  const validExtraItems = Array.isArray(extraItems)
+    ? extraItems.filter((item) => item && typeof item.label === 'string' && item.label.trim() && typeof item.text === 'string' && item.text.trim())
+    : [];
 
   return (
     <>
@@ -80,28 +87,34 @@ export default function SelfServiceInfoCard({
             data-testid="self-info-rules-list"
             className="m-0 pt-2 border-t border-[#E6C98C] grid gap-1.5 text-[13.5px] leading-[1.5]"
           >
-            <li className="grid grid-cols-[3.6em_minmax(0,1fr)] gap-2">
+            <li className="grid grid-cols-[4.2em_minmax(0,1fr)] gap-2">
               <b className="text-sg-honey-ink font-bold">對象</b>
               <span className="min-w-0 break-words">{resolved.audienceText}</span>
             </li>
-            <li className="grid grid-cols-[3.6em_minmax(0,1fr)] gap-2">
+            <li className="grid grid-cols-[4.2em_minmax(0,1fr)] gap-2">
               <b className="text-sg-honey-ink font-bold">教學</b>
               <span className="min-w-0 break-words">{resolved.teachingText}</span>
             </li>
-            <li className="grid grid-cols-[3.6em_minmax(0,1fr)] gap-2">
+            <li className="grid grid-cols-[4.2em_minmax(0,1fr)] gap-2">
               <b className="text-sg-honey-ink font-bold">燙豆區</b>
               <span className="min-w-0 break-words">{resolved.ironRuleText}</span>
             </li>
-            <li className="grid grid-cols-[3.6em_minmax(0,1fr)] gap-2">
+            <li className="grid grid-cols-[4.2em_minmax(0,1fr)] gap-2">
               <b className="text-sg-honey-ink font-bold">進場</b>
               <span className="min-w-0 break-words">{resolved.entryRuleText}</span>
             </li>
             {showPaymentLine && (
-              <li className="grid grid-cols-[3.6em_minmax(0,1fr)] gap-2">
+              <li className="grid grid-cols-[4.2em_minmax(0,1fr)] gap-2">
                 <b className="text-sg-honey-ink font-bold">付款</b>
                 <span className="min-w-0 break-words">{resolved.paymentRuleText}</span>
               </li>
             )}
+            {validExtraItems.map((item, idx) => (
+              <li key={`extra-${idx}-${item.label}`} className="grid grid-cols-[4.2em_minmax(0,1fr)] gap-2">
+                <b className="text-sg-honey-ink font-bold">{item.label}</b>
+                <span className="min-w-0 break-words">{item.text}</span>
+              </li>
+            ))}
           </ul>
         )}
       </div>
@@ -112,6 +125,7 @@ export default function SelfServiceInfoCard({
         ironText={resolved.resolvedIronText}
         ironMode={ironMode}
         ironDate={ironDate}
+        ironTime={ironTime}
         date={date}
         earlyMinutes={resolved.resolvedEarlyMinutes}
         deadlineHour={resolved.resolvedDeadlineHour}

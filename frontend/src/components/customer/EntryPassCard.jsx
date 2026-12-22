@@ -29,6 +29,7 @@ import SelfGuidePhotoCarousel from './selfGuide/SelfGuidePhotoCarousel';
 import StorePracticalAccordion from './selfGuide/StorePracticalAccordion';
 import DepartureChecklist from './selfGuide/DepartureChecklist';
 import SelfGuideLightbox from './selfGuide/SelfGuideLightbox';
+import SelfServiceInfoCard from './SelfServiceInfoCard';
 
 const floorMapCache = new Map();
 
@@ -81,19 +82,6 @@ function computeTimeLeftInfo(untilStr, nowMs) {
     remainingMins: diffMins,
     isClosingSoon: diffMins <= 30
   };
-}
-
-function SelfServiceReminderList({ ironText, earlyMinutes = 30 }) {
-  return (
-    <div className="rounded-[12px] bg-white/75 border border-[#DFDDD7] p-3 text-[12.5px] text-[#524D48] grid gap-1 text-left">
-      <div className="font-bold text-[#1C1A18] text-[13px] mb-0.5">半自助時段提醒</div>
-      <div>• <b>對象：</b>僅限已經會玩拼豆的朋友</div>
-      <div>• <b>教學：</b>當天部分時段沒有店員，無法現場教學</div>
-      <div>• <b>燙豆區：</b>{ironText || '店員會在今天下午到店協助熨燙'}。作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌</div>
-      <div>• <b>進場：</b>當天在「我的預約」打開進場 QR，或輸入預約人手機號碼，在門口報到機報到；最早可提前 {earlyMinutes ?? 30} 分鐘進場</div>
-      <div>• <b>同行進門：</b>同行友人分開抵達時，請在門口報到機點「輸入手機」，輸入預約人手機號碼即可開門。</div>
-    </div>
-  );
 }
 
 /**
@@ -354,13 +342,14 @@ export default function EntryPassCard({
 
   if (entryData.state === 'confirmed') {
     const earlyMins = entryData.early_minutes ?? 30;
+    const isPayAtStore = reservation?.prepay?.status === 'pay_at_store';
     return (
       <div
         data-testid={`entry-pass-confirmed-${bookingRef}`}
         className="rounded-[14px] border border-[#8FB295] bg-[#EAF2EC] p-4 grid gap-3 text-[#1C4223]"
       >
         <div className="flex items-center gap-1.5 font-bold text-[17px] text-[#1C4223]">
-          付款已確認
+          {isPayAtStore ? '預約已確認（當天現場現金結帳）' : '付款已確認'}
         </div>
         <div>
           <div className="text-[20px] font-bold font-num text-[#1C4223]">
@@ -370,7 +359,21 @@ export default function EntryPassCard({
             預約 {entryData.start || reservation?.start_time} 開始，最早可提前 {earlyMins} 分鐘。進場 QR 到時候會出現在這裡。
           </div>
         </div>
-        <SelfServiceReminderList ironText={entryData.iron_text} earlyMinutes={earlyMins} />
+        <SelfServiceInfoCard
+          title="半自助時段提醒"
+          useCustomTitle={false}
+          ruleConfig={guideConfig}
+          ironText={entryData.iron_text}
+          earlyMinutes={earlyMins}
+          showPaymentLine={false}
+          defaultExpanded={true}
+          extraItems={[
+            {
+              label: '同行進門',
+              text: '同行友人分開抵達時，請在門口報到機點「輸入手機」，輸入預約人手機號碼即可開門。'
+            }
+          ]}
+        />
       </div>
     );
   }
@@ -442,7 +445,22 @@ export default function EntryPassCard({
           </div>
         )}
 
-        <SelfServiceReminderList ironText={entryData.iron_text} earlyMinutes={earlyMins} />
+        <SelfServiceInfoCard
+          title="半自助時段提醒"
+          useCustomTitle={false}
+          ruleConfig={guideConfig}
+          ironText={entryData.iron_text}
+          earlyMinutes={earlyMins}
+          showPaymentLine={false}
+          defaultExpanded={true}
+          className="w-full text-left"
+          extraItems={[
+            {
+              label: '同行進門',
+              text: '同行友人分開抵達時，請在門口報到機點「輸入手機」，輸入預約人手機號碼即可開門。'
+            }
+          ]}
+        />
 
         <SelfGuideLightbox
           open={Boolean(lightboxItem)}
@@ -507,7 +525,7 @@ export default function EntryPassCard({
               data-testid="entry-pass-closing-banner"
               className="mt-2.5 pt-2.5 border-t border-[#8FB295]/55 text-[13px] font-bold text-[#6B3F09] leading-relaxed"
             >
-              距離今日結束剩下 {timeInfo.remainingMins} 分鐘：請準備將剩餘豆子倒回「拼豆牆」原格，並把作品連同底板放至「燙豆區」托盤。
+              距離今日結束剩下 {timeInfo.remainingMins} 分鐘：請準備將剩餘豆子倒回「拼豆牆」原格，並將作品連同底板放至「燙豆區」、於手機完成燙法或存版上傳。
             </div>
           )}
 

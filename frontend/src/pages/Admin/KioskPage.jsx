@@ -1989,7 +1989,7 @@ export default function KioskPage() {
                           data-testid="self-rule-input-iron"
                           value={ruleCopyForm.rule_iron_text || ''}
                           onChange={(e) => setRuleCopyForm((f) => ({ ...f, rule_iron_text: e.target.value }))}
-                          placeholder="{熨燙時間}。作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌"
+                          placeholder="{熨燙時間}。作品完成後請連同底板放至燙豆區，並於手機完成「選擇作品燙法」或「未完成存版」上傳"
                           className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"
                         />
                       </label>

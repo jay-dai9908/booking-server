@@ -576,7 +576,7 @@ export function resolveSelfServiceRuleTexts({
     cfg.rule_teaching_text || '當天部分時段沒有店員，無法現場教學'
   );
   const ironRuleText = applyVars(
-    cfg.rule_iron_text || '{熨燙時間}。作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌'
+    cfg.rule_iron_text || '{熨燙時間}。作品完成後請連同底板放至燙豆區，並於手機完成「選擇作品燙法」或「未完成存版」上傳'
   );
   const entryRuleText = applyVars(
     cfg.rule_entry_text || '當天在「我的預約」打開進場 QR，或輸入預約人手機號碼，在門口報到機報到；最早可提前 {提前分鐘} 分鐘進場'

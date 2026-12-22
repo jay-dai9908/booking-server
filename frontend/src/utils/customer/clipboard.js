@@ -131,7 +131,7 @@ export function buildCompanionGuideText(r, globalSettings, originOverride = '') 
     `報到說明：${arrivalNote}`,
     ...(r.is_self_service
       ? [
-          '店內提醒：豆子請至拼豆牆拿取並倒回原格；作品完成後請連同底板放至燙豆區托盤，旁邊放上座位號碼牌。',
+          '店內提醒：豆子請至拼豆牆拿取並倒回原格；作品完成後請連同底板放至燙豆區，並於手機完成「選擇作品燙法」或「未完成存版」上傳。',
           `免登入進店指南：${origin}/guide/self-service`
         ]
       : []),
