@@ -168,6 +168,7 @@ export async function sendBookingReminderOnce(
     ? ironText({
         iron_mode: dailySetting?.iron_mode || 'today',
         iron_date: dailySetting?.iron_date,
+        iron_time: dailySetting?.iron_time || null,
         date: dateYmd,
         today: toTaipeiDateString(now)
       })

@@ -136,6 +136,7 @@ export async function getReservationEntryPass(db = prisma, {
   const ironStr = ironText({
     iron_mode: dailySetting?.iron_mode || 'today',
     iron_date: dailySetting?.iron_date,
+    iron_time: dailySetting?.iron_time || null,
     date: sessionDateStr,
     today: toTaipeiDateString(now)
   });

@@ -363,6 +363,7 @@ export default function StepSelectTime({
       ironText={daily?.self_service?.iron_text}
       ironMode={daily?.iron_mode}
       ironDate={daily?.iron_date}
+      ironTime={daily?.iron_time ?? daily?.self_service?.iron_time ?? null}
       date={date}
       earlyMinutes={daily?.self_service?.early_minutes ?? 30}
       deadlineHour={daily?.self_service?.prepay_deadline_hour ?? 12}

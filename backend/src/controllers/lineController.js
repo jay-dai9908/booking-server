@@ -1260,6 +1260,7 @@ export const sendBookingCardToConversation = async (req, res) => {
         ? ironText({
             iron_mode: dailySetting?.iron_mode || 'today',
             iron_date: dailySetting?.iron_date,
+            iron_time: dailySetting?.iron_time || null,
             date: dateYmd,
             today: toTaipeiDateString(new Date())
           })

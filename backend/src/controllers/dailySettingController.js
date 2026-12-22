@@ -42,6 +42,20 @@ export async function ensureKioskSetting(txOrPrisma = prisma) {
 
 const VALID_IRON_MODES = new Set(['today', 'next', 'date']);
 
+function parseIronTime(raw) {
+  if (raw === undefined) return { provided: false, value: null };
+  if (raw === null) return { provided: true, value: null };
+  if (typeof raw !== 'string') {
+    return { error: '預計熨燙時間格式必須為 HH:mm（例如 17:00）' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return { provided: true, value: null };
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(trimmed)) {
+    return { error: '預計熨燙時間格式必須為 HH:mm（例如 17:00）' };
+  }
+  return { provided: true, value: trimmed };
+}
+
 function buildSelfServiceMeta(setting, kioskSetting, dateStr, nowMs = Date.now()) {
   if (!setting?.is_self_service) return null;
   const deadlineHour = kioskSetting?.prepay_deadline_hour ?? 12;
@@ -54,9 +68,11 @@ function buildSelfServiceMeta(setting, kioskSetting, dateStr, nowMs = Date.now()
     transfer_open: nowMs <= deadlineAt.getTime(),
     iron_mode: setting.iron_mode || 'today',
     iron_date: setting.iron_date ? toTaipeiDateString(setting.iron_date) : null,
+    iron_time: setting.iron_time || null,
     iron_text: ironText({
       iron_mode: setting.iron_mode || 'today',
       iron_date: setting.iron_date,
+      iron_time: setting.iron_time || null,
       date: dateStr,
       today: toTaipeiDateString(new Date(nowMs))
     }),
@@ -133,6 +149,7 @@ export const getDailySetting = async (req, res) => {
         self_allow_equipment: false,
         iron_mode: 'today',
         iron_date: null,
+        iron_time: null,
         self_service: null,
         day_type: dayInfo.type,
         price_type: dayInfo.price_type,
@@ -167,6 +184,7 @@ export const getDailySetting = async (req, res) => {
     res.json({
       ...setting,
       iron_date: setting.iron_date ? toTaipeiDateString(setting.iron_date) : null,
+      iron_time: setting.iron_time || null,
       self_service,
       day_type: dayInfo.type,
       price_type: dayInfo.price_type,
@@ -275,7 +293,8 @@ export const updateDailySetting = async (req, res) => {
     self_allow_hourly,
     self_allow_equipment,
     iron_mode,
-    iron_date
+    iron_date,
+    iron_time
   } = req.body;
 
   if (!date) {
@@ -301,6 +320,11 @@ export const updateDailySetting = async (req, res) => {
     const effectiveIronMode = iron_mode !== undefined ? String(iron_mode) : (existing?.iron_mode || 'today');
     if (!VALID_IRON_MODES.has(effectiveIronMode)) {
       return res.status(422).json({ error: '熨燙時間模式必須為 today、next 或 date' });
+    }
+
+    const parsedIronTime = parseIronTime(iron_time);
+    if (parsedIronTime.error) {
+      return res.status(422).json({ error: parsedIronTime.error });
     }
 
     let parsedIronDate = existing?.iron_date ?? null;
@@ -334,6 +358,9 @@ export const updateDailySetting = async (req, res) => {
     } else if (iron_date !== undefined && effectiveIronMode === 'date') {
       dataToUpdate.iron_date = parsedIronDate;
     }
+    if (parsedIronTime.provided) {
+      dataToUpdate.iron_time = parsedIronTime.value;
+    }
 
     const setting = await prisma.$transaction(async (tx) => {
       const saved = await tx.dailySetting.upsert({
@@ -347,7 +374,8 @@ export const updateDailySetting = async (req, res) => {
           self_allow_hourly: self_allow_hourly !== undefined ? Boolean(self_allow_hourly) : false,
           self_allow_equipment: self_allow_equipment !== undefined ? Boolean(self_allow_equipment) : false,
           iron_mode: effectiveIronMode,
-          iron_date: parsedIronDate
+          iron_date: parsedIronDate,
+          iron_time: parsedIronTime.provided ? parsedIronTime.value : null
         }
       });
 
@@ -360,7 +388,8 @@ export const updateDailySetting = async (req, res) => {
             self_allow_hourly: existing.self_allow_hourly,
             self_allow_equipment: existing.self_allow_equipment,
             iron_mode: existing.iron_mode,
-            iron_date: existing.iron_date ? toTaipeiDateString(existing.iron_date) : null
+            iron_date: existing.iron_date ? toTaipeiDateString(existing.iron_date) : null,
+            iron_time: existing.iron_time ?? null
           }
         : {};
       const afterSnap = {
@@ -371,7 +400,8 @@ export const updateDailySetting = async (req, res) => {
         self_allow_hourly: saved.self_allow_hourly,
         self_allow_equipment: saved.self_allow_equipment,
         iron_mode: saved.iron_mode,
-        iron_date: saved.iron_date ? toTaipeiDateString(saved.iron_date) : null
+        iron_date: saved.iron_date ? toTaipeiDateString(saved.iron_date) : null,
+        iron_time: saved.iron_time ?? null
       };
       const auditFields = existing
         ? diffFields(beforeSnap, Object.fromEntries(Object.keys(dataToUpdate).map((k) => [k, afterSnap[k]])))
@@ -589,6 +619,7 @@ export const updateDayType = async (req, res) => {
           self_allow_equipment: false,
           iron_mode: 'today',
           iron_date: null,
+          iron_time: null,
           day_type: dbDayType,
           price_type: dbPriceType,
           day_type_source: 'manual',
@@ -776,6 +807,7 @@ export const batchUpdateDailySettings = async (req, res) => {
     self_allow_equipment,
     iron_mode,
     iron_date,
+    iron_time,
     day_type,
     price_type,
     closed_note,
@@ -810,6 +842,11 @@ export const batchUpdateDailySettings = async (req, res) => {
   try {
     if (iron_mode !== undefined && !VALID_IRON_MODES.has(String(iron_mode))) {
       return res.status(422).json({ error: '熨燙時間模式必須為 today、next 或 date' });
+    }
+
+    const parsedIronTime = parseIronTime(iron_time);
+    if (parsedIronTime.error) {
+      return res.status(422).json({ error: parsedIronTime.error });
     }
 
     let parsedIronDate = null;
@@ -984,6 +1021,9 @@ export const batchUpdateDailySettings = async (req, res) => {
       dataToUpdate.iron_mode = String(iron_mode);
       dataToUpdate.iron_date = iron_mode === 'date' ? parsedIronDate : null;
     }
+    if (parsedIronTime.provided) {
+      dataToUpdate.iron_time = parsedIronTime.value;
+    }
 
     await prisma.$transaction(async (tx) => {
       const existingBeforeRows = await tx.dailySetting.findMany({
@@ -1005,7 +1045,8 @@ export const batchUpdateDailySettings = async (req, res) => {
             self_allow_hourly: self_allow_hourly !== undefined ? Boolean(self_allow_hourly) : false,
             self_allow_equipment: self_allow_equipment !== undefined ? Boolean(self_allow_equipment) : false,
             iron_mode: iron_mode !== undefined ? String(iron_mode) : 'today',
-            iron_date: iron_mode === 'date' ? parsedIronDate : null
+            iron_date: iron_mode === 'date' ? parsedIronDate : null,
+            iron_time: parsedIronTime.provided ? parsedIronTime.value : null
           }
         });
       }

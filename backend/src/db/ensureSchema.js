@@ -699,6 +699,7 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
     `ALTER TABLE "DailySetting" ADD COLUMN IF NOT EXISTS "self_allow_equipment" BOOLEAN NOT NULL DEFAULT false`,
     `ALTER TABLE "DailySetting" ADD COLUMN IF NOT EXISTS "iron_mode" TEXT NOT NULL DEFAULT 'today'`,
     `ALTER TABLE "DailySetting" ADD COLUMN IF NOT EXISTS "iron_date" DATE`,
+    `ALTER TABLE "DailySetting" ADD COLUMN IF NOT EXISTS "iron_time" TEXT`,
     `ALTER TABLE "DailySetting" ADD COLUMN IF NOT EXISTS "day_type" TEXT`,
     `ALTER TABLE "DailySetting" ADD COLUMN IF NOT EXISTS "price_type" TEXT`,
     `ALTER TABLE "DailySetting" ADD COLUMN IF NOT EXISTS "day_type_source" TEXT`,

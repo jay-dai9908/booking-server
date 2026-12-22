@@ -76,10 +76,12 @@ export function buildSelfServiceMeta({
     deadline_hour: deadlineHour,
     deadline_at: deadlineAt,
     transfer_open: transferOpen,
+    iron_time: dailySetting?.iron_time || null,
     iron_text: isSelfService
       ? ironText({
           iron_mode: dailySetting?.iron_mode,
           iron_date: dailySetting?.iron_date,
+          iron_time: dailySetting?.iron_time || null,
           date: targetDateStr
         })
       : '',
@@ -1090,6 +1092,7 @@ export async function attachSelfInfoToReservations(groupedReservations = [], txO
     const iText = ironText({
       iron_mode: dailySetting?.iron_mode,
       iron_date: dailySetting?.iron_date,
+      iron_time: dailySetting?.iron_time || null,
       date: dStr
     });
 
@@ -1130,6 +1133,7 @@ export async function attachSelfInfoToReservations(groupedReservations = [], txO
         open_at: openAt,
         earliest_entry: openAt,
         until,
+        iron_time: dailySetting?.iron_time || null,
         iron_text: iText,
         early_minutes: earlyMinutes
       }

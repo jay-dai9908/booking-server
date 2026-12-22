@@ -187,6 +187,7 @@ export async function processKioskAccess(db = prisma, {
       ? ironText({
           iron_mode: dailySetting.iron_mode || 'today',
           iron_date: dailySetting.iron_date,
+          iron_time: dailySetting.iron_time || null,
           date: todayStr,
           today: todayStr
         })
@@ -298,6 +299,7 @@ export async function processKioskAccess(db = prisma, {
   const ironStr = ironText({
     iron_mode: dailySetting.iron_mode || 'today',
     iron_date: dailySetting.iron_date,
+    iron_time: dailySetting.iron_time || null,
     date: todayStr,
     today: todayStr
   });

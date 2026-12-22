@@ -33,7 +33,7 @@ export async function buildSevenDaysSchedule(db = prisma, now = new Date()) {
     }),
     db.dailySetting.findMany({
       where: { date: { in: dateObjs } },
-      select: { date: true, is_self_service: true, iron_mode: true, iron_date: true }
+      select: { date: true, is_self_service: true, iron_mode: true, iron_date: true, iron_time: true }
     }),
     getDayInfoRange(db, todayStr, lastStr)
   ]);
@@ -78,6 +78,7 @@ export async function buildSevenDaysSchedule(db = prisma, now = new Date()) {
         iron_text: ironText({
           iron_mode: setting?.iron_mode || 'today',
           iron_date: setting?.iron_date,
+          iron_time: setting?.iron_time || null,
           date: dateStr,
           today: dateStr
         })

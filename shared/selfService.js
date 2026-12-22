@@ -70,28 +70,33 @@ export function earliestEntry(startTime, earlyMinutes = 30) {
 
 /**
  * 產生半自助日熨燙時間說明文字
- * @param {{ iron_mode?: string, iron_date?: string|Date|null, date?: string|Date|null, today?: string|Date|null }} [options]
+ * @param {{ iron_mode?: string, iron_date?: string|Date|null, iron_time?: string|null, date?: string|Date|null, today?: string|Date|null }} [options]
  * @returns {string}
  */
-export function ironText({ iron_mode = 'today', iron_date = null, date = null, today = null } = {}) {
+export function ironText({ iron_mode = 'today', iron_date = null, iron_time = null, date = null, today = null } = {}) {
   const mode = iron_mode || 'today';
+  const rawTime = typeof iron_time === 'string' ? iron_time.trim() : '';
+  const timeStr = /^([01]\d|2[0-3]):[0-5]\d$/.test(rawTime) ? rawTime : '';
+
   if (mode === 'next') {
-    return '店員會在隔天協助熨燙';
+    return timeStr ? `店員會在隔天 ${timeStr} 協助熨燙` : '店員會在隔天協助熨燙';
   }
   if (mode === 'date') {
     const dStr = normalizeYmd(iron_date);
-    if (!dStr) return '店員會在指定日期協助熨燙';
+    if (!dStr) {
+      return timeStr ? `店員會在指定日期 ${timeStr} 協助熨燙` : '店員會在指定日期協助熨燙';
+    }
     const [y, m, d] = dStr.split('-').map(Number);
     const utcDt = new Date(Date.UTC(y, m - 1, d));
     const wk = WEEKDAY_ZH[utcDt.getUTCDay()];
-    return `店員會在 ${m}/${d}（${wk}）協助熨燙`;
+    return timeStr ? `店員會在 ${m}/${d}（${wk}）${timeStr} 協助熨燙` : `店員會在 ${m}/${d}（${wk}）協助熨燙`;
   }
   const targetStr = normalizeYmd(date);
   const todayStr = today ? normalizeYmd(today) : toTaipeiDateString(new Date());
   if (targetStr && todayStr && targetStr === todayStr) {
-    return '店員會在今天下午到店協助熨燙';
+    return timeStr ? `店員會在今天 ${timeStr} 到店協助熨燙` : '店員會在今天下午到店協助熨燙';
   }
-  return '店員會在當天下午到店協助熨燙';
+  return timeStr ? `店員會在當天 ${timeStr} 到店協助熨燙` : '店員會在當天下午到店協助熨燙';
 }
 
 /**
@@ -557,6 +562,7 @@ export function resolveSelfServiceRuleTexts({
   ironText: ironTextOverride = null,
   ironMode = 'today',
   ironDate = null,
+  ironTime = null,
   date = null,
   earlyMinutes = 30,
   deadlineHour = 12,
@@ -566,7 +572,7 @@ export function resolveSelfServiceRuleTexts({
   const resolvedIronText =
     (typeof ironTextOverride === 'string' && ironTextOverride.trim())
       ? ironTextOverride.trim()
-      : ironText({ iron_mode: ironMode, iron_date: ironDate, date });
+      : ironText({ iron_mode: ironMode, iron_date: ironDate, iron_time: ironTime, date });
   const resolvedEarlyMinutes = earlyMinutes ?? 30;
   const resolvedDeadlineHour = deadlineHour ?? 12;
   const deadlineStr = formatPrepayDeadlineHour(resolvedDeadlineHour);

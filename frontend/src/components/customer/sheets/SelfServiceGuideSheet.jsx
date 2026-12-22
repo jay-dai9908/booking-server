@@ -15,6 +15,7 @@ export default function SelfServiceGuideSheet({
   ironText = null,
   ironMode = 'today',
   ironDate = null,
+  ironTime = null,
   date = null,
   earlyMinutes = 30,
   deadlineHour = 12,
@@ -59,7 +60,7 @@ export default function SelfServiceGuideSheet({
   }, [isOpen]);
 
   const resolvedIronText =
-    ironText || buildIronText({ iron_mode: ironMode, iron_date: ironDate, date });
+    ironText || buildIronText({ iron_mode: ironMode, iron_date: ironDate, iron_time: ironTime, date });
 
   return (
     <BottomSheet

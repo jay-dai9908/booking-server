@@ -982,6 +982,7 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
         const iText = ironText({
           iron_mode: dailySetting.iron_mode,
           iron_date: dailySetting.iron_date,
+          iron_time: dailySetting.iron_time || null,
           date: dateStr
         });
 
@@ -1005,6 +1006,7 @@ export const createReservationHandler = (deps = {}) => async (req, res) => {
             open_at: openAt,
             earliest_entry: openAt,
             until: maxDayEnd,
+            iron_time: dailySetting.iron_time || null,
             iron_text: iText,
             early_minutes: kioskSetting.early_minutes ?? 30,
             prepay_deadline_hour: kioskSetting.prepay_deadline_hour ?? 12,

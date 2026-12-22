@@ -518,7 +518,12 @@ export default function StepConfirm({
   const deadlineHourStr = formatPrepayDeadlineHour(daily?.self_service?.prepay_deadline_hour ?? 12);
   const selfIronText =
     daily?.self_service?.iron_text ||
-    buildIronText({ iron_mode: daily?.iron_mode, iron_date: daily?.iron_date, date });
+    buildIronText({
+      iron_mode: daily?.iron_mode,
+      iron_date: daily?.iron_date,
+      iron_time: daily?.iron_time ?? daily?.self_service?.iron_time ?? null,
+      date
+    });
   const selfEarliestTime = earliestEntry(startTime, daily?.self_service?.early_minutes ?? 30);
 
   // Auto re-fetch quote/options when crossing the pre-day remittance deadline (e.g. 12:00 / 24:00)

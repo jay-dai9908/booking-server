@@ -117,6 +117,7 @@ export default function SessionsPage() {
   const [batchSelfAllowEquipment, setBatchSelfAllowEquipment] = useState(false);
   const [batchIronMode, setBatchIronMode] = useState('today');
   const [batchIronDate, setBatchIronDate] = useState('');
+  const [batchIronTime, setBatchIronTime] = useState('');
   const [isBatching, setIsBatching] = useState(false);
 
   // Daily Day-Type & Self-Service States (for listDate)
@@ -129,6 +130,7 @@ export default function SessionsPage() {
   const [selfAllowEquipment, setSelfAllowEquipment] = useState(false);
   const [ironMode, setIronMode] = useState('today');
   const [ironDate, setIronDate] = useState('');
+  const [ironTime, setIronTime] = useState('');
   const [savingDailySelf, setSavingDailySelf] = useState(false);
   const [dailySelfError, setDailySelfError] = useState('');
 
@@ -253,6 +255,7 @@ export default function SessionsPage() {
       setSelfAllowEquipment(Boolean(res.data.self_allow_equipment));
       setIronMode(res.data.iron_mode || 'today');
       setIronDate(res.data.iron_date ? String(res.data.iron_date).slice(0, 10) : '');
+      setIronTime(res.data.iron_time ? String(res.data.iron_time).trim() : '');
       setDailySelfError('');
       setClosureResult(null);
       if (res.data.day_type === 'closed') {
@@ -315,7 +318,8 @@ export default function SessionsPage() {
           self_allow_hourly: selfAllowHourly,
           self_allow_equipment: selfAllowEquipment,
           iron_mode: ironMode,
-          iron_date: ironMode === 'date' ? ironDate : null
+          iron_date: ironMode === 'date' ? ironDate : null,
+          iron_time: ironTime.trim() || null
         });
         setAllowUnlimited(true);
         setIsSelfService(true);
@@ -510,6 +514,7 @@ export default function SessionsPage() {
         payload.self_allow_equipment = batchSelfAllowEquipment;
         payload.iron_mode = batchIronMode;
         payload.iron_date = batchIronMode === 'date' ? batchIronDate : null;
+        payload.iron_time = batchIronTime.trim() || null;
       }
     }
 
@@ -541,7 +546,7 @@ export default function SessionsPage() {
       allowUnlimitedSummary,
       selfServiceSummary:
         batchDayType === 'self'
-          ? `半自助日（計時：${batchSelfAllowHourly ? '開放' : '未開放'}；智能板：${batchSelfAllowEquipment ? '開放' : '未開放'}）`
+          ? `半自助日（計時：${batchSelfAllowHourly ? '開放' : '未開放'}；智能板：${batchSelfAllowEquipment ? '開放' : '未開放'}${batchIronTime.trim() ? `；預計熨燙：${batchIronTime.trim()}` : ''}）`
           : (DAY_TYPE_LABELS[batchDayType] || '不變')
     });
   };
@@ -1717,6 +1722,38 @@ export default function SessionsPage() {
                         className="mt-1 px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-xs"
                       />
                     )}
+                    <div className="pt-1 space-y-1">
+                      <div className="font-semibold text-gray-700">預計熨燙時間（選填，例如 17:00）</div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          type="time"
+                          data-testid="batch-iron-time-input"
+                          value={batchIronTime}
+                          onChange={(e) => setBatchIronTime(e.target.value)}
+                          className="px-2.5 py-1 bg-white border border-gray-200 rounded-lg text-xs font-mono"
+                        />
+                        {[
+                          { val: '', label: '不指定' },
+                          { val: '16:00', label: '16:00' },
+                          { val: '17:00', label: '17:00' },
+                          { val: '18:00', label: '18:00' }
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            data-testid={`batch-iron-time-preset-${preset.val || 'none'}`}
+                            onClick={() => setBatchIronTime(preset.val)}
+                            className={`px-2 py-1 rounded-lg border text-[11px] font-bold ${
+                              batchIronTime === preset.val
+                                ? 'bg-[#8B5B43] text-white border-[#8B5B43]'
+                                : 'bg-white text-gray-700 border-gray-200'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}
@@ -1976,6 +2013,38 @@ export default function SessionsPage() {
                     className="mt-1 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm"
                   />
                 )}
+                <div className="pt-1 space-y-1.5">
+                  <div className="text-xs font-semibold text-gray-700">預計熨燙時間（選填，例如 17:00）</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="time"
+                      data-testid="daily-iron-time-input"
+                      value={ironTime}
+                      onChange={(e) => setIronTime(e.target.value)}
+                      className="px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-mono"
+                    />
+                    {[
+                      { val: '', label: '不指定' },
+                      { val: '16:00', label: '16:00' },
+                      { val: '17:00', label: '17:00' },
+                      { val: '18:00', label: '18:00' }
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        data-testid={`daily-iron-time-preset-${preset.val || 'none'}`}
+                        onClick={() => setIronTime(preset.val)}
+                        className={`px-2.5 py-1 rounded-lg border text-xs font-bold transition ${
+                          ironTime === preset.val
+                            ? 'bg-[#8B5B43] text-white border-[#8B5B43]'
+                            : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               {/* Preview InfoCard */}
@@ -1994,7 +2063,15 @@ export default function SessionsPage() {
                   <SelfServiceInfoCard
                     ruleConfig={kioskSettings.guide_config}
                     cashOpen={Boolean(kioskSettings.self_cash_open)}
-                    ironText={buildIronText({ iron_mode: ironMode, iron_date: ironDate, date: listDate })}
+                    ironText={buildIronText({
+                      iron_mode: ironMode,
+                      iron_date: ironDate,
+                      iron_time: ironTime.trim() || null,
+                      date: listDate
+                    })}
+                    ironMode={ironMode}
+                    ironDate={ironDate}
+                    ironTime={ironTime.trim() || null}
                     earlyMinutes={kioskSettings.early_minutes}
                     deadlineHour={kioskSettings.prepay_deadline_hour}
                     showPaymentLine

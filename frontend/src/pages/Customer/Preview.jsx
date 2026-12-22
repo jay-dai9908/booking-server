@@ -150,6 +150,7 @@ export default function Preview() {
       ironText={selectedDaily?.self_service?.iron_text}
       ironMode={selectedDaily?.iron_mode ?? dayInfoByDate?.[date]?.iron_mode}
       ironDate={selectedDaily?.iron_date ?? dayInfoByDate?.[date]?.iron_date}
+      ironTime={selectedDaily?.iron_time ?? selectedDaily?.self_service?.iron_time ?? null}
       date={date}
       earlyMinutes={selectedDaily?.self_service?.early_minutes ?? 30}
       deadlineHour={selectedDaily?.self_service?.prepay_deadline_hour ?? 12}

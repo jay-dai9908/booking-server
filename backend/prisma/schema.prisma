@@ -144,6 +144,7 @@ model DailySetting {
   self_allow_equipment Boolean   @default(false)
   iron_mode            String    @default("today") // today | next | date
   iron_date            DateTime? @db.Date
+  iron_time            String?
   day_type             String?
   price_type           String?
   day_type_source      String?

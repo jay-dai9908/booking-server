@@ -237,6 +237,7 @@ export async function checkIn(req, res) {
           const ironStr = ironText({
             iron_mode: dailySetting?.iron_mode || 'today',
             iron_date: dailySetting?.iron_date,
+            iron_time: dailySetting?.iron_time || null,
             date: result.session_date_str,
             today: toTaipeiDateString(new Date())
           });

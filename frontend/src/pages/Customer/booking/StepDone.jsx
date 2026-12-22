@@ -377,6 +377,7 @@ export default function StepDone({ result }) {
             ruleConfig={selfInfo?.rule_config}
             cashOpen={Boolean(selfInfo?.cash_open)}
             ironText={selfInfo?.iron_text}
+            ironTime={selfInfo?.iron_time ?? null}
             earlyMinutes={selfInfo?.early_minutes ?? 30}
             deadlineHour={selfInfo?.prepay_deadline_hour ?? 12}
             showPaymentLine={false}
