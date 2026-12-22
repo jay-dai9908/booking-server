@@ -1,37 +1,45 @@
 import React, { useEffect, useState } from 'react';
+import { DEFAULT_DEPARTURE_CHECKLIST } from '../../../utils/customer/selfGuideDefaults';
 
-const CHECKLIST_ITEMS = [
-  '1. 剩餘豆子已依色號倒回「拼豆牆」原本那一格',
-  '2. 作品已「連同底板」放在「燙豆區」托盤，旁邊有放座位號碼牌',
-  '3. 椅子靠好、垃圾已丟、加租的智能板已留置桌面歸位'
-];
+function resolveChecklistItems(items) {
+  if (!Array.isArray(items)) return [...DEFAULT_DEPARTURE_CHECKLIST];
+  const cleaned = items
+    .filter((item) => typeof item === 'string' && item.trim())
+    .map((item) => item.trim())
+    .slice(0, 8);
+  return cleaned.length > 0 ? cleaned : [...DEFAULT_DEPARTURE_CHECKLIST];
+}
 
-function readChecklistState(storageKey) {
-  if (!storageKey || typeof sessionStorage === 'undefined') return [false, false, false];
+function readChecklistState(storageKey, count) {
+  const fallback = Array.from({ length: count }, () => false);
+  if (!storageKey || typeof sessionStorage === 'undefined') return fallback;
   try {
     const raw = sessionStorage.getItem(storageKey);
-    if (!raw) return [false, false, false];
+    if (!raw) return fallback;
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length === 3) {
-      return parsed.map(Boolean);
+    if (Array.isArray(parsed)) {
+      return Array.from({ length: count }, (_, idx) => Boolean(parsed[idx]));
     }
   } catch {
     // ignore storage access failure
   }
-  return [false, false, false];
+  return fallback;
 }
 
-export default function DepartureChecklist({ bookingRef }) {
+export default function DepartureChecklist({ bookingRef, items = null }) {
+  const resolvedItems = resolveChecklistItems(items);
+  const itemCount = resolvedItems.length;
   const storageKey = bookingRef ? `sg_dep_chk_${bookingRef}` : '';
-  const [checked, setChecked] = useState(() => readChecklistState(storageKey));
+  const [checked, setChecked] = useState(() => readChecklistState(storageKey, itemCount));
 
   useEffect(() => {
-    setChecked(readChecklistState(storageKey));
-  }, [storageKey]);
+    setChecked(readChecklistState(storageKey, itemCount));
+  }, [storageKey, itemCount]);
 
   const toggleIndex = (idx) => {
     setChecked((prev) => {
-      const next = prev.map((val, i) => (i === idx ? !val : val));
+      const normalizedPrev = Array.from({ length: itemCount }, (_, i) => Boolean(prev[i]));
+      const next = normalizedPrev.map((val, i) => (i === idx ? !val : val));
       if (storageKey && typeof sessionStorage !== 'undefined') {
         try {
           sessionStorage.setItem(storageKey, JSON.stringify(next));
@@ -43,24 +51,24 @@ export default function DepartureChecklist({ bookingRef }) {
     });
   };
 
-  const doneCount = checked.filter(Boolean).length;
-  const allDone = doneCount === CHECKLIST_ITEMS.length;
+  const doneCount = checked.slice(0, itemCount).filter(Boolean).length;
+  const allDone = itemCount > 0 && doneCount === itemCount;
 
   return (
     <section aria-label="離場前確認清單" data-testid="departure-checklist" className="min-w-0 max-w-full">
       <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
-        <h2 className="m-0 text-[16px] font-bold text-[#1C1A18]">離場前 3 件事確認</h2>
+        <h2 className="m-0 text-[16px] font-bold text-[#1C1A18]">離場前 {itemCount} 件事確認</h2>
         <span className="font-num text-[13px] font-bold text-[#5D2E18]">
-          已完成 {doneCount} / {CHECKLIST_ITEMS.length}
+          已完成 {doneCount} / {itemCount}
         </span>
       </div>
 
       <div className="divide-y divide-[#DFDDD7]">
-        {CHECKLIST_ITEMS.map((label, idx) => {
-          const isChecked = checked[idx];
+        {resolvedItems.map((label, idx) => {
+          const isChecked = Boolean(checked[idx]);
           return (
             <label
-              key={label}
+              key={`dep-${idx}-${itemCount}`}
               className={`flex items-start gap-2.5 py-2.5 px-1 text-[13.5px] cursor-pointer select-none transition-colors ${
                 isChecked ? 'text-[#1C4223] font-bold' : 'text-[#1C1A18]'
               }`}

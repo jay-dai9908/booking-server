@@ -34,6 +34,7 @@ import {
 } from '@shared/selfService.js';
 import SelfServiceInfoCard from '../../components/customer/SelfServiceInfoCard';
 import {
+  DEFAULT_DEPARTURE_CHECKLIST,
   DEFAULT_GUIDE_CONFIG,
   SELF_GUIDE_SLOTS,
   invalidatePublicSelfGuideCache,
@@ -207,7 +208,12 @@ export default function KioskPage() {
           ...DEFAULT_GUIDE_CONFIG,
           ...(data.settings.guide_config && typeof data.settings.guide_config === 'object'
             ? data.settings.guide_config
-            : {})
+            : {}),
+          departure_checklist:
+            Array.isArray(data.settings.guide_config?.departure_checklist) &&
+            data.settings.guide_config.departure_checklist.length > 0
+              ? [...data.settings.guide_config.departure_checklist]
+              : [...DEFAULT_DEPARTURE_CHECKLIST]
         });
         setRuleCopyForm(extractSelfRuleConfig(data.settings.guide_config));
       }
@@ -711,6 +717,18 @@ export default function KioskPage() {
 
   const handleSaveGuideConfig = async (e) => {
     e.preventDefault();
+    const rawChecklist = Array.isArray(guideForm.departure_checklist)
+      ? guideForm.departure_checklist
+      : DEFAULT_DEPARTURE_CHECKLIST;
+    const cleanedChecklist = rawChecklist.map((item) => String(item ?? '').trim());
+    if (cleanedChecklist.length < 1 || cleanedChecklist.length > 8) {
+      showNotice('error', '離場前確認清單需為 1 至 8 條項目');
+      return;
+    }
+    if (cleanedChecklist.some((item) => !item || item.length > 120)) {
+      showNotice('error', '離場前確認清單每條內容不可空白且不可超過 120 字');
+      return;
+    }
     setSavingGuideConfig(true);
     try {
       await api.put('/kiosk/settings', {
@@ -721,7 +739,8 @@ export default function KioskPage() {
           food_rule: String(guideForm.food_rule || '').trim(),
           smart_board_guide_enabled: Boolean(guideForm.smart_board_guide_enabled),
           external_5f_guide_enabled: Boolean(guideForm.external_5f_guide_enabled),
-          hidden_slots: Array.isArray(guideForm.hidden_slots) ? guideForm.hidden_slots : []
+          hidden_slots: Array.isArray(guideForm.hidden_slots) ? guideForm.hidden_slots : [],
+          departure_checklist: cleanedChecklist
         }
       });
       invalidatePublicSelfGuideCache();
@@ -2137,6 +2156,102 @@ export default function KioskPage() {
                         <span>小抄內顯示 5F 外部洗手間／垃圾桶路線圖</span>
                       </label>
                     </div>
+
+                    {(() => {
+                      const checklistItems = Array.isArray(guideForm.departure_checklist) && guideForm.departure_checklist.length > 0
+                        ? guideForm.departure_checklist
+                        : [...DEFAULT_DEPARTURE_CHECKLIST];
+                      return (
+                        <div
+                          data-testid="guide-checklist-editor"
+                          className="pt-3 border-t border-stone-200 space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <span className="text-xs font-semibold text-stone-700">
+                                離場前確認清單（顧客端顯示，1～8 條、每條最多 120 字）
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={checklistItems.length >= 8}
+                                data-testid="guide-checklist-add-btn"
+                                onClick={() =>
+                                  setGuideForm((f) => {
+                                    const base = Array.isArray(f.departure_checklist) ? [...f.departure_checklist] : [...DEFAULT_DEPARTURE_CHECKLIST];
+                                    if (base.length >= 8) return f;
+                                    base.push(`${base.length + 1}. `);
+                                    return { ...f, departure_checklist: base };
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-xs font-semibold text-stone-700 disabled:opacity-40"
+                              >
+                                新增項目
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="guide-checklist-reset-btn"
+                                onClick={() =>
+                                  setGuideForm((f) => ({
+                                    ...f,
+                                    departure_checklist: [...DEFAULT_DEPARTURE_CHECKLIST]
+                                  }))
+                                }
+                                className="px-2.5 py-1 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-xs font-semibold text-stone-600"
+                              >
+                                恢復預設
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            {checklistItems.map((itemText, idx) => (
+                              <div key={`chk-edit-${idx}`} className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  maxLength={120}
+                                  data-testid={`guide-checklist-input-${idx}`}
+                                  value={itemText}
+                                  onChange={(e) =>
+                                    setGuideForm((f) => {
+                                      const base = Array.isArray(f.departure_checklist)
+                                        ? [...f.departure_checklist]
+                                        : [...DEFAULT_DEPARTURE_CHECKLIST];
+                                      base[idx] = e.target.value;
+                                      return { ...f, departure_checklist: base };
+                                    })
+                                  }
+                                  placeholder={`第 ${idx + 1} 條離場確認項目`}
+                                  className="flex-1 min-w-0 px-3 py-2 border border-stone-300 rounded-lg text-sm"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={checklistItems.length <= 1}
+                                  aria-label={`刪除第 ${idx + 1} 條清單項目`}
+                                  data-testid={`guide-checklist-remove-${idx}`}
+                                  onClick={() =>
+                                    setGuideForm((f) => {
+                                      const base = Array.isArray(f.departure_checklist)
+                                        ? [...f.departure_checklist]
+                                        : [...DEFAULT_DEPARTURE_CHECKLIST];
+                                      if (base.length <= 1) return f;
+                                      return {
+                                        ...f,
+                                        departure_checklist: base.filter((_, i) => i !== idx)
+                                      };
+                                    })
+                                  }
+                                  className="p-2 rounded-lg border border-stone-300 bg-white hover:bg-rose-50 hover:border-rose-300 text-stone-600 hover:text-rose-700 disabled:opacity-35 shrink-0"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     <div className="pt-1">
                       <button

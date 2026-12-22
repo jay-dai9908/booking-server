@@ -640,9 +640,9 @@ export default function EntryPassCard({
             />
           </div>
 
-          {/* Band 5: 離場前 3 件事確認 */}
+          {/* Band 5: 離場前確認清單 */}
           <div className="p-4 min-w-0">
-            <DepartureChecklist bookingRef={bookingRef} />
+            <DepartureChecklist bookingRef={bookingRef} items={guideConfig.departure_checklist} />
           </div>
 
           {/* Band 6: 門市協助與同行友人指南 */}

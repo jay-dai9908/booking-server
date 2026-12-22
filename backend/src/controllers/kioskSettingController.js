@@ -23,6 +23,12 @@ export const VALID_GUIDE_SLOT_KEYS = Object.freeze([
 ]);
 const VALID_GUIDE_SLOT_SET = new Set(VALID_GUIDE_SLOT_KEYS);
 
+export const DEFAULT_DEPARTURE_CHECKLIST = Object.freeze([
+  '1. 剩餘豆子已依色號倒回「拼豆牆」原本那一格',
+  '2. 作品已連同底板放好，並於手機完成「選擇作品燙法」或「未完成存版」上傳',
+  '3. 椅子靠好、垃圾已丟、加租的智能板已留置桌面歸位'
+]);
+
 export const DEFAULT_GUIDE_CONFIG = Object.freeze({
   wifi_ssid: '',
   wifi_password: '',
@@ -31,12 +37,13 @@ export const DEFAULT_GUIDE_CONFIG = Object.freeze({
   smart_board_guide_enabled: true,
   external_5f_guide_enabled: true,
   hidden_slots: [],
+  departure_checklist: DEFAULT_DEPARTURE_CHECKLIST,
   ...DEFAULT_SELF_RULE_CONFIG
 });
 
 const GUIDE_STRING_KEYS = ['wifi_ssid', 'wifi_password', 'iron_pickup_note', 'food_rule', ...SELF_RULE_CONFIG_KEYS];
 const GUIDE_BOOL_KEYS = ['smart_board_guide_enabled', 'external_5f_guide_enabled'];
-const GUIDE_ALLOWED_KEYS = new Set([...GUIDE_STRING_KEYS, ...GUIDE_BOOL_KEYS, 'hidden_slots']);
+const GUIDE_ALLOWED_KEYS = new Set([...GUIDE_STRING_KEYS, ...GUIDE_BOOL_KEYS, 'hidden_slots', 'departure_checklist']);
 
 function normalizeHiddenSlots(list) {
   if (!Array.isArray(list)) return [];
@@ -51,6 +58,20 @@ function normalizeHiddenSlots(list) {
     }
   }
   return out;
+}
+
+function normalizeDepartureChecklist(list) {
+  if (!Array.isArray(list)) return [...DEFAULT_DEPARTURE_CHECKLIST];
+  const out = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (trimmed.length >= 1 && trimmed.length <= 120) {
+      out.push(trimmed);
+      if (out.length >= 8) break;
+    }
+  }
+  return out.length > 0 ? out : [...DEFAULT_DEPARTURE_CHECKLIST];
 }
 
 /**
@@ -78,6 +99,7 @@ export function mergeGuideConfig(raw) {
         ? src.external_5f_guide_enabled
         : DEFAULT_GUIDE_CONFIG.external_5f_guide_enabled,
     hidden_slots: normalizeHiddenSlots(src.hidden_slots),
+    departure_checklist: normalizeDepartureChecklist(src.departure_checklist),
     ...extractSelfRuleConfig(src)
   };
 }
@@ -128,6 +150,25 @@ export function validateGuideConfigPatch(input) {
         }
       }
       patch.hidden_slots = cleaned;
+    } else if (key === 'departure_checklist') {
+      if (!Array.isArray(val)) {
+        return { error: '離場前確認清單必須為陣列' };
+      }
+      if (val.length < 1 || val.length > 8) {
+        return { error: '離場前確認清單項目數量必須為 1 到 8 條' };
+      }
+      const cleaned = [];
+      for (const item of val) {
+        if (typeof item !== 'string') {
+          return { error: '離場前確認清單每條內容必須為文字字串' };
+        }
+        const trimmed = item.trim();
+        if (trimmed.length < 1 || trimmed.length > 120) {
+          return { error: '離場前確認清單每條內容須為 1 到 120 字' };
+        }
+        cleaned.push(trimmed);
+      }
+      patch.departure_checklist = cleaned;
     }
   }
   return { patch };

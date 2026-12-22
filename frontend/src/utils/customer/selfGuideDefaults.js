@@ -4,6 +4,12 @@ import lobbyPhotoUrl from '../../assets/self-guide/5f-step2-lobby.jpg';
 import womenWcPhotoUrl from '../../assets/self-guide/5f-step3-women-wc.jpg';
 import trashMenWcPhotoUrl from '../../assets/self-guide/5f-step4-trash-men-wc.jpg';
 
+export const DEFAULT_DEPARTURE_CHECKLIST = Object.freeze([
+  '1. 剩餘豆子已依色號倒回「拼豆牆」原本那一格',
+  '2. 作品已連同底板放好，並於手機完成「選擇作品燙法」或「未完成存版」上傳',
+  '3. 椅子靠好、垃圾已丟、加租的智能板已留置桌面歸位'
+]);
+
 export const DEFAULT_GUIDE_CONFIG = Object.freeze({
   wifi_ssid: '',
   wifi_password: '',
@@ -12,6 +18,7 @@ export const DEFAULT_GUIDE_CONFIG = Object.freeze({
   smart_board_guide_enabled: true,
   external_5f_guide_enabled: true,
   hidden_slots: [],
+  departure_checklist: [...DEFAULT_DEPARTURE_CHECKLIST],
   ...DEFAULT_SELF_RULE_CONFIG
 });
 
@@ -236,11 +243,18 @@ export async function fetchPublicSelfGuide({ force = false } = {}) {
     .get('/kiosk/public/self-guide')
     .then((res) => {
       const d = res?.data || {};
+      const rawChecklist = Array.isArray(d.guide_config?.departure_checklist)
+        ? d.guide_config.departure_checklist
+            .filter((item) => typeof item === 'string' && item.trim())
+            .map((item) => item.trim())
+            .slice(0, 8)
+        : [];
       const normalized = {
         guide_config: {
           ...DEFAULT_GUIDE_CONFIG,
           ...(d.guide_config && typeof d.guide_config === 'object' ? d.guide_config : {}),
-          hidden_slots: Array.isArray(d.guide_config?.hidden_slots) ? d.guide_config.hidden_slots : []
+          hidden_slots: Array.isArray(d.guide_config?.hidden_slots) ? d.guide_config.hidden_slots : [],
+          departure_checklist: rawChecklist.length > 0 ? rawChecklist : [...DEFAULT_DEPARTURE_CHECKLIST]
         },
         assets: d.assets && typeof d.assets === 'object' ? d.assets : {},
         store: {
