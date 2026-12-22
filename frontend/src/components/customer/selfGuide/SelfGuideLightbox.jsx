@@ -93,11 +93,11 @@ export default function SelfGuideLightbox({
       </div>
       <div className="p-4 grid gap-3">
         {imageUrl && (
-          <div className="aspect-video w-full rounded-[10px] overflow-hidden border border-[#DFDDD7] bg-[#211F1D] grid place-items-center">
+          <div className="w-full max-h-[75vh] min-h-[240px] flex items-center justify-center rounded-[10px] overflow-hidden border border-[#DFDDD7] bg-[#211F1D]">
             <img
               src={imageUrl}
               alt={imageAlt || title}
-              className="w-full h-full object-contain block"
+              className="max-h-[75vh] w-auto max-w-full object-contain block"
             />
           </div>
         )}

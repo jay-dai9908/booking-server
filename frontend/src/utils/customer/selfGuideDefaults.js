@@ -23,7 +23,7 @@ export const SELF_GUIDE_SLOTS = [
     title: '自助器材區位置與拿取品項',
     shortTitle: '步驟 1：自助拿傳統板與豆盤',
     where: '手機進店後輪播 / 免登入進店指南頁',
-    ratio: '16:9 橫式（建議 1280×720px JPG/WebP）',
+    ratio: '支援 1:1／直式／橫式實拍（建議長邊 1280px JPG/WebP）',
     shootTip: '正面或 45 度角拍向自助器材櫃，清楚看見「傳統拼豆板」「鑷子」「豆盤 / 助燙紙」實際擺放格位，讓客人走進來一眼認出櫃子。',
     customerCaption: '傳統拼豆板、鑷子與小豆盤皆在此自助拿取，用畢請放回原位。',
     defaultAsset: null
@@ -36,7 +36,7 @@ export const SELF_GUIDE_SLOTS = [
     title: '拼豆牆取豆與倒回相同色號示範',
     shortTitle: '步驟 2：拼豆牆色豆取用與歸位',
     where: '手機進店後輪播 / 免登入進店指南頁',
-    ratio: '16:9 橫式（建議 1280×720px JPG/WebP）',
+    ratio: '支援 1:1／直式／橫式實拍（建議長邊 1280px JPG/WebP）',
     shootTip: '中近景拍「拼豆牆」格子與色號標籤，搭配手拿小勺或小豆盤把剩餘豆子倒回原格的動作，讓人一眼明白不要混色。',
     customerCaption: '「拼豆牆」每一格都有色號，剩餘豆子請務必倒回原本那一格。',
     defaultAsset: null
@@ -49,7 +49,7 @@ export const SELF_GUIDE_SLOTS = [
     title: '智能板桌面擺放與電源開關示意',
     shortTitle: '步驟 3：加租智能板怎麼用',
     where: '手機進店後輪播 / 免登入進店指南頁',
-    ratio: '16:9 橫式（建議 1280×720px JPG/WebP）',
+    ratio: '支援 1:1／直式／橫式實拍（建議長邊 1280px JPG/WebP）',
     shootTip: '拍放在座位桌上的「智能板」亮燈狀態、透明底板放法，以及板側 4 顆實體按鍵／小螢幕位置。',
     customerCaption: '加租的「智能板」已先擺在您的座位桌上，使用後請留置桌面即可。',
     defaultAsset: null
@@ -62,7 +62,7 @@ export const SELF_GUIDE_SLOTS = [
     title: '燙豆區托盤正確擺法（連同底板＋座位號碼牌）',
     shortTitle: '步驟 4：燙豆區托盤正確擺法',
     where: '手機進店後輪播 / 免登入進店指南頁',
-    ratio: '16:9 橫式（建議 1280×720px JPG/WebP）',
+    ratio: '支援 1:1／直式／橫式實拍（建議長邊 1280px JPG/WebP）',
     shootTip: '最重要的一張！俯拍「燙豆區」托盤，清楚拍到「拼好未拆的底板作品」＋「旁邊壓著一張座位號碼牌」，以免店員下午無法辨識主人。',
     customerCaption: '作品請「連同底板」平放在燙豆區托盤上，旁邊務必放上座位號碼牌！',
     defaultAsset: null
@@ -75,7 +75,7 @@ export const SELF_GUIDE_SLOTS = [
     title: '店內大門「開門按鈕」特寫位置',
     shortTitle: '步驟 5：中途外出按門內開門鈕',
     where: '手機進店後輪播 / 免登入進店指南頁',
-    ratio: '16:9 橫式（建議 1280×720px JPG/WebP）',
+    ratio: '支援 1:1／直式／橫式實拍（建議長邊 1280px JPG/WebP）',
     shootTip: '從店內往大門方向拍，讓客人同時看到大門門框與牆上的「開門按鈕（EXIT / 開門鈕）」，避免客人在門內直接硬推鎖住的電鎖門。',
     customerCaption: '半自助時段外出或離開時，請按大門旁的開門按鈕即可推門外出。',
     defaultAsset: null
@@ -88,7 +88,7 @@ export const SELF_GUIDE_SLOTS = [
     title: '門口報到機「掃碼口位置＋輸入手機鍵」實景',
     shortTitle: '門口報到機掃碼口指引',
     where: '進門前 QR 頁 / 免登入進店指南頁',
-    ratio: '16:9 橫式（建議 1280×720px JPG/WebP）',
+    ratio: '支援 1:1／直式／橫式實拍（建議長邊 1280px JPG/WebP）',
     shootTip: '拍門口壁掛報到機與下方／側邊掃碼口實景，讓客人在店門口 2 秒就找到要把手機放哪裡掃，以及同行友人要點的「輸入手機」鍵。',
     customerCaption: '手機亮度調高，把動態 QR 對準報到機下方掃碼口；同行友人點螢幕「輸入手機」。',
     defaultAsset: null
@@ -101,7 +101,7 @@ export const SELF_GUIDE_SLOTS = [
     title: '5F 電梯廳全景導引',
     shortTitle: '1. 進玻璃門入電梯廳',
     where: '5F 外部洗手間／垃圾桶導覽（第 1 格全景）',
-    ratio: '16:9 橫式（建議 1280×720px；未自訂時使用內建實拍圖）',
+    ratio: '支援 1:1／直式／橫式實拍（未自訂時使用內建實拍圖）',
     shootTip: '由透明自動玻璃門拍進深色地磚電梯廳，帶出左側第 1 扇綠色 EXIT 門與後方電梯。',
     customerCaption: '出 505 大門左轉，從右手邊透明玻璃門進到深色地磚電梯廳。',
     defaultAsset: lobbyPhotoUrl
@@ -114,7 +114,7 @@ export const SELF_GUIDE_SLOTS = [
     title: '5F 第 1 扇綠色 EXIT 門：女洗手間',
     shortTitle: '2. 第 1 扇 EXIT 門：女 WC',
     where: '5F 外部洗手間／垃圾桶導覽（第 2 格）',
-    ratio: '4:3 橫式（未自訂時使用內建實拍圖）',
+    ratio: '支援 1:1／直式／橫式實拍（未自訂時使用內建實拍圖）',
     shootTip: '拍攝黑色立牌旁第 1 個綠色 EXIT 門入口。',
     customerCaption: '由黑色立式螢幕旁的綠色 EXIT 門推開進入短通道，直走到底就是女洗手間。',
     defaultAsset: womenWcPhotoUrl
@@ -127,7 +127,7 @@ export const SELF_GUIDE_SLOTS = [
     title: '5F 第 2 扇綠色 EXIT 門：垃圾桶區與男洗手間',
     shortTitle: '3. 第 2 扇門：垃圾桶 & 男 WC',
     where: '5F 外部洗手間／垃圾桶導覽（第 3 格）',
-    ratio: '4:3 橫式（未自訂時使用內建實拍圖）',
+    ratio: '支援 1:1／直式／橫式實拍（未自訂時使用內建實拍圖）',
     shootTip: '拍攝經過黃色電梯、底端大窗前第 2 扇綠色 EXIT 門內的垃圾桶區與走廊到底男洗手間。',
     customerCaption: '經過黃色電梯、靠近底端大窗前的綠色 EXIT 門進入：右手邊即為垃圾桶區，直走到底為男洗手間。',
     defaultAsset: trashMenWcPhotoUrl

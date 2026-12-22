@@ -2170,7 +2170,7 @@ export default function KioskPage() {
 
                             <h3 className="text-sm font-bold text-stone-800 leading-snug">{spec.title}</h3>
 
-                            <div className="aspect-video rounded-lg overflow-hidden border border-stone-200 bg-stone-100 grid place-items-center">
+                            <div className="aspect-square w-full max-w-[260px] mx-auto rounded-lg overflow-hidden border border-stone-200 bg-stone-100 grid place-items-center">
                               {previewSrc ? (
                                 <img
                                   src={previewSrc}

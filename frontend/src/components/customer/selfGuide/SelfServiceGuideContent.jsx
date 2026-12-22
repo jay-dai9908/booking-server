@@ -125,7 +125,7 @@ export default function SelfServiceGuideContent({
                       })
                     }
                     aria-label="放大檢視門口報到機位置"
-                    className="relative aspect-video w-full rounded-[10px] overflow-hidden border border-[#DFDDD7] bg-[#211F1D] block p-0"
+                    className="relative aspect-square w-full rounded-[10px] overflow-hidden border border-[#DFDDD7] bg-[#211F1D] block p-0"
                   >
                     <img
                       src={kioskScannerUrl}

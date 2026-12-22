@@ -350,7 +350,7 @@ export default function SelfWorkUploadPage() {
                 url: m.sample_photo_url
               });
             }}
-            className="relative w-12 h-12 rounded-lg overflow-hidden border border-black/15 bg-white shrink-0 block"
+            className="relative w-16 h-16 rounded-lg overflow-hidden border border-black/15 bg-white shrink-0 block"
           >
             <img
               src={m.sample_photo_url}
@@ -540,7 +540,7 @@ export default function SelfWorkUploadPage() {
                       <img
                         src={photoDataUrl}
                         alt="作品預覽"
-                        className="max-h-48 rounded-lg object-contain border border-[#E8DEC8]"
+                        className="w-full max-w-[320px] aspect-square object-contain rounded-lg border border-[#E8DEC8] bg-[#FAF7F2]"
                       />
                     ) : (
                       <>

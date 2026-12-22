@@ -133,7 +133,7 @@ export default function External5fGuideSection({
                 src={src}
                 alt={spec.title}
                 loading="lazy"
-                className={`w-full ${idx === 0 ? 'aspect-video' : 'aspect-[4/3]'} object-cover rounded-[8px] border border-[#DFDDD7] group-hover:border-[#7D4226] bg-[#F7F7F5] block`}
+                className="w-full aspect-square object-cover rounded-[8px] border border-[#DFDDD7] group-hover:border-[#7D4226] bg-[#F7F7F5] block"
               />
               <span className="text-[12px] font-bold text-[#1C1A18] leading-snug">
                 {spec.shortTitle}

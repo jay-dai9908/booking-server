@@ -215,7 +215,7 @@ export default function SelfGuidePhotoCarousel({
                     })
                   }
                   aria-label={`放大檢視 ${spec.shortTitle}`}
-                  className="relative aspect-video w-full rounded-[10px] overflow-hidden border border-[#DFDDD7] bg-[#211F1D] block p-0 group"
+                  className="relative aspect-square w-full rounded-[10px] overflow-hidden border border-[#DFDDD7] bg-[#211F1D] block p-0 group"
                 >
                   <img
                     src={uploadedUrl}
@@ -229,7 +229,7 @@ export default function SelfGuidePhotoCarousel({
                   </span>
                 </button>
               ) : (
-                <div className="aspect-video w-full rounded-[10px] border border-[#DFDDD7] bg-[#F6EFEA] px-4 py-3 grid place-items-center text-center">
+                <div className="aspect-square w-full rounded-[10px] border border-[#DFDDD7] bg-[#F6EFEA] px-4 py-3 grid place-items-center text-center">
                   <div className="grid justify-items-center gap-1.5">
                     <SlotIllustrationSvg slotKey={slotKey} />
                     <div className="text-[13px] font-bold text-[#5D2E18]">
