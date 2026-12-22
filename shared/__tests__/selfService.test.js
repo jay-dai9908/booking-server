@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   prepayDeadline,
+  formatPrepayDeadlineHour,
   earliestEntry,
   ironText,
   selfEquipmentTerms,
@@ -29,6 +30,27 @@ test('prepayDeadline computes previous day in Asia/Taipei including month and ye
   // 跨年: 2026-01-01 -> 2025-12-31 12:00+08:00
   const dYear = prepayDeadline('2026-01-01', 12);
   assert.equal(dYear.toISOString(), '2025-12-31T04:00:00.000Z');
+
+  // 24 -> 使用日前一日晚上 24:00（當日 00:00+08:00），含跨月跨年
+  const d24 = prepayDeadline('2026-11-22', 24);
+  assert.equal(d24.toISOString(), '2026-11-21T16:00:00.000Z');
+  assert.equal(prepayDeadline('2026-12-01', 24).toISOString(), '2026-11-30T16:00:00.000Z');
+  assert.equal(prepayDeadline('2026-01-01', 24).toISOString(), '2025-12-31T16:00:00.000Z');
+  // Clamp >24 / <0
+  assert.equal(prepayDeadline('2026-11-22', 30).toISOString(), '2026-11-21T16:00:00.000Z');
+  assert.equal(prepayDeadline('2026-11-22', -2).toISOString(), '2026-11-20T16:00:00.000Z');
+});
+
+test('formatPrepayDeadlineHour formats 24 as 23:59 and 0..23 as HH:00', () => {
+  assert.equal(formatPrepayDeadlineHour(24), '23:59');
+  assert.equal(formatPrepayDeadlineHour('24'), '23:59');
+  assert.equal(formatPrepayDeadlineHour(99), '23:59');
+  assert.equal(formatPrepayDeadlineHour(12), '12:00');
+  assert.equal(formatPrepayDeadlineHour(0), '00:00');
+  assert.equal(formatPrepayDeadlineHour(-5), '00:00');
+  assert.equal(formatPrepayDeadlineHour(null), '12:00');
+  assert.equal(formatPrepayDeadlineHour(undefined), '12:00');
+  assert.equal(formatPrepayDeadlineHour(''), '12:00');
 });
 
 test('earliestEntry subtracts earlyMinutes and clamps at 00:00 without crossing day', () => {
@@ -57,6 +79,32 @@ test('ironText handles today, next, and date modes', () => {
   assert.equal(
     ironText({ iron_mode: 'date', iron_date: '2025-11-25' }),
     '店員會在 11/25（二）協助熨燙'
+  );
+
+  // iron_time (HH:mm) across all 3 modes & invalid fallback
+  assert.equal(
+    ironText({ iron_mode: 'today', iron_time: '17:00', date: '2026-11-22', today: '2026-11-22' }),
+    '店員會在今天 17:00 到店協助熨燙'
+  );
+  assert.equal(
+    ironText({ iron_mode: 'today', iron_time: '17:00', date: '2026-11-25', today: '2026-11-22' }),
+    '店員會在當天 17:00 到店協助熨燙'
+  );
+  assert.equal(
+    ironText({ iron_mode: 'next', iron_time: '14:30', date: '2026-11-22', today: '2026-11-22' }),
+    '店員會在隔天 14:30 協助熨燙'
+  );
+  assert.equal(
+    ironText({ iron_mode: 'date', iron_date: '2026-11-25', iron_time: '18:00' }),
+    '店員會在 11/25（三）18:00 協助熨燙'
+  );
+  assert.equal(
+    ironText({ iron_mode: 'today', iron_time: '25:99', date: '2026-11-22', today: '2026-11-22' }),
+    '店員會在今天下午到店協助熨燙'
+  );
+  assert.equal(
+    ironText({ iron_mode: 'next', iron_time: '', date: '2026-11-22', today: '2026-11-22' }),
+    '店員會在隔天協助熨燙'
   );
 });
 
@@ -661,4 +709,18 @@ test('resolveSelfServiceRuleTexts switches default payment copy by cashOpen, app
   assert.equal(noCustomTitle.title, '半自助時段提醒');
   assert.ok(!noCustomTitle.summaryText.includes('付款'));
   assert.ok(!noCustomTitle.summaryText.includes('現金'));
+  assert.ok(!noCustomTitle.ironRuleText.includes('托盤'));
+  assert.ok(!noCustomTitle.ironRuleText.includes('座位號碼牌'));
+
+  const deadline24WithIronTime = resolveSelfServiceRuleTexts({
+    ironMode: 'next',
+    ironTime: '17:00',
+    date: '2026-12-23',
+    deadlineHour: 24,
+    cashOpen: true
+  });
+  assert.equal(deadline24WithIronTime.deadlineStr, '23:59');
+  assert.ok(deadline24WithIronTime.ironRuleText.includes('店員會在隔天 17:00 協助熨燙'));
+  assert.ok(deadline24WithIronTime.paymentRuleText.includes('前一日 23:59 前完成'));
+  assert.ok(deadline24WithIronTime.summaryText.includes('前一日 23:59 前'));
 });
