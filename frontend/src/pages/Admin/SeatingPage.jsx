@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Users,
   Clock,
@@ -117,13 +118,26 @@ export default function SeatingPage() {
   };
 
   // Date selection & live data polling (server clock drives midnight auto-switch)
+  const [searchParams] = useSearchParams();
+  const queryDateParam = searchParams.get('date');
   const { getServerNow, syncWithServerNow } = useServerClock();
   const [clockTick, setClockTick] = useState(0);
   const todayStr = toTaipeiDateString(getServerNow());
-  const [selectedDate, setSelectedDate] = useState(() => toTaipeiDateString(new Date()));
+  const [selectedDate, setSelectedDate] = useState(() =>
+    queryDateParam && /^\d{4}-\d{2}-\d{2}$/.test(queryDateParam)
+      ? queryDateParam
+      : toTaipeiDateString(new Date())
+  );
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [isMonthExpanded, setIsMonthExpanded] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => parseYMD(selectedDate));
+
+  useEffect(() => {
+    if (queryDateParam && /^\d{4}-\d{2}-\d{2}$/.test(queryDateParam)) {
+      setSelectedDate(queryDateParam);
+      setCalendarMonth(parseYMD(queryDateParam));
+    }
+  }, [queryDateParam]);
 
   const { rangeStartStr, rangeEndStr } = useMemo(() => {
     const addDays = (baseStr, delta) => {

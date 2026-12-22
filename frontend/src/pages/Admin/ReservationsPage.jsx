@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
-import { Search, Plus, XCircle, CheckCircle2, Cpu, Minus, CreditCard } from 'lucide-react';
+import { Search, Plus, XCircle, CheckCircle2, Cpu, Minus, CreditCard, MapPin } from 'lucide-react';
 import api from '../../api/axios';
 import ReservationDetailsModal, { getReservationStatusUI } from '../../components/ReservationDetailsModal';
 import StatusPill from '../../components/admin/StatusPill';
@@ -11,6 +11,12 @@ import SelfServicePrepaysPanel from '../../components/admin/SelfServicePrepaysPa
 import { formatBookingRef } from '../../utils/admin/floorSelectors';
 import { safeFormatDate, formatDateTime } from '../../utils/format';
 import { calculateEquipmentChargeableHours } from '../../utils/equipmentPricing.js';
+import { toTaipeiDateString } from '../../../../shared/time.js';
+
+function getSessionDateYmd(raw) {
+  if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+  return raw ? toTaipeiDateString(raw) : '';
+}
 
 function getReservationAttendancePillProps(r) {
   if (r.status === 'cancelled') {
@@ -67,6 +73,7 @@ function getBillingStatusPillProps(r) {
 }
 
 export default function ReservationsPage() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeView, setActiveView] = useState(() =>
     searchParams.get('tab') === 'prepays' ? 'prepays' : 'overview'
@@ -635,11 +642,25 @@ export default function ReservationsPage() {
                     </div>
 
                     {/* 下方：操作按鈕 */}
-                    <div className="flex items-center justify-between pt-1 border-t border-gray-100/80">
-                      <span className="text-[11px] text-gray-400 font-mono truncate max-w-[130px]">
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-gray-100/80">
+                      <span className="text-[11px] text-gray-400 font-mono truncate max-w-[110px]">
                         {formatBookingRef(r.booking_ref)}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center flex-wrap justify-end gap-1.5">
+                        {r.status === 'confirmed' && r.attendance !== 'checked_in' && getSessionDateYmd(r.session_date) && (
+                          <button
+                            type="button"
+                            data-testid={`btn-preseat-${r.booking_ref}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/admin/seating?date=${getSessionDateYmd(r.session_date)}`);
+                            }}
+                            className="px-2.5 py-1 bg-[#FAF7F2] hover:bg-[#F2EAE0] text-[#8B5B43] border border-[#E8DEC8] rounded-lg text-xs font-bold inline-flex items-center gap-1 transition whitespace-nowrap"
+                          >
+                            <MapPin className="w-3 h-3" />
+                            <span>預排位</span>
+                          </button>
+                        )}
                         {!isCancelled && r.attendance !== 'checked_in' && (
                           <button
                             type="button"
@@ -790,6 +811,20 @@ export default function ReservationsPage() {
                       </td>
                       <td className="px-6 py-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {r.status === 'confirmed' && r.attendance !== 'checked_in' && getSessionDateYmd(r.session_date) && (
+                            <button
+                              type="button"
+                              data-testid={`btn-preseat-${r.booking_ref}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/admin/seating?date=${getSessionDateYmd(r.session_date)}`);
+                              }}
+                              className="px-2.5 py-1.5 bg-[#FAF7F2] hover:bg-[#F2EAE0] text-[#8B5B43] border border-[#E8DEC8] rounded-lg text-xs font-bold flex items-center gap-1 transition whitespace-nowrap"
+                            >
+                              <MapPin className="w-3.5 h-3.5" />
+                              <span>預排位</span>
+                            </button>
+                          )}
                           {!isCancelled && r.attendance !== 'checked_in' && (
                             <button
                               type="button"

@@ -343,7 +343,7 @@ export async function moveSeat(req, res) {
           const newSeats = currentRes.assigned_seats.map(s => s === from_seat ? to_seat : (s === to_seat ? from_seat : s));
           await tx.reservation.updateMany({
             where: { booking_ref },
-            data: { assigned_seats: newSeats, seat_source: 'staff' }
+            data: { assigned_seats: newSeats, seat_source: 'staff', is_seat_locked: true }
           });
           // Swap bookingPerson seat_codes safely using a temp code
           const pFrom = await tx.bookingPerson.findFirst({ where: { booking_ref, seat_code: from_seat } });
@@ -448,7 +448,7 @@ export async function moveSeat(req, res) {
       const newSeats = currentRes.assigned_seats.map(s => s === from_seat ? to_seat : s);
       await tx.reservation.updateMany({
         where: { booking_ref },
-        data: { assigned_seats: newSeats, seat_source: 'staff' }
+        data: { assigned_seats: newSeats, seat_source: 'staff', is_seat_locked: true }
       });
 
       // Update current person seat_code
