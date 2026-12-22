@@ -1138,10 +1138,16 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
       "is_popular" BOOLEAN NOT NULL DEFAULT false,
       "sort_order" INTEGER NOT NULL DEFAULT 0,
       "is_active" BOOLEAN NOT NULL DEFAULT true,
+      "sample_photo_path" TEXT,
+      "sample_photo_mime" TEXT,
+      "sample_photo_size" INTEGER,
       "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       CONSTRAINT "IroningMethodOption_pkey" PRIMARY KEY ("id")
     )`,
+    `ALTER TABLE "IroningMethodOption" ADD COLUMN IF NOT EXISTS "sample_photo_path" TEXT`,
+    `ALTER TABLE "IroningMethodOption" ADD COLUMN IF NOT EXISTS "sample_photo_mime" TEXT`,
+    `ALTER TABLE "IroningMethodOption" ADD COLUMN IF NOT EXISTS "sample_photo_size" INTEGER`,
     `CREATE UNIQUE INDEX IF NOT EXISTS "IroningMethodOption_code_key" ON "IroningMethodOption"("code")`,
     `CREATE INDEX IF NOT EXISTS "IroningMethodOption_is_active_sort_order_idx" ON "IroningMethodOption"("is_active", "sort_order")`,
     `CREATE TABLE IF NOT EXISTS "SelfServiceWork" (

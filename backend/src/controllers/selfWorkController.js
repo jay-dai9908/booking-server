@@ -16,7 +16,26 @@ import {
   getSelfWorkMediaStats,
   purgeExpiredSelfWorkPhotos
 } from '../services/selfService/workMediaRetention.js';
+import {
+  resolveSafeIronSamplePath,
+  saveIronSamplePhotoBuffer,
+  deleteIronSamplePhotoFile
+} from '../services/selfService/ironSampleStorage.js';
 import { ensureDefaultIroningMethods } from '../services/selfService/ironingDefaults.js';
+
+function serializeIronMethod(m, { stripPath = false } = {}) {
+  const hasSamplePhoto = Boolean(m?.sample_photo_path);
+  const ver = m?.updated_at ? new Date(m.updated_at).getTime() : Date.now();
+  const base = { ...m };
+  if (stripPath) {
+    delete base.sample_photo_path;
+  }
+  return {
+    ...base,
+    has_sample_photo: hasSamplePhoto,
+    sample_photo_url: hasSamplePhoto ? `/api/self-works/iron-methods/${m.id}/photo?v=${ver}` : null
+  };
+}
 
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -147,7 +166,7 @@ export const getBookingSelfWorks = async (req, res) => {
       prefill: isOwnerLoggedIn
         ? { customer_name: rawName, customer_phone: rawPhone }
         : null,
-      iron_methods: ironMethods,
+      iron_methods: ironMethods.map((m) => serializeIronMethod(m, { stripPath: true })),
       works: works.map((w) => serializeWorkPublic(w, isOwnerLoggedIn))
     });
   } catch (err) {
@@ -409,7 +428,7 @@ export const listAdminIronMethods = async (_req, res) => {
     const methods = await prisma.ironingMethodOption.findMany({
       orderBy: [{ extra_price: 'asc' }, { sort_order: 'asc' }, { id: 'asc' }]
     });
-    res.json({ methods });
+    res.json({ methods: methods.map((m) => serializeIronMethod(m)) });
   } catch (err) {
     console.error('[selfWorkController] listAdminIronMethods error:', err);
     res.status(500).json({ error: '無法載入燙法選項' });
@@ -442,7 +461,7 @@ export const createAdminIronMethod = async (req, res) => {
         is_active: req.body?.is_active !== false
       }
     });
-    res.status(201).json({ method: created });
+    res.status(201).json({ method: serializeIronMethod(created) });
   } catch (err) {
     if (err?.code === 'P2002') return res.status(409).json({ error: '此燙法代碼已存在' });
     console.error('[selfWorkController] createAdminIronMethod error:', err);
@@ -479,7 +498,7 @@ export const updateAdminIronMethod = async (req, res) => {
 
   try {
     const updated = await prisma.ironingMethodOption.update({ where: { id }, data });
-    res.json({ method: updated });
+    res.json({ method: serializeIronMethod(updated) });
   } catch (err) {
     if (err?.code === 'P2025') return res.status(404).json({ error: '找不到此燙法選項' });
     console.error('[selfWorkController] updateAdminIronMethod error:', err);
@@ -496,12 +515,151 @@ export const deleteAdminIronMethod = async (req, res) => {
     return res.status(400).json({ error: '無效的燙法 ID' });
   }
   try {
-    await prisma.ironingMethodOption.delete({ where: { id } });
+    const deleted = await prisma.ironingMethodOption.delete({ where: { id } });
+    if (deleted?.sample_photo_path) {
+      await deleteIronSamplePhotoFile(deleted.sample_photo_path).catch((e) => {
+        console.warn('[selfWorkController] delete sample file failed:', e.message);
+      });
+    }
     res.json({ ok: true });
   } catch (err) {
     if (err?.code === 'P2025') return res.status(404).json({ error: '找不到此燙法選項' });
     console.error('[selfWorkController] deleteAdminIronMethod error:', err);
     res.status(500).json({ error: '刪除燙法失敗' });
+  }
+};
+
+/**
+ * PUT /api/self-works/admin/iron-methods/:id/photo
+ */
+export const uploadAdminIronMethodPhoto = async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: '無效的燙法 ID' });
+  }
+
+  const photoDataUrl = req.body?.photo_data_url || req.body?.photo_base64 || null;
+  if (!photoDataUrl) {
+    return res.status(422).json({ field: 'photo_data_url', error: '請提供樣本圖片資料' });
+  }
+  const buf = parseDataUrlToBuffer(photoDataUrl);
+  if (!buf || buf.length === 0) {
+    return res.status(422).json({ field: 'photo_data_url', error: '圖片資料無效' });
+  }
+  if (buf.length > MAX_PHOTO_BYTES) {
+    return res.status(422).json({ field: 'photo_data_url', error: '樣本圖片大小不可超過 2MB' });
+  }
+  const inspected = inspectImageBuffer(buf);
+  if (!inspected || !ALLOWED_MIME.has(inspected.mime)) {
+    return res.status(422).json({ field: 'photo_data_url', error: '只接受 JPEG、PNG 或 WebP 圖片檔案' });
+  }
+
+  try {
+    const existing = await prisma.ironingMethodOption.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ error: '找不到此燙法選項' });
+    }
+
+    const saved = await saveIronSamplePhotoBuffer(buf, inspected.mime);
+    let updated;
+    try {
+      updated = await prisma.ironingMethodOption.update({
+        where: { id },
+        data: saved
+      });
+    } catch (dbErr) {
+      await deleteIronSamplePhotoFile(saved.sample_photo_path).catch(() => {});
+      throw dbErr;
+    }
+
+    if (existing.sample_photo_path && existing.sample_photo_path !== saved.sample_photo_path) {
+      await deleteIronSamplePhotoFile(existing.sample_photo_path).catch((e) => {
+        console.warn('[selfWorkController] cleanup old sample photo failed:', e.message);
+      });
+    }
+
+    return res.json({ ok: true, method: serializeIronMethod(updated) });
+  } catch (err) {
+    console.error('[selfWorkController] uploadAdminIronMethodPhoto error:', err);
+    return res.status(500).json({ error: '上傳樣本圖片失敗' });
+  }
+};
+
+/**
+ * DELETE /api/self-works/admin/iron-methods/:id/photo
+ */
+export const deleteAdminIronMethodPhoto = async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: '無效的燙法 ID' });
+  }
+
+  try {
+    const existing = await prisma.ironingMethodOption.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ error: '找不到此燙法選項' });
+    }
+
+    const updated = await prisma.ironingMethodOption.update({
+      where: { id },
+      data: {
+        sample_photo_path: null,
+        sample_photo_mime: null,
+        sample_photo_size: null
+      }
+    });
+
+    if (existing.sample_photo_path) {
+      await deleteIronSamplePhotoFile(existing.sample_photo_path).catch((e) => {
+        console.warn('[selfWorkController] delete sample file failed:', e.message);
+      });
+    }
+
+    return res.json({ ok: true, method: serializeIronMethod(updated) });
+  } catch (err) {
+    console.error('[selfWorkController] deleteAdminIronMethodPhoto error:', err);
+    return res.status(500).json({ error: '移除樣本圖片失敗' });
+  }
+};
+
+/**
+ * GET /api/self-works/iron-methods/:id/photo (public, no PII)
+ */
+export const streamIronMethodSamplePhoto = async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: '無效的燙法 ID' });
+  }
+
+  try {
+    const method = await prisma.ironingMethodOption.findUnique({
+      where: { id },
+      select: { id: true, sample_photo_path: true, sample_photo_mime: true }
+    });
+    if (!method || !method.sample_photo_path) {
+      return res.status(404).json({ error: '找不到燙法樣本圖' });
+    }
+
+    const absPath = resolveSafeIronSamplePath(method.sample_photo_path);
+    if (!absPath) {
+      return res.status(403).json({ error: '非法的檔案路徑' });
+    }
+
+    const buf = await fs.readFile(absPath).catch((err) => {
+      if (err?.code === 'ENOENT') return null;
+      throw err;
+    });
+    if (!buf) {
+      return res.status(404).json({ error: '燙法樣本圖檔案不存在' });
+    }
+
+    res.setHeader('Content-Type', method.sample_photo_mime || 'image/jpeg');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.send(buf);
+  } catch (err) {
+    console.error('[selfWorkController] streamIronMethodSamplePhoto error:', err);
+    return res.status(500).json({ error: '讀取燙法樣本圖失敗' });
   }
 };
 

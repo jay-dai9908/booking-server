@@ -36,6 +36,10 @@ export function applyBodyParsers(app) {
     if (req.method === 'POST') return json4mb(req, res, next);
     return next();
   });
+  app.use('/api/self-works/admin/iron-methods', (req, res, next) => {
+    if (req.method === 'PUT') return json4mb(req, res, next);
+    return next();
+  });
 
   app.use('/api/kiosk/admin/slides', (req, res, next) => {
     if (req.method === 'POST' || req.method === 'PATCH') {

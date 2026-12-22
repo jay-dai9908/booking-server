@@ -16,6 +16,9 @@ import {
   createAdminIronMethod,
   updateAdminIronMethod,
   deleteAdminIronMethod,
+  uploadAdminIronMethodPhoto,
+  deleteAdminIronMethodPhoto,
+  streamIronMethodSamplePhoto,
   getAdminSelfWorkMediaStats,
   purgeAdminSelfWorkMedia
 } from '../controllers/selfWorkController.js';
@@ -47,6 +50,9 @@ router.get('/booking/:bookingRef', optionalAuth, getBookingSelfWorks);
 router.post('/booking/:bookingRef', optionalAuth, createBookingSelfWork);
 router.get('/photo/:id', optionalAuth, streamSelfWorkPhoto);
 
+// Public sample image stream for ironing method cards (no PII)
+router.get('/iron-methods/:id/photo', streamIronMethodSamplePhoto);
+
 // Admin read & status endpoints
 const staffAuth = [verifyToken, requireAnyPermission(['reservations', 'seating', 'settings'])];
 router.get('/admin/list', ...staffAuth, listAdminSelfWorks);
@@ -57,6 +63,8 @@ router.get('/admin/media-stats', ...staffAuth, getAdminSelfWorkMediaStats);
 // Settings-only admin endpoints
 const settingsAuth = [verifyToken, requirePermission('settings')];
 router.post('/admin/iron-methods', ...settingsAuth, createAdminIronMethod);
+router.put('/admin/iron-methods/:id/photo', ...settingsAuth, uploadAdminIronMethodPhoto);
+router.delete('/admin/iron-methods/:id/photo', ...settingsAuth, deleteAdminIronMethodPhoto);
 router.put('/admin/iron-methods/:id', ...settingsAuth, updateAdminIronMethod);
 router.delete('/admin/iron-methods/:id', ...settingsAuth, deleteAdminIronMethod);
 router.post('/admin/media/purge', ...settingsAuth, purgeAdminSelfWorkMedia);

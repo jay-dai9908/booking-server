@@ -11,7 +11,9 @@ import {
   Archive,
   ChevronLeft,
   Image as ImageIcon,
-  Star
+  Star,
+  ZoomIn,
+  X
 } from 'lucide-react';
 import api from '../../api/axios';
 
@@ -144,6 +146,7 @@ export default function SelfWorkUploadPage() {
   const [compressing, setCompressing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [sampleLightbox, setSampleLightbox] = useState(null);
 
   const switchTab = (tabId) => {
     setActiveTab(tabId);
@@ -310,6 +313,82 @@ export default function SelfWorkUploadPage() {
   const freeMethods = (workData?.iron_methods || []).filter((m) => (m.extra_price || 0) === 0);
   const paidMethods = (workData?.iron_methods || []).filter((m) => (m.extra_price || 0) > 0);
   const isFormTab = activeTab === 'iron' || activeTab === 'storage';
+
+  const renderMethodCard = (m, { isPaid = false } = {}) => {
+    const selected = selectedMethodId === m.id;
+    return (
+      <div
+        key={m.id}
+        role="button"
+        tabIndex={0}
+        aria-pressed={selected}
+        data-testid={`iron-method-btn-${m.code}`}
+        onClick={() => setSelectedMethodId(m.id)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setSelectedMethodId(m.id);
+          }
+        }}
+        className={`relative px-2.5 py-2.5 rounded-xl border text-xs font-bold text-left transition cursor-pointer select-none flex items-center gap-2.5 ${
+          selected
+            ? 'bg-[#8B5B43] text-white border-[#8B5B43]'
+            : 'bg-[#FAF7F2] text-[#3E332B] border-[#E8DEC8] hover:border-[#8B5B43]'
+        }`}
+      >
+        {m.sample_photo_url && (
+          <button
+            type="button"
+            data-testid={`iron-method-zoom-${m.code}`}
+            aria-label={`放大查看 ${m.name} 樣本圖`}
+            title="點圖放大"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSampleLightbox({
+                name: m.name,
+                extra_price: m.extra_price || 0,
+                url: m.sample_photo_url
+              });
+            }}
+            className="relative w-12 h-12 rounded-lg overflow-hidden border border-black/15 bg-white shrink-0 block"
+          >
+            <img
+              src={m.sample_photo_url}
+              alt={`${m.name} 樣本圖`}
+              className="w-full h-full object-cover"
+            />
+            <span className="absolute bottom-0.5 right-0.5 inline-flex items-center justify-center w-4 h-4 rounded bg-black/70 text-white">
+              <ZoomIn className="w-2.5 h-2.5" />
+            </span>
+          </button>
+        )}
+        <div className={`min-w-0 flex-1 ${isPaid ? 'flex items-center justify-between gap-1' : 'flex items-center flex-wrap gap-1'}`}>
+          <span className="truncate">{m.name}</span>
+          {m.sample_photo_url && !isPaid && (
+            <span className={`text-[10px] font-normal basis-full ${selected ? 'text-white/80' : 'text-[#8C8279]'}`}>
+              點左圖放大
+            </span>
+          )}
+          {isPaid ? (
+            <span className={`text-[11px] ${selected ? 'text-amber-200' : 'text-[#8B5B43]'}`}>
+              +NT${m.extra_price}
+            </span>
+          ) : (
+            m.is_popular && (
+              <span
+                className={`inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-full ${
+                  selected ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                <Star className="w-2.5 h-2.5" />
+                熱門
+              </span>
+            )
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] text-[#3E332B] pb-12 overflow-x-clip">
@@ -481,34 +560,7 @@ export default function SelfWorkUploadPage() {
                     <div className="space-y-1.5">
                       <div className="text-[11px] font-bold text-[#6D5D52]">免費燙法</div>
                       <div className="grid grid-cols-2 gap-2">
-                        {freeMethods.map((m) => {
-                          const selected = selectedMethodId === m.id;
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              data-testid={`iron-method-btn-${m.code}`}
-                              onClick={() => setSelectedMethodId(m.id)}
-                              className={`relative px-3 py-2.5 rounded-xl border text-xs font-bold text-left transition ${
-                                selected
-                                  ? 'bg-[#8B5B43] text-white border-[#8B5B43]'
-                                  : 'bg-[#FAF7F2] text-[#3E332B] border-[#E8DEC8] hover:border-[#8B5B43]'
-                              }`}
-                            >
-                              <span>{m.name}</span>
-                              {m.is_popular && (
-                                <span
-                                  className={`ml-1.5 inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-full ${
-                                    selected ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
-                                  }`}
-                                >
-                                  <Star className="w-2.5 h-2.5" />
-                                  熱門
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
+                        {freeMethods.map((m) => renderMethodCard(m, { isPaid: false }))}
                       </div>
                     </div>
 
@@ -516,27 +568,7 @@ export default function SelfWorkUploadPage() {
                       <div className="space-y-1.5">
                         <div className="text-[11px] font-bold text-[#6D5D52]">加價區</div>
                         <div className="grid grid-cols-2 gap-2">
-                          {paidMethods.map((m) => {
-                            const selected = selectedMethodId === m.id;
-                            return (
-                              <button
-                                key={m.id}
-                                type="button"
-                                data-testid={`iron-method-btn-${m.code}`}
-                                onClick={() => setSelectedMethodId(m.id)}
-                                className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-1 transition ${
-                                  selected
-                                    ? 'bg-[#8B5B43] text-white border-[#8B5B43]'
-                                    : 'bg-[#FAF7F2] text-[#3E332B] border-[#E8DEC8] hover:border-[#8B5B43]'
-                                }`}
-                              >
-                                <span>{m.name}</span>
-                                <span className={`text-[11px] ${selected ? 'text-amber-200' : 'text-[#8B5B43]'}`}>
-                                  +NT${m.extra_price}
-                                </span>
-                              </button>
-                            );
-                          })}
+                          {paidMethods.map((m) => renderMethodCard(m, { isPaid: true }))}
                         </div>
                       </div>
                     )}
@@ -656,6 +688,48 @@ export default function SelfWorkUploadPage() {
           </>
         )}
       </div>
+
+      {sampleLightbox && (
+        <div
+          data-testid="iron-sample-lightbox"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setSampleLightbox(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full p-3 space-y-2.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-sm font-bold text-[#3E332B] truncate">{sampleLightbox.name}</span>
+                {sampleLightbox.extra_price > 0 ? (
+                  <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold shrink-0">
+                    +NT${sampleLightbox.extra_price}
+                  </span>
+                ) : (
+                  <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold shrink-0">
+                    免費燙法
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                data-testid="iron-sample-lightbox-close"
+                aria-label="關閉樣本圖預覽"
+                onClick={() => setSampleLightbox(null)}
+                className="p-1 rounded-lg hover:bg-gray-100 text-[#6D5D52]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={sampleLightbox.url}
+              alt={`${sampleLightbox.name} 樣本大圖`}
+              className="w-full max-h-[70vh] object-contain rounded-xl bg-[#FAF7F2]"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

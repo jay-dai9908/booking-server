@@ -1207,15 +1207,18 @@ model LineQuickReply {
 }
 
 model IroningMethodOption {
-  id          Int      @id @default(autoincrement())
-  code        String   @unique
-  name        String
-  extra_price Int      @default(0)
-  is_popular  Boolean  @default(false)
-  sort_order  Int      @default(0)
-  is_active   Boolean  @default(true)
-  created_at  DateTime @default(now())
-  updated_at  DateTime @updatedAt
+  id                Int      @id @default(autoincrement())
+  code              String   @unique
+  name              String
+  extra_price       Int      @default(0)
+  is_popular        Boolean  @default(false)
+  sort_order        Int      @default(0)
+  is_active         Boolean  @default(true)
+  sample_photo_path String?
+  sample_photo_mime String?
+  sample_photo_size Int?
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
 
   @@index([is_active, sort_order])
 }

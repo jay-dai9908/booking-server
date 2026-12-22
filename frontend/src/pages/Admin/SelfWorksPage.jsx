@@ -13,11 +13,49 @@ import {
   AlertTriangle,
   X,
   Image as ImageIcon,
-  Star
+  Star,
+  Upload
 } from 'lucide-react';
 import api from '../../api/axios';
 import { useAdminPermissions } from '../../hooks/admin/useAdminPermissions';
 import { toTaipeiDateString } from '../../../../shared/time.js';
+
+/**
+ * Compress ironing method sample photo on client via Canvas (max edge <= 1000px, JPEG 0.85).
+ */
+async function compressSampleImageToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('讀取圖片失敗'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('圖片格式無法解析'));
+      img.onload = () => {
+        const maxEdge = 1000;
+        let { width, height } = img;
+        if (width > maxEdge || height > maxEdge) {
+          if (width >= height) {
+            height = Math.round((height * maxEdge) / width);
+            width = maxEdge;
+          } else {
+            width = Math.round((width * maxEdge) / height);
+            height = maxEdge;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 const STATUS_BADGE = {
   pending: { label: '待處理', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
@@ -150,6 +188,7 @@ export default function SelfWorksPage() {
   const [editingMethodId, setEditingMethodId] = useState(null);
   const [editMethodDraft, setEditMethodDraft] = useState(null);
   const [savingMethodEdit, setSavingMethodEdit] = useState(false);
+  const [uploadingPhotoMethodId, setUploadingPhotoMethodId] = useState(null);
 
   const [mediaStats, setMediaStats] = useState({
     iron: { count: 0, total_mb: 0, retention_days: 14 },
@@ -348,6 +387,37 @@ export default function SelfWorksPage() {
       await loadMethodsAndMedia();
     } catch (err) {
       setFeedback({ type: 'error', text: err.response?.data?.error || '刪除燙法失敗' });
+    }
+  };
+
+  const handleUploadMethodPhoto = async (m, file) => {
+    if (!canSettings || !file) return;
+    setUploadingPhotoMethodId(m.id);
+    setFeedback(null);
+    try {
+      const dataUrl = await compressSampleImageToDataUrl(file);
+      await api.put(`/self-works/admin/iron-methods/${m.id}/photo`, { photo_data_url: dataUrl });
+      await loadMethodsAndMedia();
+      setFeedback({ type: 'success', text: `已更新「${m.name}」檯面樣本圖` });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.response?.data?.error || err.message || '上傳樣本圖失敗' });
+    } finally {
+      setUploadingPhotoMethodId(null);
+    }
+  };
+
+  const handleDeleteMethodPhoto = async (m) => {
+    if (!canSettings) return;
+    setUploadingPhotoMethodId(m.id);
+    setFeedback(null);
+    try {
+      await api.delete(`/self-works/admin/iron-methods/${m.id}/photo`);
+      await loadMethodsAndMedia();
+      setFeedback({ type: 'success', text: `已移除「${m.name}」樣本圖` });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.response?.data?.error || '移除樣本圖失敗' });
+    } finally {
+      setUploadingPhotoMethodId(null);
     }
   };
 
@@ -688,31 +758,84 @@ export default function SelfWorksPage() {
                 <div
                   key={m.id}
                   data-testid={`iron-method-row-${m.id}`}
-                  className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-white"
+                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 px-3.5 py-2.5 bg-white"
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs font-bold text-[#3E332B]">{m.name}</span>
-                    {m.extra_price > 0 ? (
-                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">
-                        +NT${m.extra_price}
-                      </span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    {m.sample_photo_url ? (
+                      <button
+                        type="button"
+                        data-testid={`iron-method-thumb-${m.id}`}
+                        onClick={() => setLightbox({ src: m.sample_photo_url, title: `${m.name} · 檯面樣本圖` })}
+                        className="w-12 h-12 rounded-xl overflow-hidden border border-[#E8DEC8] bg-[#FAF7F2] shrink-0"
+                        title="點圖放大預覽"
+                      >
+                        <img src={m.sample_photo_url} alt={`${m.name} 樣本圖`} className="w-full h-full object-cover" />
+                      </button>
                     ) : (
-                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold">
-                        免費
-                      </span>
+                      <div
+                        data-testid={`iron-method-thumb-empty-${m.id}`}
+                        className="w-12 h-12 rounded-xl border border-[#E8DEC8] bg-[#FAF7F2] flex items-center justify-center text-[#8C8279] shrink-0"
+                      >
+                        <ImageIcon className="w-4 h-4" />
+                      </div>
                     )}
-                    {m.is_popular && (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold">
-                        <Star className="w-2.5 h-2.5" />
-                        熱門
-                      </span>
-                    )}
-                    {!m.is_active && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">已停用</span>
-                    )}
+                    <div className="flex items-center gap-2 flex-wrap min-w-0">
+                      <span className="text-xs font-bold text-[#3E332B]">{m.name}</span>
+                      {m.extra_price > 0 ? (
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold">
+                          +NT${m.extra_price}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold">
+                          免費
+                        </span>
+                      )}
+                      {m.is_popular && (
+                        <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold">
+                          <Star className="w-2.5 h-2.5" />
+                          熱門
+                        </span>
+                      )}
+                      {!m.is_active && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">已停用</span>
+                      )}
+                    </div>
                   </div>
                   {canSettings && (
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center flex-wrap gap-1.5 shrink-0">
+                      <label className="px-2.5 py-1 rounded-lg border border-[#E8DEC8] bg-[#FAF7F2] hover:bg-[#F5EFE6] text-xs font-bold text-[#8B5B43] inline-flex items-center gap-1 cursor-pointer">
+                        <Upload className="w-3 h-3" />
+                        <span>
+                          {uploadingPhotoMethodId === m.id
+                            ? '處理中...'
+                            : m.sample_photo_url
+                              ? '換樣本圖'
+                              : '上傳樣本圖'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          data-testid={`iron-method-photo-input-${m.id}`}
+                          disabled={uploadingPhotoMethodId === m.id}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) handleUploadMethodPhoto(m, f);
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                      {m.sample_photo_url && (
+                        <button
+                          type="button"
+                          data-testid={`delete-iron-method-photo-${m.id}`}
+                          disabled={uploadingPhotoMethodId === m.id}
+                          onClick={() => handleDeleteMethodPhoto(m)}
+                          className="px-2 py-1 rounded-lg border border-red-200 text-red-700 text-xs font-bold disabled:opacity-50"
+                        >
+                          移除圖
+                        </button>
+                      )}
                       <button
                         type="button"
                         data-testid={`edit-iron-method-${m.id}`}
@@ -873,7 +996,7 @@ export default function SelfWorksPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between text-xs font-bold text-[#3E332B] px-1">
-              <span>{lightbox.work?.customer_name} · {lightbox.work?.iron_method_name_snapshot || '存版'}</span>
+              <span>{lightbox.title || `${lightbox.work?.customer_name} · ${lightbox.work?.iron_method_name_snapshot || '存版'}`}</span>
               <button type="button" onClick={() => setLightbox(null)} aria-label="關閉預覽">
                 <X className="w-4 h-4" />
               </button>
