@@ -288,6 +288,15 @@ export function groupTimerPill(booking, now = new Date()) {
   // Active persons (not ended)
   const activePersons = persons.filter(p => !p.timer?.timer_ended_at && p.timer?.timer_started_at);
   if (activePersons.length === 0) {
+    const hasPhysicalSeat =
+      !booking.needs_seating &&
+      persons.some((p) => {
+        const code = p?.seat_code;
+        return Boolean(code) && !String(code).startsWith('WAIT-');
+      });
+    if (hasPhysicalSeat) {
+      return makeResult('已報到', 'active');
+    }
     return makeResult('待帶位', 'warning');
   }
 

@@ -6,6 +6,7 @@ import { ensureKioskSetting } from '../selfService/prepayService.js';
 import { getActiveLayoutForDate, lockDaySeats } from '../seating/layoutService.js';
 import { reseatBookings } from '../seating/allocator.js';
 import { applyCheckInRecords } from '../floor/checkInService.js';
+import displayBus from '../display/displayBus.js';
 import { sendSelfServiceFirstCheckinOnce } from '../../utils/lineMessaging.js';
 import { activeUserWhere } from '../../utils/userQuery.js';
 import { getDayInfo } from '../calendar/dayType.js';
@@ -501,7 +502,7 @@ export async function processKioskAccess(db = prisma, {
       booking_ref: targetRef,
       reservations: lockedRows,
       seats: finalSeats,
-      start_timer: false,
+      start_timer: true,
       staffName: '報到機',
       seat_source: undefined,
       is_seat_locked: true,
@@ -546,10 +547,18 @@ export async function processKioskAccess(db = prisma, {
     userId: txOutcome.user?.id || firstRes.user_id
   });
 
-  // 首次成功進門於交易完成後才推 LINE（推播失敗不影響開門；不看 line_auto_notify_booking；與手動報到共用防重發）
-  if (txOutcome.isFirstCheckin && notifyFn !== null) {
+  // 首次成功進門於交易完成後通知顯示屏並推 LINE（推播失敗不影響開門；不看 line_auto_notify_booking；與手動報到共用防重發）
+  if (txOutcome.isFirstCheckin) {
     try {
-      await sendSelfServiceFirstCheckinOnce(
+      displayBus.floorChanged();
+    } catch (busErr) {
+      console.warn('[accessService] displayBus.floorChanged failed:', busErr?.message || busErr);
+    }
+  }
+
+  if (txOutcome.isFirstCheckin && notifyFn !== null) {
+    const runLineNotify = () =>
+      sendSelfServiceFirstCheckinOnce(
         db,
         {
           booking_ref: targetRef,
@@ -564,8 +573,19 @@ export async function processKioskAccess(db = prisma, {
         txOutcome.user,
         notifyFn ? { notifyFn } : undefined
       );
-    } catch (lineErr) {
-      console.warn('[accessService] first check-in LINE notify failed:', lineErr.message);
+
+    if (process.env.NODE_ENV === 'test' || typeof notifyFn === 'function') {
+      try {
+        await runLineNotify();
+      } catch (lineErr) {
+        console.warn('[accessService] first check-in LINE notify failed:', lineErr?.message || lineErr);
+      }
+    } else {
+      Promise.resolve()
+        .then(runLineNotify)
+        .catch((lineErr) => {
+          console.warn('[accessService] first check-in LINE notify failed:', lineErr?.message || lineErr);
+        });
     }
   }
 

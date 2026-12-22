@@ -793,5 +793,46 @@ test('floorSelectors pure function tests', async (t) => {
       '2026-11-25'
     );
   });
+
+  await t.test('24. Round 76 Item 1: groupTimerPill shows 已報到 when checked_in has physical seat without timer', () => {
+    const seatedNoTimer = {
+      start_at: '2026-12-23T12:00:00+08:00',
+      end_at: '2026-12-23T21:00:00+08:00',
+      attendance: 'checked_in',
+      needs_seating: false,
+      persons: [
+        { person_no: 1, seat_code: '4-1', timer: { timer_started_at: null, timer_ended_at: null } }
+      ]
+    };
+    const pill = groupTimerPill(seatedNoTimer, new Date('2026-12-23T12:05:00+08:00'));
+    assert.strictEqual(pill.label, '已報到');
+    assert.strictEqual(pill.variant, 'active');
+
+    const waitOnly = {
+      start_at: '2026-12-23T12:00:00+08:00',
+      end_at: '2026-12-23T21:00:00+08:00',
+      attendance: 'checked_in',
+      needs_seating: false,
+      persons: [
+        { person_no: 1, seat_code: 'WAIT-1', timer: { timer_started_at: null, timer_ended_at: null } }
+      ]
+    };
+    const waitPill = groupTimerPill(waitOnly, new Date('2026-12-23T12:05:00+08:00'));
+    assert.strictEqual(waitPill.label, '待帶位');
+    assert.strictEqual(waitPill.variant, 'warning');
+
+    const needsSeatingTrue = {
+      start_at: '2026-12-23T12:00:00+08:00',
+      end_at: '2026-12-23T21:00:00+08:00',
+      attendance: 'checked_in',
+      needs_seating: true,
+      persons: [
+        { person_no: 1, seat_code: '4-1', timer: { timer_started_at: null, timer_ended_at: null } }
+      ]
+    };
+    const needsSeatingPill = groupTimerPill(needsSeatingTrue, new Date('2026-12-23T12:05:00+08:00'));
+    assert.strictEqual(needsSeatingPill.label, '待帶位');
+    assert.strictEqual(needsSeatingPill.variant, 'warning');
+  });
 });
 
