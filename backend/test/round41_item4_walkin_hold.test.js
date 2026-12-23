@@ -37,11 +37,11 @@ test('Round 41 Item 4: Walk-in SeatHold extension lifecycle, capacity, billing i
     if (prevGlobal) {
       await prisma.globalSetting.update({
         where: { id: 1 },
-        data: { billing_grace_minutes: 10, billing_block_minutes: 30, early_leave_mode: 'booked' }
+        data: { billing_grace_minutes: 10, billing_block_minutes: 30, early_leave_mode: 'booked', seat_layout_enabled: true }
       });
     } else {
       await prisma.globalSetting.create({
-        data: { id: 1, billing_grace_minutes: 10, billing_block_minutes: 30, early_leave_mode: 'booked' }
+        data: { id: 1, billing_grace_minutes: 10, billing_block_minutes: 30, early_leave_mode: 'booked', seat_layout_enabled: true }
       });
     }
 
@@ -119,7 +119,8 @@ test('Round 41 Item 4: Walk-in SeatHold extension lifecycle, capacity, billing i
         phone: `09416${String(ts).slice(-5)}`, // check-secrets: fake-data
         pax: 1,
         session_ids: [s14.id, s15.id],
-        is_walk_in: true
+        is_walk_in: true,
+        now: `${dStr}T14:40:00+08:00`
       }
     });
     await adminCreateReservation(walkInReq.req, walkInReq.res);
@@ -233,7 +234,7 @@ test('Round 41 Item 4: Walk-in SeatHold extension lifecycle, capacity, billing i
     await prisma.seatHold.deleteMany({ where: { booking_ref: walkInRef } });
 
     const w2Req = createMockReqRes({
-      body: { name: 'R41離場測試', phone: `09418${String(ts).slice(-5)}`, pax: 1, session_ids: [s14.id, s15.id], is_walk_in: true } // check-secrets: fake-data
+      body: { name: 'R41離場測試', phone: `09418${String(ts).slice(-5)}`, pax: 1, session_ids: [s14.id, s15.id], is_walk_in: true, now: `${dStr}T14:40:00+08:00` } // check-secrets: fake-data
     });
     await adminCreateReservation(w2Req.req, w2Req.res);
     const w2Ref = w2Req.res.getBody().reservation.booking_ref;
@@ -271,7 +272,7 @@ test('Round 41 Item 4: Walk-in SeatHold extension lifecycle, capacity, billing i
 
     // 6. 14:40 walk-in choosing only 14:00-15:00 (1h) -> SeatHold on 15:00-16:00 until 15:40
     const w1hReq = createMockReqRes({
-      body: { name: 'R41單節客', phone: `09419${String(ts).slice(-5)}`, pax: 1, session_ids: [s14.id], is_walk_in: true } // check-secrets: fake-data
+      body: { name: 'R41單節客', phone: `09419${String(ts).slice(-5)}`, pax: 1, session_ids: [s14.id], is_walk_in: true, now: `${dStr}T14:40:00+08:00` } // check-secrets: fake-data
     });
     await adminCreateReservation(w1hReq.req, w1hReq.res);
     const w1hRef = w1hReq.res.getBody().reservation.booking_ref;
@@ -292,7 +293,7 @@ test('Round 41 Item 4: Walk-in SeatHold extension lifecycle, capacity, billing i
 
     // 7a. On-time 14:00 walk-in (14:00-16:00) -> no SeatHold
     const wOnTimeReq = createMockReqRes({
-      body: { name: 'R41準時客', phone: `09410${String(ts).slice(-5)}`, pax: 1, session_ids: [s14.id, s15.id], is_walk_in: true } // check-secrets: fake-data
+      body: { name: 'R41準時客', phone: `09410${String(ts).slice(-5)}`, pax: 1, session_ids: [s14.id, s15.id], is_walk_in: true, now: `${dStr}T14:00:00+08:00` } // check-secrets: fake-data
     });
     await adminCreateReservation(wOnTimeReq.req, wOnTimeReq.res);
     const wOnTimeRef = wOnTimeReq.res.getBody().reservation.booking_ref;
@@ -347,7 +348,7 @@ test('Round 41 Item 4: Walk-in SeatHold extension lifecycle, capacity, billing i
       }
     });
     const wPinReq = createMockReqRes({
-      body: { name: 'R41衝突測試客', phone: `09411${String(ts).slice(-5)}`, pax: 1, session_ids: [s14.id, s15.id], is_walk_in: true } // check-secrets: fake-data
+      body: { name: 'R41衝突測試客', phone: `09411${String(ts).slice(-5)}`, pax: 1, session_ids: [s14.id, s15.id], is_walk_in: true, now: `${dStr}T14:40:00+08:00` } // check-secrets: fake-data
     });
     await adminCreateReservation(wPinReq.req, wPinReq.res);
     const wPinRef = wPinReq.res.getBody().reservation.booking_ref;
@@ -374,7 +375,8 @@ test('Round 41 Item 4: Walk-in SeatHold extension lifecycle, capacity, billing i
         data: {
           billing_grace_minutes: prevGlobal.billing_grace_minutes,
           billing_block_minutes: prevGlobal.billing_block_minutes,
-          early_leave_mode: prevGlobal.early_leave_mode
+          early_leave_mode: prevGlobal.early_leave_mode,
+          seat_layout_enabled: prevGlobal.seat_layout_enabled
         }
       }).catch(() => {});
     }

@@ -3522,15 +3522,20 @@ export default function SeatingPage() {
           preselectedSeats={forceAddPreselectedSeats}
           initialPax={forceAddPreselectedSeats.length > 0 ? forceAddPreselectedSeats.length : null}
           sessions={sessions}
+          selectedDate={selectedDate}
           now={getServerNow()}
           onSuccess={(createdBooking, isWait) => {
             setShowForceAdd(false);
             setForceAddPreselectedSeats([]);
             refresh();
-            if (createdBooking) {
+            if (createdBooking && createdBooking.is_auto_checked_in !== false && selectedDate === todayStr) {
               setCheckInTarget(createdBooking);
+            } else if (isWait) {
+              showToast('已放入等待區');
+            } else if (selectedDate !== todayStr || createdBooking?.is_auto_checked_in === false) {
+              showToast('已建立預約（尚未報到）');
             } else {
-              showToast(isWait ? '已放入等待區' : '現場加人成功');
+              showToast('現場加人成功');
             }
           }}
         />

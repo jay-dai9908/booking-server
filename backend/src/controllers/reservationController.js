@@ -2440,7 +2440,7 @@ export const getSessionSeats = async (req, res) => {
 
 export const adminCreateReservation = async (req, res) => {
   const { session_ids, pax, name, phone, forceSplit, isForceWait, isWalkIn, is_walk_in, attendance, autoCheckIn, assigned_seats } = req.body || {};
-  const effectiveWalkIn = isWalkIn === true || isWalkIn === 'true' || is_walk_in === true || is_walk_in === 'true';
+  const requestedWalkIn = isWalkIn === true || isWalkIn === 'true' || is_walk_in === true || is_walk_in === 'true';
   
   const parsedPax = parseInt(pax, 10);
   if (!Array.isArray(session_ids) || session_ids.length === 0 || !Number.isInteger(parsedPax) || parsedPax < 1) {
@@ -2528,6 +2528,13 @@ export const adminCreateReservation = async (req, res) => {
 
       // Lock ALL sessions for the same date in canonical id ASC order, then lockDaySeats
       const { dateStr, sessions: allSessionsOfDay } = await lockDaySessionsAndSeats(tx, sessionDate);
+      const rawTestNow = process.env.NODE_ENV === 'test' && req.body?.now ? new Date(req.body.now) : null;
+      const effectiveNow = (rawTestNow && !Number.isNaN(rawTestNow.getTime())) ? rawTestNow : new Date();
+      const todayStr = toTaipeiDateString(effectiveNow);
+      const isTodaySession = dateStr === todayStr;
+      const isFutureSession = dateStr > todayStr;
+      // 非未來日期才允許現場臨時加人標記，未來日期一律視為一般預約
+      const effectiveWalkIn = isFutureSession ? false : requestedWalkIn;
       await assertDateBookable(tx, dateStr, { isAdmin: true });
       const reqSessionIdSet = new Set(session_ids.map(Number));
       const requestedSessions = allSessionsOfDay.filter(s => reqSessionIdSet.has(s.id));
@@ -2807,9 +2814,12 @@ export const adminCreateReservation = async (req, res) => {
       const baseSeatingPrice = await calculateTotalAmount(tx, sessionDate, parseInt(pax, 10), bookedHours, is_unlimited);
       const totalAmount = baseSeatingPrice + totalEquipmentFee;
 
-      const shouldAutoCheckIn = attendance === 'checked_in' || autoCheckIn === true || autoCheckIn === 'true' || isWalkIn === true || isWalkIn === 'true';
-      const checkInStatus = shouldAutoCheckIn ? 'checked_in' : (attendance || null);
-      const checkInTime = shouldAutoCheckIn ? new Date() : null;
+      const requestedAutoCheckIn = attendance === 'checked_in' || autoCheckIn === true || autoCheckIn === 'true' || effectiveWalkIn;
+      // 僅台北今日允許建立時同步自動報到；非今日即使傳 autoCheckIn / attendance='checked_in' 亦降回未報到
+      const shouldAutoCheckIn = isTodaySession && requestedAutoCheckIn;
+      const sanitizedAttendance = (!isTodaySession && attendance === 'checked_in') ? null : (attendance || null);
+      const checkInStatus = shouldAutoCheckIn ? 'checked_in' : sanitizedAttendance;
+      const checkInTime = shouldAutoCheckIn ? effectiveNow : null;
       const cleanCustomerNote = req.body.customer_note ? String(req.body.customer_note).trim() : null;
       const cleanAdminNote = req.body.admin_note ? String(req.body.admin_note).trim() : null;
       const initialAdminDraft = buildInitialDraft({
@@ -2865,6 +2875,8 @@ export const adminCreateReservation = async (req, res) => {
         booking_ref,
         count: newReservations.count,
         assigned_seats: mySeats,
+        attendance: checkInStatus,
+        is_walk_in: effectiveWalkIn,
         reason: allocReason || (isForceWait ? '放入等待區' : undefined),
         allocation_reason: allocReason || (isForceWait ? '放入等待區' : undefined)
       };

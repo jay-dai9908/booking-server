@@ -335,7 +335,8 @@ export default function ReservationsPage() {
         session_ids: sortedSessions.map(s => s.id),
         pax: manualPax,
         forceSplit: manualForceSplit,
-        isWalkIn: true,
+        isWalkIn: false,
+        autoCheckIn: false,
         equipments: equipmentsPayload
       });
       showToast('手動預約建立成功！');

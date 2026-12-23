@@ -5,7 +5,7 @@ import ResponsivePanel from './admin/ResponsivePanel';
 import Button from './customer/Button';
 import { isSessionPast } from '../utils/admin/floorSelectors';
 import { walkInBillingEndAt } from '../../../shared/floorSelectors.js';
-import { formatTimeHHmm } from '../../../shared/time.js';
+import { formatTimeHHmm, toTaipeiDateString } from '../../../shared/time.js';
 import { useFloorOffline } from '../contexts/FloorOfflineContext';
 
 export default function ForceAddModal({
@@ -15,6 +15,7 @@ export default function ForceAddModal({
   preselectedSeats = [],
   initialPax = null,
   sessions = [],
+  selectedDate = null,
   now = null,
   onSuccess
 }) {
@@ -34,6 +35,13 @@ export default function ForceAddModal({
   const sortedSessions = useMemo(() => {
     return [...sessions].sort((a, b) => a.start_time.localeCompare(b.start_time));
   }, [sessions]);
+
+  const rawBaseNow = now ? (now instanceof Date ? now : new Date(now)) : new Date();
+  const validBaseNow = Number.isFinite(rawBaseNow.getTime()) ? rawBaseNow : new Date();
+  const todayStr = toTaipeiDateString(validBaseNow);
+  const rawTargetDate = sortedSessions[0]?.session_date || selectedDate || null;
+  const targetDateStr = rawTargetDate ? toTaipeiDateString(rawTargetDate) : '';
+  const isTargetToday = !targetDateStr || targetDateStr === todayStr;
 
   // Default selection starting from "now"
   useEffect(() => {
@@ -138,9 +146,9 @@ export default function ForceAddModal({
         isUnlimited,
         isForceWait: effectiveForceWait,
         forceSplit: true,
-        isWalkIn: true,
-        attendance: effectiveForceWait ? null : 'checked_in',
-        autoCheckIn: !effectiveForceWait,
+        isWalkIn: isTargetToday,
+        attendance: isTargetToday ? (effectiveForceWait ? null : 'checked_in') : null,
+        autoCheckIn: isTargetToday ? !effectiveForceWait : false,
         assigned_seats: (!effectiveForceWait && !skipPreselected && preselectedSeats.length > 0)
           ? preselectedSeats.slice(0, paxNum)
           : undefined,
@@ -149,6 +157,8 @@ export default function ForceAddModal({
 
       const bookingRef = res.data?.reservation?.booking_ref;
       const assignedSeats = res.data?.reservation?.assigned_seats || [];
+      const serverAttendance = res.data?.reservation?.attendance ?? null;
+      const isAutoCheckedIn = serverAttendance === 'checked_in';
 
       const bookedSessions = sortedSessions.filter(s => sortedIds.includes(s.id));
       const startTime = bookedSessions[0]?.start_time || '';
@@ -160,6 +170,8 @@ export default function ForceAddModal({
         phone: phone.trim() || null,
         pax: paxNum,
         assigned_seats: assignedSeats,
+        attendance: serverAttendance,
+        is_auto_checked_in: isAutoCheckedIn,
         reason: res.data?.reservation?.reason,
         start_time: startTime,
         end_time: endTime,
@@ -170,7 +182,11 @@ export default function ForceAddModal({
 
       onClose();
       if (onSuccess) {
-        onSuccess(effectiveForceWait ? null : createdBooking, effectiveForceWait);
+        onSuccess(
+          (effectiveForceWait || !isTargetToday || !isAutoCheckedIn) ? null : createdBooking,
+          effectiveForceWait,
+          createdBooking
+        );
       }
 
       // Reset
@@ -196,10 +212,9 @@ export default function ForceAddModal({
     ? `${selectedSessionsList[0].start_time} 到 ${selectedSessionsList[selectedSessionsList.length - 1].end_time}（${selectedSessionsList.length} 小時）`
     : '尚未選取時段';
   const estWalkInEnd = (() => {
-    if (!selectedSessionsList.length) return null;
-    const baseNow = now ? (now instanceof Date ? now : new Date(now)) : new Date();
+    if (!isTargetToday || !selectedSessionsList.length) return null;
     return walkInBillingEndAt({
-      billingStartAt: Number.isFinite(baseNow.getTime()) ? baseNow : new Date(),
+      billingStartAt: validBaseNow,
       bookedMinutes: selectedSessionsList.length * 60
     });
   })();
@@ -209,8 +224,12 @@ export default function ForceAddModal({
     <ResponsivePanel
       isOpen={isOpen}
       onClose={onClose}
-      title="現場加人"
-      subtitle={isForceWait ? '加入等待區' : '建立後直接帶位'}
+      title={isTargetToday ? '現場加人' : '補建／預建預約'}
+      subtitle={
+        isTargetToday
+          ? (isForceWait ? '加入等待區' : '建立後直接帶位')
+          : (isForceWait ? '加入等待區（非今日不自動報到）' : '非今日不自動報到')
+      }
       footer={
         <div className="space-y-2">
           {error && (
@@ -260,7 +279,7 @@ export default function ForceAddModal({
               disabled={floorOffline}
               title={floorOffline ? offlineReason : undefined}
             >
-              {isForceWait ? '放入等待區' : '下一步：安排座位'}
+              {isForceWait ? '放入等待區' : (isTargetToday ? '下一步：安排座位' : '建立預約')}
             </Button>
           </div>
         </div>
