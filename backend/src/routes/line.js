@@ -8,6 +8,7 @@ import {
   handleLineWebhook,
   getLineOverview,
   listLineConversations,
+  openLineConversationForUser,
   getLineConversationMessages,
   markLineConversationRead,
   replyLineConversation,
@@ -49,6 +50,7 @@ const lineHubReadWrite = [verifyToken, requireAnyPermission(['settings', 'member
 
 router.get('/admin/overview', ...lineHubReadWrite, getLineOverview);
 router.get('/admin/conversations', ...lineHubReadWrite, listLineConversations);
+router.post('/admin/conversations/open', ...lineHubReadWrite, openLineConversationForUser);
 router.get('/admin/conversations/:id/messages', ...lineHubReadWrite, getLineConversationMessages);
 router.post('/admin/conversations/:id/read', ...lineHubReadWrite, markLineConversationRead);
 router.post('/admin/conversations/:id/reply', ...lineHubReadWrite, replyLineConversation);

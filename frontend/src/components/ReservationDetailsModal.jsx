@@ -493,15 +493,32 @@ export default function ReservationDetailsModal({ bookingRef, reservation: reser
                         </button>
                       )}
                       {!readOnly && reservation.user && !reservation.user.line_user_id?.startsWith('manual_') && (
-                        <button 
-                          type="button"
-                          onClick={() => setShowLineModal(true)}
-                          className="inline-flex items-center gap-1 text-xs font-bold text-white bg-[#06C755] hover:bg-[#05b34c] px-2 py-0.5 rounded-md transition-all shadow-xs"
-                          title="發送 LINE 提醒至顧客手機"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5 fill-current" />
-                          發送 LINE 提醒
-                        </button>
+                        <>
+                          <button 
+                            type="button"
+                            onClick={() => setShowLineModal(true)}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-white bg-[#06C755] hover:bg-[#05b34c] px-2 py-0.5 rounded-md transition-all shadow-xs"
+                            title="發送 LINE 提醒至顧客手機"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 fill-current" />
+                            發送 LINE 提醒
+                          </button>
+                          {reservation.user_id && reservation.user.line_user_id && (
+                            <button
+                              type="button"
+                              data-testid="reservation-detail-open-line-conv"
+                              onClick={() => {
+                                const targetUserId = reservation.user_id;
+                                onClose?.();
+                                navigate(`/admin/line?tab=inbox&userId=${targetUserId}`);
+                              }}
+                              className="text-xs text-[#8B5B43] hover:text-[#5C493D] bg-[#FAF7F2] hover:bg-[#F2ECE4] border border-[#E8DEC8] px-2 py-0.5 rounded-md font-bold transition-colors"
+                              title="前往 LINE 管理中心查看與該顧客的雙向對話"
+                            >
+                              LINE 對話
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                     <p className="text-lg font-bold text-gray-900">{reservation.user?.name || '未設定'}</p>

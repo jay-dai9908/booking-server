@@ -138,6 +138,7 @@ export default function LineInboxTab({
   canSettings,
   overview = null,
   conversations,
+  matchedUsers = [],
   convLoading,
   unreadOnly,
   convSearch,
@@ -150,6 +151,7 @@ export default function LineInboxTab({
   onUnreadOnlyChange,
   onConvSearchChange,
   onSelectConversation,
+  onOpenConversationByUserId,
   onRefreshList,
   onRefreshDetail
 }) {
@@ -422,54 +424,88 @@ export default function LineInboxTab({
         <div className="divide-y divide-[#EFE7DE] overflow-y-auto flex-1">
           {convLoading && conversations.length === 0 ? (
             <div className="p-6 text-center text-xs text-[#8E8075]">載入對話中...</div>
-          ) : conversations.length === 0 ? (
+          ) : conversations.length === 0 && (!matchedUsers || matchedUsers.length === 0) ? (
             <div className="p-6 text-center text-xs text-[#8E8075]">尚無符合條件的 LINE 對話</div>
           ) : (
-            conversations.map((conv) => {
-              const active = conv.id === selectedConvId;
-              const title = conv.user?.name || conv.display_name || conv.user?.line_display_name || conv.line_user_id;
-              return (
-                <button
-                  key={conv.id}
-                  type="button"
-                  onClick={() => onSelectConversation(conv.id)}
-                  data-testid={`line-conv-item-${conv.id}`}
-                  className={`w-full text-left p-3.5 transition-colors flex items-start justify-between gap-2 ${
-                    active ? 'bg-[#F7F1E8]' : 'hover:bg-[#FDFBF7]'
-                  }`}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-sm font-bold text-[#3E332B] truncate">{title}</span>
-                      {conv.user?.is_staff_account && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#EFE7DE] text-[#8B5B43] shrink-0">
-                          員工
-                        </span>
-                      )}
-                      {conv.can_free_reply && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E6F4EA] text-[#085E2B] shrink-0">
-                          Reply
-                        </span>
-                      )}
+            <>
+              {conversations.map((conv) => {
+                const active = conv.id === selectedConvId;
+                const title = conv.user?.name || conv.display_name || conv.user?.line_display_name || conv.line_user_id;
+                return (
+                  <button
+                    key={conv.id}
+                    type="button"
+                    onClick={() => onSelectConversation(conv.id)}
+                    data-testid={`line-conv-item-${conv.id}`}
+                    className={`w-full text-left p-3.5 transition-colors flex items-start justify-between gap-2 ${
+                      active ? 'bg-[#F7F1E8]' : 'hover:bg-[#FDFBF7]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-bold text-[#3E332B] truncate">{title}</span>
+                        {conv.user?.is_staff_account && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#EFE7DE] text-[#8B5B43] shrink-0">
+                            員工
+                          </span>
+                        )}
+                        {conv.can_free_reply && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#E6F4EA] text-[#085E2B] shrink-0">
+                            Reply
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[#7D7066] truncate mt-0.5">
+                        {conv.last_message_preview || '（尚無訊息摘要）'}
+                      </div>
+                      <div className="text-[11px] text-[#8E8075] mt-1">
+                        {formatTaipeiDateTime(conv.last_message_at)}
+                      </div>
                     </div>
-                    <div className="text-xs text-[#7D7066] truncate mt-0.5">
-                      {conv.last_message_preview || '（尚無訊息摘要）'}
-                    </div>
-                    <div className="text-[11px] text-[#8E8075] mt-1">
-                      {formatTaipeiDateTime(conv.last_message_at)}
-                    </div>
+                    {conv.unread_count > 0 && (
+                      <span
+                        data-testid={`line-conv-unread-${conv.id}`}
+                        className="px-2 py-0.5 rounded-full bg-[#B91C1C] text-white text-[11px] font-bold shrink-0"
+                      >
+                        {conv.unread_count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              {Array.isArray(matchedUsers) && matchedUsers.length > 0 && (
+                <div data-testid="line-inbox-matched-users" className="bg-[#FDFBF7] p-3 space-y-2">
+                  <div className="text-[11px] font-bold text-[#7D7066]">
+                    尚未對話的已綁定會員（{matchedUsers.length}）
                   </div>
-                  {conv.unread_count > 0 && (
-                    <span
-                      data-testid={`line-conv-unread-${conv.id}`}
-                      className="px-2 py-0.5 rounded-full bg-[#B91C1C] text-white text-[11px] font-bold shrink-0"
+                  {matchedUsers.map((u) => (
+                    <div
+                      key={u.id}
+                      className="rounded-xl border border-[#E5DDD4] bg-white p-2.5 flex items-center justify-between gap-2"
                     >
-                      {conv.unread_count}
-                    </span>
-                  )}
-                </button>
-              );
-            })
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#3E332B] truncate">
+                          {u.name || u.line_display_name || `會員 #${u.id}`}
+                        </div>
+                        <div className="text-[11px] text-[#7D7066] truncate">
+                          {u.phone || '未留電話'}
+                          {u.line_display_name && u.name ? ` · ${u.line_display_name}` : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenConversationByUserId?.(u.id)}
+                        data-testid={`line-open-user-conv-${u.id}`}
+                        className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-[#8B5B43] text-white hover:bg-[#744A35] shrink-0"
+                      >
+                        開啟 LINE 對話
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -483,8 +519,8 @@ export default function LineInboxTab({
         ) : (
           <>
             {/* Conversation Header */}
-            <div className="p-3.5 border-b border-[#EFE7DE] bg-[#FDFBF7] flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
+            <div className="p-3.5 border-b border-[#EFE7DE] bg-[#FDFBF7] flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-bold text-[#3E332B]">
                     {convDetail?.user?.name || selectedConv.display_name || selectedConv.line_user_id}
@@ -492,16 +528,51 @@ export default function LineInboxTab({
                   {convDetail?.user?.phone && (
                     <span className="text-xs text-[#7D7066]">{convDetail.user.phone}</span>
                   )}
-                  {convDetail?.user?.id && (
-                    <Link
-                      to={`/admin/reservations?search=${encodeURIComponent(convDetail.user.phone || convDetail.user.name || '')}`}
-                      className="text-xs text-[#8B5B43] hover:underline inline-flex items-center gap-1"
+                  {convDetail?.user?.is_blacklisted && (
+                    <span
+                      data-testid="line-inbox-blacklisted-badge"
+                      className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200 text-[10px] font-bold"
                     >
-                      <span>查看顧客預約</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </Link>
+                      黑名單
+                    </span>
+                  )}
+                  {convDetail?.user?.id && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Link
+                        to={`/admin/members?userId=${convDetail.user.id}`}
+                        data-testid="line-inbox-member-link"
+                        className="px-2 py-0.5 rounded-md border border-[#DCD2C7] bg-white text-[11px] font-semibold text-[#5C493D] hover:bg-[#F7F1E8] inline-flex items-center gap-1"
+                      >
+                        <span>會員詳情</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </Link>
+                      <Link
+                        to={`/admin/reservations?search=${encodeURIComponent(convDetail.user.phone || convDetail.user.name || '')}`}
+                        data-testid="line-inbox-reservations-link"
+                        className="px-2 py-0.5 rounded-md border border-[#DCD2C7] bg-white text-[11px] font-semibold text-[#8B5B43] hover:bg-[#F7F1E8] inline-flex items-center gap-1"
+                      >
+                        <span>預約紀錄</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </Link>
+                      <Link
+                        to="/admin/self-works"
+                        data-testid="line-inbox-self-works-link"
+                        className="px-2 py-0.5 rounded-md border border-[#DCD2C7] bg-white text-[11px] font-semibold text-[#5C493D] hover:bg-[#F7F1E8] inline-flex items-center gap-1"
+                      >
+                        <span>作品燙法</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </Link>
+                    </div>
                   )}
                 </div>
+                {convDetail?.user?.notes && (
+                  <div
+                    data-testid="line-inbox-member-notes"
+                    className="text-[11px] text-[#6D5D52] bg-white border border-[#E5DDD4] rounded-lg px-2.5 py-1 max-w-xl break-words"
+                  >
+                    會員備註：{convDetail.user.notes}
+                  </div>
+                )}
               </div>
 
               <div

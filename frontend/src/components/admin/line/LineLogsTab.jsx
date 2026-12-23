@@ -1,5 +1,6 @@
 import React from 'react';
-import { RefreshCw, Search, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { RefreshCw, Search, ChevronDown, ChevronUp, AlertCircle, ExternalLink, MessageSquare } from 'lucide-react';
 import { getEventTypeLabel, formatTaipeiDateTime } from './lineImageHelper';
 import LineMessageSnapshotViewer from './LineMessageSnapshotViewer';
 
@@ -34,6 +35,7 @@ export default function LineLogsTab({
   onSearchChange,
   onPageChange,
   onToggleExpand,
+  onOpenConversationFromLog,
   onRefreshLogs
 }) {
   const stats = overview?.monthly_stats || {};
@@ -150,6 +152,10 @@ export default function LineLogsTab({
               };
               const isExpanded = expandedLogId === log.id;
               const recipientName = log.user?.name || log.user?.line_display_name || log.line_user_id;
+              const canOpenConv = Boolean(
+                log.conversation_id ||
+                (log.user_id && log.line_user_id && !String(log.line_user_id).startsWith('manual_'))
+              );
 
               return (
                 <div key={log.id} data-testid={`line-log-row-${log.id}`} className="p-3.5 bg-white">
@@ -169,15 +175,40 @@ export default function LineLogsTab({
                       <span className="text-xs text-[#7D7066] truncate max-w-[200px]">
                         對象：{recipientName}
                       </span>
+                      {log.user_id && (
+                        <Link
+                          to={`/admin/members?userId=${log.user_id}`}
+                          data-testid={`line-log-member-link-${log.id}`}
+                          className="text-[11px] px-1.5 py-0.5 rounded border border-[#DCD2C7] bg-[#FDFBF7] text-[#5C493D] hover:bg-[#F7F1E8] inline-flex items-center gap-0.5 font-medium"
+                        >
+                          <span>會員詳情</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </Link>
+                      )}
                       {log.booking_ref && (
-                        <span className="text-xs px-1.5 py-0.5 rounded bg-[#EFE7DE] text-[#5C493D] font-mono">
+                        <Link
+                          to={`/admin/reservations?search=${encodeURIComponent(log.booking_ref)}`}
+                          data-testid={`line-log-booking-link-${log.id}`}
+                          className="text-xs px-1.5 py-0.5 rounded bg-[#EFE7DE] text-[#8B5B43] hover:underline font-mono font-semibold"
+                        >
                           {log.booking_ref}
-                        </span>
+                        </Link>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs text-[#8E8075]">{formatTaipeiDateTime(log.created_at)}</span>
+                      {canOpenConv && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenConversationFromLog?.(log)}
+                          data-testid={`line-log-open-conv-${log.id}`}
+                          className="px-2 py-1 text-xs rounded border border-[#DCD2C7] bg-[#FDFBF7] text-[#8B5B43] hover:bg-[#F7F1E8] inline-flex items-center gap-1 font-medium"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>開啟對話</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onToggleExpand(log.id)}

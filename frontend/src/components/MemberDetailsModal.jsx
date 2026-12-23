@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import {
   UserCog,
@@ -29,6 +30,7 @@ import { PassStatusReasonModal, PassRefundModal } from './admin/PassActionModals
 import { useAdminPermissions, PASS_GRANT } from '../hooks/admin/useAdminPermissions';
 
 export default function MemberDetailsModal({ member, onClose, onMemberUpdated, onSwitchMember, onBindRequestResolved }) {
+  const navigate = useNavigate();
   const { can } = useAdminPermissions();
   const canPassGrant = can(PASS_GRANT);
   const [memberReservations, setMemberReservations] = useState([]);
@@ -567,16 +569,31 @@ export default function MemberDetailsModal({ member, onClose, onMemberUpdated, o
                             <Pencil className="w-3.5 h-3.5" />
                             編輯姓名/電話
                           </button>
-                          {!localMember.line_user_id?.startsWith('manual_') && (
-                            <button
-                              type="button"
-                              onClick={() => setShowLineModal(true)}
-                              className="inline-flex items-center gap-1 text-xs font-bold text-white bg-[#06C755] hover:bg-[#05b34c] px-3 py-1 rounded-lg transition-all shadow-xs"
-                              title="發送 LINE 官方帳號訊息至顧客手機"
-                            >
-                              <MessageCircle className="w-3.5 h-3.5 fill-current" />
-                              發送 LINE 訊息
-                            </button>
+                          {localMember.line_user_id && !localMember.line_user_id.startsWith('manual_') && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setShowLineModal(true)}
+                                className="inline-flex items-center gap-1 text-xs font-bold text-white bg-[#06C755] hover:bg-[#05b34c] px-3 py-1 rounded-lg transition-all shadow-xs"
+                                title="發送 LINE 官方帳號訊息至顧客手機"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5 fill-current" />
+                                發送 LINE 訊息
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="member-detail-open-line-conv"
+                                onClick={() => {
+                                  const targetId = localMember.id;
+                                  onClose?.();
+                                  navigate(`/admin/line?tab=inbox&userId=${targetId}`);
+                                }}
+                                className="inline-flex items-center gap-1 text-xs font-bold text-[#8B5B43] bg-[#FAF7F2] hover:bg-[#F2ECE4] border border-[#E8DEC8] px-2.5 py-1 rounded-lg transition-colors"
+                                title="前往 LINE 管理中心查看對話紀錄與補發卡片"
+                              >
+                                LINE 對話
+                              </button>
+                            </>
                           )}
                         </div>
 

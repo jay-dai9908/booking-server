@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   MessageSquare,
@@ -33,12 +33,14 @@ export default function LineAdminPage() {
 
   // Inbox state
   const [conversations, setConversations] = useState([]);
+  const [matchedUsers, setMatchedUsers] = useState([]);
   const [convLoading, setConvLoading] = useState(false);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [convSearch, setConvSearch] = useState('');
   const [selectedConvId, setSelectedConvId] = useState(null);
   const [convDetail, setConvDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const pendingTargetConvIdRef = useRef(null);
 
   // Templates state
   const [templates, setTemplates] = useState([]);
@@ -124,7 +126,15 @@ export default function LineAdminPage() {
         });
         const items = res.data?.conversations || [];
         setConversations(items);
+        setMatchedUsers(res.data?.matched_users || []);
         setSelectedConvId((prev) => {
+          const target = pendingTargetConvIdRef.current;
+          if (target) {
+            if (items.some((c) => c.id === target)) {
+              pendingTargetConvIdRef.current = null;
+            }
+            return target;
+          }
           if (prev && items.some((c) => c.id === prev)) return prev;
           return items[0]?.id || null;
         });
@@ -247,6 +257,87 @@ export default function LineAdminPage() {
       fetchConversationDetail(selectedConvId, false);
     }
   }, [activeTab, selectedConvId, fetchConversationDetail]);
+
+  const handleOpenConversationById = useCallback(
+    async (convId) => {
+      const parsedId = Number(convId);
+      if (!Number.isInteger(parsedId) || parsedId <= 0) return;
+      pendingTargetConvIdRef.current = parsedId;
+      setActiveTab('inbox');
+      setSelectedConvId(parsedId);
+      await Promise.all([
+        fetchConversationDetail(parsedId, false),
+        fetchConversations(true)
+      ]);
+    },
+    [fetchConversationDetail, fetchConversations]
+  );
+
+  const handleOpenConversationByUserId = useCallback(
+    async (userId) => {
+      const parsedId = Number(userId);
+      if (!Number.isInteger(parsedId) || parsedId <= 0) return;
+      setActiveTab('inbox');
+      try {
+        const res = await api.post('/line/admin/conversations/open', { user_id: parsedId });
+        const conv = res.data?.conversation;
+        if (conv?.id) {
+          pendingTargetConvIdRef.current = conv.id;
+          setConversations((prev) => [conv, ...prev.filter((c) => c.id !== conv.id)]);
+          setMatchedUsers((prev) => prev.filter((u) => u.id !== parsedId));
+          setSelectedConvId(conv.id);
+          await Promise.all([
+            fetchConversationDetail(conv.id, false),
+            fetchConversations(true)
+          ]);
+        }
+      } catch (err) {
+        setGlobalError(err?.response?.data?.error || '無法開啟此會員的 LINE 對話');
+      }
+    },
+    [fetchConversationDetail, fetchConversations]
+  );
+
+  const handleOpenConversationFromLog = useCallback(
+    (log) => {
+      if (!log) return;
+      const next = new URLSearchParams(searchParams);
+      next.set('tab', 'inbox');
+      next.delete('userId');
+      next.delete('convId');
+      setSearchParams(next, { replace: true });
+      if (log.conversation_id) {
+        handleOpenConversationById(log.conversation_id);
+      } else if (log.user_id) {
+        handleOpenConversationByUserId(log.user_id);
+      }
+    },
+    [searchParams, setSearchParams, handleOpenConversationById, handleOpenConversationByUserId]
+  );
+
+  useEffect(() => {
+    const userIdParam = searchParams.get('userId');
+    const convIdParam = searchParams.get('convId');
+    if (!userIdParam && !convIdParam) return;
+
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', 'inbox');
+    next.delete('userId');
+    next.delete('convId');
+    setSearchParams(next, { replace: true });
+
+    if (userIdParam) {
+      const uid = Number(userIdParam);
+      if (Number.isInteger(uid) && uid > 0) {
+        handleOpenConversationByUserId(uid);
+      }
+    } else if (convIdParam) {
+      const cid = Number(convIdParam);
+      if (Number.isInteger(cid) && cid > 0) {
+        handleOpenConversationById(cid);
+      }
+    }
+  }, [searchParams, setSearchParams, handleOpenConversationByUserId, handleOpenConversationById]);
 
   // Silent 15s background polling for Inbox
   useEffect(() => {
@@ -582,6 +673,7 @@ export default function LineAdminPage() {
           canSettings={canSettings}
           overview={overview}
           conversations={conversations}
+          matchedUsers={matchedUsers}
           convLoading={convLoading}
           unreadOnly={unreadOnly}
           convSearch={convSearch}
@@ -594,6 +686,7 @@ export default function LineAdminPage() {
           onUnreadOnlyChange={setUnreadOnly}
           onConvSearchChange={setConvSearch}
           onSelectConversation={setSelectedConvId}
+          onOpenConversationByUserId={handleOpenConversationByUserId}
           onRefreshList={fetchConversations}
           onRefreshDetail={fetchConversationDetail}
         />
@@ -672,6 +765,7 @@ export default function LineAdminPage() {
           }}
           onPageChange={setLogsPage}
           onToggleExpand={(id) => setExpandedLogId((prev) => (prev === id ? null : id))}
+          onOpenConversationFromLog={handleOpenConversationFromLog}
           onRefreshLogs={fetchLogs}
         />
       )}

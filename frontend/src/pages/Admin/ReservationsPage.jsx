@@ -82,7 +82,8 @@ export default function ReservationsPage() {
   const [reservations, setReservations] = useState([]);
   const [selectedReservation, setSelectedReservation] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const initialSearchQuery = searchParams.get('search') || '';
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pending_checkin' | 'checked_in' | 'unpaid' | 'cancelled'
   const [checkingInRef, setCheckingInRef] = useState(null);
   const [checkInBooking, setCheckInBooking] = useState(null);
@@ -118,7 +119,7 @@ export default function ReservationsPage() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
-  const [scope, setScope] = useState('month'); // 'day' | 'month' | 'all'
+  const [scope, setScope] = useState(() => (initialSearchQuery.trim() ? 'all' : 'month')); // 'day' | 'month' | 'all'
   const [currentDate, setCurrentDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [currentMonth, setCurrentMonth] = useState(format(new Date(), 'yyyy-MM'));
   const [rangeNote, setRangeNote] = useState('');
@@ -168,6 +169,15 @@ export default function ReservationsPage() {
         .catch(err => console.error('Failed to load configs:', err));
     }
   }, [showManualBooking]);
+
+  useEffect(() => {
+    const urlSearch = searchParams.get('search');
+    if (urlSearch && urlSearch.trim()) {
+      setSearchQuery(urlSearch);
+      setScope('all');
+      setPage(1);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     if (!searchQuery.trim()) {

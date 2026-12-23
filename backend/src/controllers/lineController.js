@@ -650,10 +650,113 @@ export const listLineConversations = async (req, res) => {
       });
     }
 
-    res.json({ conversations: items });
+    let matchedUsers = [];
+    if (q) {
+      const existingConvs = await prisma.lineConversation.findMany({
+        select: { line_user_id: true }
+      });
+      const existingLineIds = existingConvs.map((c) => c.line_user_id).filter(Boolean);
+      matchedUsers = await prisma.user.findMany({
+        where: {
+          merged_into_user_id: null,
+          AND: [
+            { NOT: { line_user_id: { startsWith: 'manual_' } } },
+            ...(existingLineIds.length > 0 ? [{ line_user_id: { notIn: existingLineIds } }] : [])
+          ],
+          OR: [
+            { name: { contains: q, mode: 'insensitive' } },
+            { phone: { contains: q, mode: 'insensitive' } },
+            { line_display_name: { contains: q, mode: 'insensitive' } }
+          ]
+        },
+        select: {
+          id: true,
+          name: true,
+          phone: true,
+          line_display_name: true,
+          line_picture_url: true,
+          is_staff_account: true,
+          is_blacklisted: true
+        },
+        orderBy: { id: 'desc' },
+        take: 5
+      });
+    }
+
+    res.json({ conversations: items, matched_users: matchedUsers });
   } catch (err) {
     console.error('[lineController] listLineConversations error:', err);
     res.status(500).json({ error: '無法載入對話清單' });
+  }
+};
+
+/**
+ * POST /api/line/admin/conversations/open
+ * Ensure/create a LineConversation for a bound User so staff can open chat proactively.
+ */
+export const openLineConversationForUser = async (req, res) => {
+  const userId = Number(req.body?.user_id);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return res.status(400).json({ error: '無效的會員 ID' });
+  }
+
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        line_user_id: true,
+        line_display_name: true,
+        line_picture_url: true,
+        is_staff_account: true,
+        is_blacklisted: true
+      }
+    });
+    if (!user) {
+      return res.status(404).json({ error: '找不到此會員' });
+    }
+    if (!user.line_user_id || user.line_user_id.startsWith('manual_')) {
+      return res.status(422).json({ error: '此會員尚未綁定真實 LINE 帳號，無法開啟 LINE 對話' });
+    }
+
+    const conv = await prisma.lineConversation.upsert({
+      where: { line_user_id: user.line_user_id },
+      update: {
+        user_id: user.id,
+        ...(user.line_display_name ? { display_name: user.line_display_name } : {}),
+        ...(user.line_picture_url ? { picture_url: user.line_picture_url } : {})
+      },
+      create: {
+        line_user_id: user.line_user_id,
+        user_id: user.id,
+        display_name: user.line_display_name || user.name || null,
+        picture_url: user.line_picture_url || null,
+        is_following: true,
+        unread_count: 0
+      }
+    });
+
+    const nowMs = Date.now();
+    const replyAgeMs = conv.last_reply_token_at ? nowMs - new Date(conv.last_reply_token_at).getTime() : Infinity;
+    const canFreeReply = Boolean(conv.last_reply_token && replyAgeMs <= REPLY_TOKEN_SAFE_WINDOW_MS);
+    const replyRemainingSec = canFreeReply
+      ? Math.max(0, Math.floor((REPLY_TOKEN_SAFE_WINDOW_MS - replyAgeMs) / 1000))
+      : 0;
+
+    res.json({
+      ok: true,
+      conversation: {
+        ...conv,
+        user,
+        can_free_reply: canFreeReply,
+        reply_remaining_seconds: replyRemainingSec
+      }
+    });
+  } catch (err) {
+    console.error('[lineController] openLineConversationForUser error:', err);
+    res.status(500).json({ error: '無法開啟此會員的 LINE 對話' });
   }
 };
 
