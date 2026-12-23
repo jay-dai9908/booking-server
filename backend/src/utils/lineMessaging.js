@@ -1321,20 +1321,21 @@ export const sendBookingCancellationNotification = async (reservation, user, can
 };
 
 /**
- * Send automated 24h-before booking reminder Flex card (regular & self-service)
+ * Build 24h-before booking reminder Flex card (regular & self-service)
  */
-export const sendBookingReminderNotification = async (info, user, options = {}) => {
-  if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
-
+export const buildBookingReminderFlex = async (
+  info,
+  user = {},
+  { client = prisma, overrideDraft = null, force = false, httpsOrigin = null } = {}
+) => {
   const frontendUrl = (process.env.FRONTEND_URL || 'https://shiguangstudio.com').replace(/\/+$/, '');
   const isSelf = Boolean(info.is_self_service);
   const templateKey = isSelf ? 'booking_reminder_1d_self' : 'booking_reminder_1d_regular';
   const shortRef = formatBookingRef(info.booking_ref);
   const dateDisplay = formatDateStr(info.session_date);
-  const client = options.client || prisma;
 
   const vars = {
-    name: user.name || '貴賓',
+    name: user?.name || '貴賓',
     booking_ref: shortRef,
     date: dateDisplay,
     time_range: info.time_range || '',
@@ -1349,11 +1350,11 @@ export const sendBookingReminderNotification = async (info, user, options = {}) 
     templateKey,
     vars,
     client,
-    options.overrideDraft || null
+    overrideDraft
   );
 
-  if (!options.force && !options.overrideDraft && !tpl.is_enabled) {
-    return { skipped: true, reason: 'template_disabled' };
+  if (!force && !overrideDraft && !tpl.is_enabled) {
+    return { skipped: true, reason: 'template_disabled', tpl };
   }
 
   const infoRows = [
@@ -1404,16 +1405,35 @@ export const sendBookingReminderNotification = async (info, user, options = {}) 
     tpl,
     vars,
     client,
-    httpsOrigin: options.httpsOrigin || null
+    httpsOrigin
   });
 
-  return sendLinePushMessage(user.line_user_id, assembled.messages, {
+  return {
+    skipped: false,
+    tpl,
+    dateDisplay,
+    flexMessage: assembled.flexMessage,
+    messages: assembled.messages,
+    warnings: assembled.warnings
+  };
+};
+
+/**
+ * Send automated 24h-before booking reminder Flex card (regular & self-service)
+ */
+export const sendBookingReminderNotification = async (info, user, options = {}) => {
+  if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
+
+  const built = await buildBookingReminderFlex(info, user, options);
+  if (built.skipped) return { skipped: true, reason: built.reason };
+
+  return sendLinePushMessage(user.line_user_id, built.messages, {
     isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: options.eventType || 'booking_reminder_1d',
     userId: user.id || null,
     bookingRef: info.booking_ref || null,
-    title: tpl.title,
-    content: `${dateDisplay} ${info.time_range || ''}（${info.pax || 1} 位）`
+    title: built.tpl.title,
+    content: `${built.dateDisplay} ${info.time_range || ''}（${info.pax || 1} 位）`
   });
 };
 
@@ -1604,18 +1624,20 @@ export function formatTaipeiDateTimeZh(dtInput) {
 }
 
 /**
- * 半自助預約（需匯款）：建立後通知請於期限前完成匯款
+ * Build half-self-service transfer-pending Flex card
  */
-export const sendSelfServiceTransferPendingNotification = async (info, user, options = {}) => {
-  if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
+export const buildSelfServiceTransferPendingFlex = async (
+  info,
+  user = {},
+  { client = prisma, overrideDraft = null, force = false, httpsOrigin = null } = {}
+) => {
   const frontendUrl = process.env.FRONTEND_URL || 'https://shiguangstudio.com';
   const deadlineDisplay = formatTaipeiDateTimeZh(info.deadline_at);
   const amountText = `NT$ ${(info.amount_due || 0).toLocaleString()}`;
   const dateStr = toTaipeiDateString(info.session_date) || '指定日期';
-  const client = options.client || prisma;
 
   const vars = {
-    name: user.name || '貴賓',
+    name: user?.name || '貴賓',
     booking_ref: formatBookingRef(info.booking_ref),
     date: dateStr,
     time_range: info.time_range || '',
@@ -1627,10 +1649,10 @@ export const sendSelfServiceTransferPendingNotification = async (info, user, opt
     'self_prepay_pending',
     vars,
     client,
-    options.overrideDraft || null
+    overrideDraft
   );
-  if (!options.force && !options.overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
-    return { skipped: true, reason: 'template_disabled' };
+  if (!force && !overrideDraft && (!tpl.is_enabled || tpl.template_row_disabled)) {
+    return { skipped: true, reason: 'template_disabled', tpl };
   }
 
   const assembled = await assembleTemplateMessages({
@@ -1652,16 +1674,36 @@ export const sendSelfServiceTransferPendingNotification = async (info, user, opt
     tpl,
     vars,
     client,
-    httpsOrigin: options.httpsOrigin || null
+    httpsOrigin
   });
 
-  return sendLinePushMessage(user.line_user_id, assembled.messages, {
+  return {
+    skipped: false,
+    tpl,
+    amountText,
+    deadlineDisplay,
+    flexMessage: assembled.flexMessage,
+    messages: assembled.messages,
+    warnings: assembled.warnings
+  };
+};
+
+/**
+ * 半自助預約（需匯款）：建立後通知請於期限前完成匯款
+ */
+export const sendSelfServiceTransferPendingNotification = async (info, user, options = {}) => {
+  if (!user?.line_user_id || user.line_user_id.startsWith('manual_')) return;
+
+  const built = await buildSelfServiceTransferPendingFlex(info, user, options);
+  if (built.skipped) return { skipped: true, reason: built.reason };
+
+  return sendLinePushMessage(user.line_user_id, built.messages, {
     isAuto: options.isAuto !== undefined ? options.isAuto : true,
     eventType: 'self_prepay_pending',
     userId: user.id || null,
     bookingRef: info.booking_ref || null,
-    title: tpl.title,
-    content: `${amountText}（期限：${deadlineDisplay}）`
+    title: built.tpl.title,
+    content: `${built.amountText}（期限：${built.deadlineDisplay}）`
   });
 };
 

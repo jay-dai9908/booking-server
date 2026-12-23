@@ -13,7 +13,10 @@ import {
   CalendarCheck,
   AlertTriangle,
   MapPin,
-  Eye
+  Eye,
+  ShoppingBag,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import LineMessageStackPreview from './LineMessageStackPreview';
 import LineMessageSnapshotViewer from './LineMessageSnapshotViewer';
@@ -22,6 +25,62 @@ import {
   formatTaipeiDateTime,
   getEventTypeLabel
 } from './lineImageHelper';
+
+const WEEKDAY_ZH = ['日', '一', '二', '三', '四', '五', '六'];
+
+function formatBookingDateLabel(ymd) {
+  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '—';
+  const [, m, d] = ymd.split('-');
+  const wk = new Date(`${ymd}T12:00:00Z`).getUTCDay();
+  return `${Number(m)}/${Number(d)}（週${WEEKDAY_ZH[wk]}）`;
+}
+
+function getBookingStatusBadge(b) {
+  if (b.status === 'cancelled') {
+    return { label: '已取消', cls: 'bg-slate-100 text-slate-600 border-slate-200' };
+  }
+  if (b.is_checked_in || b.attendance === 'checked_in') {
+    return { label: '已報到', cls: 'bg-[#E6F4EA] text-[#085E2B] border-[#B7DFC5]' };
+  }
+  if (b.attendance === 'no_show') {
+    return { label: '未到', cls: 'bg-slate-100 text-slate-600 border-slate-200' };
+  }
+  if (b.is_self_service && b.prepay?.status) {
+    const pStatus = b.prepay.status;
+    if (pStatus === 'pending_payment') return { label: '待匯款', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
+    if (pStatus === 'reported_pending_verify') return { label: '對帳中', cls: 'bg-sky-50 text-sky-800 border-sky-200' };
+    if (pStatus === 'mismatch') return { label: '金額不符', cls: 'bg-red-50 text-red-700 border-red-200' };
+    if (pStatus === 'pay_at_store') return { label: '當天現金', cls: 'bg-[#FBF3E8] text-[#8B5B43] border-[#E7D4BD]' };
+    if (pStatus === 'verified') return { label: '已對帳', cls: 'bg-[#E6F4EA] text-[#085E2B] border-[#B7DFC5]' };
+    if (pStatus === 'expired') return { label: '已逾期', cls: 'bg-slate-100 text-slate-600 border-slate-200' };
+  }
+  if (b.billing_status === 'paid' || b.is_paid) {
+    return { label: '已結清', cls: 'bg-[#E6F4EA] text-[#085E2B] border-[#B7DFC5]' };
+  }
+  if (b.billing_status === 'waived') {
+    return { label: '免收', cls: 'bg-[#E6F4EA] text-[#085E2B] border-[#B7DFC5]' };
+  }
+  if (b.billing_status === 'partial') {
+    return { label: '部分結清', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
+  }
+  return { label: '未結帳', cls: 'bg-[#FDFBF7] text-[#6D5D52] border-[#DCD2C7]' };
+}
+
+const ORDER_STATUS_LABEL = {
+  preorder_placed: '預購已下單',
+  arrived: '已到貨待領取',
+  picked_up: '已取貨完成',
+  cancelled: '已取消'
+};
+
+const ORDER_PAYMENT_LABEL = {
+  pending_payment: '待匯訂金',
+  reported_pending_verify: '對帳中',
+  deposit_verified: '已付訂金',
+  fully_paid: '已全額付清',
+  refunded: '已退款',
+  pay_at_store: '取貨付款'
+};
 
 function AuthenticatedMediaImage({ messageId, apiClient, onZoom }) {
   const [src, setSrc] = useState('');
@@ -105,6 +164,13 @@ export default function LineInboxTab({
   const [sendingCardKey, setSendingCardKey] = useState('');
   const [replyFeedback, setReplyFeedback] = useState(null);
   const [lightbox, setLightbox] = useState(null);
+  const [showAllBookings, setShowAllBookings] = useState(false);
+  const [showRecentOrders, setShowRecentOrders] = useState(false);
+
+  useEffect(() => {
+    setShowAllBookings(false);
+    setShowRecentOrders(false);
+  }, [selectedConvId]);
 
   const selectedConv = convDetail?.conversation || conversations.find((c) => c.id === selectedConvId) || null;
   const activeQuickReplies = useMemo(
@@ -275,6 +341,12 @@ export default function LineInboxTab({
     const opKey = `${bookingRef}:${cardType}`;
     setSendingCardKey(opKey);
     setReplyFeedback(null);
+    const labelMap = {
+      self_checkin: '半自助進場卡片',
+      reminder_1d: '24h 進場提醒',
+      prepay: '匯款通知',
+      confirm: '預約確認'
+    };
     try {
       const res = await apiClient.post(`/line/admin/conversations/${selectedConvId}/send-booking-card`, {
         booking_ref: bookingRef,
@@ -282,7 +354,7 @@ export default function LineInboxTab({
       });
       setReplyFeedback({
         type: 'success',
-        text: `已補發「${cardType === 'self_checkin' ? '進場 QR／作品 3 按鈕' : '預約確認'}」卡片（${res.data?.delivery_mode === 'reply' ? 'Reply' : 'Push'}）`
+        text: `已補發「${labelMap[cardType] || '預約'}」卡片（${res.data?.delivery_mode === 'reply' ? 'Reply' : 'Push'}）`
       });
       await Promise.all([onRefreshDetail(selectedConvId, true), onRefreshList(true)]);
     } catch (err) {
@@ -449,46 +521,178 @@ export default function LineInboxTab({
               </div>
             </div>
 
-            {/* Recent Bookings Bar with Card Resend */}
-            {Array.isArray(convDetail?.recent_bookings) && convDetail.recent_bookings.length > 0 && (
-              <div className="px-3.5 py-2.5 border-b border-[#EFE7DE] bg-white space-y-1.5">
-                <div className="text-[11px] font-semibold text-[#7D7066] flex items-center gap-1">
-                  <CalendarCheck className="w-3.5 h-3.5 text-[#8B5B43]" />
-                  <span>近期預約快速補發 LINE 卡片</span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {convDetail.recent_bookings.slice(0, 3).map((b) => (
-                    <div
-                      key={b.booking_ref}
-                      className="px-2.5 py-1.5 rounded-lg border border-[#E5DDD4] bg-[#FDFBF7] text-xs flex flex-wrap items-center gap-2"
-                    >
-                      <span className="font-mono font-semibold text-[#3E332B]">{b.booking_ref}</span>
-                      <span className="text-[#7D7066]">
-                        {b.date} {b.start_time}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={!canSettings || Boolean(sendingCardKey)}
-                        onClick={() => handleResendBookingCard(b.booking_ref, 'confirm')}
-                        data-testid={`line-resend-confirm-${b.booking_ref}`}
-                        className="px-2 py-0.5 rounded bg-[#EFE7DE] text-[#5C493D] hover:bg-[#E5D7C8] font-medium disabled:opacity-50"
-                      >
-                        補發確認卡
-                      </button>
-                      {b.is_self_service && (
+            {/* Recent Bookings Bar with Rich Summary & Card Resend + Collapsible Preorder Orders */}
+            {((Array.isArray(convDetail?.recent_bookings) && convDetail.recent_bookings.length > 0) ||
+              (Array.isArray(convDetail?.recent_orders) && convDetail.recent_orders.length > 0)) && (
+              <div className="px-3.5 py-2.5 border-b border-[#EFE7DE] bg-white space-y-2">
+                {Array.isArray(convDetail?.recent_bookings) && convDetail.recent_bookings.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[11px] font-semibold text-[#7D7066] flex items-center gap-1">
+                        <CalendarCheck className="w-3.5 h-3.5 text-[#8B5B43]" />
+                        <span>近期預約快速補發（{convDetail.recent_bookings.length} 筆）</span>
+                      </div>
+                      {convDetail.recent_bookings.length > 3 && (
                         <button
                           type="button"
-                          disabled={!canSettings || Boolean(sendingCardKey)}
-                          onClick={() => handleResendBookingCard(b.booking_ref, 'self_checkin')}
-                          data-testid={`line-resend-checkin-${b.booking_ref}`}
-                          className="px-2 py-0.5 rounded bg-[#E6F4EA] text-[#085E2B] hover:bg-[#D2EBD9] font-medium disabled:opacity-50"
+                          onClick={() => setShowAllBookings((v) => !v)}
+                          data-testid="line-recent-bookings-toggle"
+                          className="text-[11px] font-semibold text-[#8B5B43] hover:underline inline-flex items-center gap-0.5"
                         >
-                          補發進場3按鈕卡
+                          <span>
+                            {showAllBookings ? '收合為前 3 筆' : `展開全部 ${convDetail.recent_bookings.length} 筆`}
+                          </span>
+                          {showAllBookings ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                         </button>
                       )}
                     </div>
-                  ))}
-                </div>
+
+                    <div className="space-y-1.5">
+                      {(showAllBookings ? convDetail.recent_bookings : convDetail.recent_bookings.slice(0, 3)).map((b) => {
+                        const statusBadge = getBookingStatusBadge(b);
+                        const timeRangeText = b.end_time ? `${b.start_time}–${b.end_time}` : b.start_time;
+                        const canPrepayResend =
+                          b.is_self_service &&
+                          b.status !== 'cancelled' &&
+                          ['pending_payment', 'mismatch'].includes(b.prepay?.status);
+
+                        return (
+                          <div
+                            key={b.booking_ref}
+                            data-testid={`line-recent-booking-${b.booking_ref}`}
+                            className="px-2.5 py-2 rounded-xl border border-[#E5DDD4] bg-[#FDFBF7] text-xs space-y-1.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                <span className="font-bold text-[#3E332B]">
+                                  {formatBookingDateLabel(b.date)} {timeRangeText}
+                                </span>
+                                <span className="text-[#5C493D] font-medium">{b.pax} 位</span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                    b.is_self_service
+                                      ? 'bg-[#F3ECE4] text-[#7D4226] border-[#DFD0C0]'
+                                      : 'bg-white text-[#6D5D52] border-[#E5DDD4]'
+                                  }`}
+                                >
+                                  {b.is_self_service ? '半自助日' : '一般日'}
+                                </span>
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${statusBadge.cls}`}>
+                                  {statusBadge.label}
+                                </span>
+                                {b.total_amount != null && (
+                                  <span className="font-semibold text-[#8B5B43]">
+                                    NT$ {Number(b.total_amount).toLocaleString()}
+                                  </span>
+                                )}
+                              </div>
+                              <Link
+                                to={`/admin/reservations?search=${encodeURIComponent(b.booking_ref)}`}
+                                className="font-mono text-[11px] font-semibold text-[#8B5B43] hover:underline shrink-0"
+                                title="前往預約訂單總覽查看此筆預約"
+                              >
+                                {b.booking_ref}
+                              </Link>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={!canSettings || Boolean(sendingCardKey)}
+                                onClick={() => handleResendBookingCard(b.booking_ref, 'confirm')}
+                                data-testid={`line-resend-confirm-${b.booking_ref}`}
+                                className="px-2 py-0.5 rounded bg-[#EFE7DE] text-[#5C493D] hover:bg-[#E5D7C8] font-medium disabled:opacity-50"
+                              >
+                                補發確認卡
+                              </button>
+                              {b.status !== 'cancelled' && (
+                                <button
+                                  type="button"
+                                  disabled={!canSettings || Boolean(sendingCardKey)}
+                                  onClick={() => handleResendBookingCard(b.booking_ref, 'reminder_1d')}
+                                  data-testid={`line-resend-reminder-${b.booking_ref}`}
+                                  className="px-2 py-0.5 rounded bg-[#F5EFE6] text-[#6D4C38] hover:bg-[#EAE0D2] border border-[#DFD2C2] font-medium disabled:opacity-50"
+                                >
+                                  補發 24h 提醒
+                                </button>
+                              )}
+                              {b.is_self_service && (
+                                <button
+                                  type="button"
+                                  disabled={!canSettings || Boolean(sendingCardKey)}
+                                  onClick={() => handleResendBookingCard(b.booking_ref, 'self_checkin')}
+                                  data-testid={`line-resend-checkin-${b.booking_ref}`}
+                                  className="px-2 py-0.5 rounded bg-[#E6F4EA] text-[#085E2B] hover:bg-[#D2EBD9] font-medium disabled:opacity-50"
+                                >
+                                  補發進場卡片
+                                </button>
+                              )}
+                              {canPrepayResend && (
+                                <button
+                                  type="button"
+                                  disabled={!canSettings || Boolean(sendingCardKey)}
+                                  onClick={() => handleResendBookingCard(b.booking_ref, 'prepay')}
+                                  data-testid={`line-resend-prepay-${b.booking_ref}`}
+                                  className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 hover:bg-amber-200 font-medium disabled:opacity-50"
+                                >
+                                  補發匯款通知
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {Array.isArray(convDetail?.recent_orders) && convDetail.recent_orders.length > 0 && (
+                  <div className="pt-1 border-t border-[#F3ECE4]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowRecentOrders((v) => !v)}
+                        data-testid="line-recent-orders-toggle"
+                        className="text-[11px] font-semibold text-[#5C493D] hover:text-[#8B5B43] inline-flex items-center gap-1"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5 text-[#8B5B43]" />
+                        <span>近期商品預購訂單（{convDetail.recent_orders.length} 筆）</span>
+                        {showRecentOrders ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                      </button>
+                      <Link
+                        to="/admin/shop"
+                        className="text-[11px] font-semibold text-[#8B5B43] hover:underline inline-flex items-center gap-0.5"
+                      >
+                        <span>前往商品預購與對帳</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </Link>
+                    </div>
+
+                    {showRecentOrders && (
+                      <div data-testid="line-recent-orders-list" className="mt-1.5 space-y-1">
+                        {convDetail.recent_orders.map((ord) => (
+                          <div
+                            key={ord.id || ord.order_ref}
+                            className="px-2.5 py-1.5 rounded-lg border border-[#E5DDD4] bg-[#FDFBF7] text-[11px] flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono font-bold text-[#3E332B]">{ord.order_ref}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-white border border-[#E5DDD4] text-[#5C493D]">
+                                {ORDER_STATUS_LABEL[ord.order_status] || ord.order_status}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-[#EFE7DE] text-[#5C493D]">
+                                {ORDER_PAYMENT_LABEL[ord.payment_status] || ord.payment_status}
+                              </span>
+                            </div>
+                            <span className="font-semibold text-[#8B5B43]">
+                              NT$ {Number(ord.total_amount || 0).toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

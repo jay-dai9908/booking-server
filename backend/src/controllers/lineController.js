@@ -11,6 +11,8 @@ import {
   fetchLineUserProfile,
   buildBrandFlexMessage,
   buildBookingConfirmationFlex,
+  buildBookingReminderFlex,
+  buildSelfServiceTransferPendingFlex,
   buildSelfServiceFirstCheckinFlex,
   sendTemplateTestPreview
 } from '../utils/lineMessaging.js';
@@ -714,8 +716,8 @@ export const getLineConversationMessages = async (req, res) => {
         prisma.reservation.findMany({
           where: { user_id: user.id },
           include: { session: { select: { session_date: true, start_time: true, end_time: true } } },
-          orderBy: { created_at: 'desc' },
-          take: 20
+          orderBy: [{ session: { session_date: 'desc' } }, { created_at: 'desc' }],
+          take: 60
         }),
         prisma.productOrder.findMany({
           where: { user_id: user.id },
@@ -732,21 +734,99 @@ export const getLineConversationMessages = async (req, res) => {
         })
       ]);
 
-      const seenRefs = new Set();
+      const grouped = new Map();
       for (const r of resRows) {
-        if (seenRefs.has(r.booking_ref)) continue;
-        seenRefs.add(r.booking_ref);
-        recentBookings.push({
-          booking_ref: r.booking_ref,
-          date: r.session?.session_date ? toTaipeiDateString(r.session.session_date) : '',
-          start_time: r.session?.start_time || '',
-          pax: r.pax,
-          status: r.status,
-          billing_status: r.billing_status,
-          is_self_service: Boolean(r.is_self_service)
-        });
-        if (recentBookings.length >= 5) break;
+        if (!r.booking_ref) continue;
+        if (!grouped.has(r.booking_ref)) {
+          grouped.set(r.booking_ref, []);
+        }
+        grouped.get(r.booking_ref).push(r);
       }
+
+      const refs = Array.from(grouped.keys());
+      const prepayRows = refs.length > 0
+        ? await prisma.bookingPrepay.findMany({
+            where: { booking_ref: { in: refs } },
+            select: {
+              booking_ref: true,
+              status: true,
+              payment_method_code: true,
+              verified_at: true,
+              settled_at: true,
+              remittance_last5: true,
+              deadline_at: true,
+              amount_due: true,
+              total_amount: true
+            }
+          }).catch(() => [])
+        : [];
+      const prepayMap = new Map(prepayRows.map((p) => [p.booking_ref, p]));
+
+      const aggregated = [];
+      for (const [ref, rows] of grouped.entries()) {
+        const sortedSessions = rows
+          .map((r) => r.session)
+          .filter(Boolean)
+          .sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
+        const firstSess = sortedSessions[0] || null;
+        const lastSess = sortedSessions[sortedSessions.length - 1] || null;
+        const activeRow = rows.find((r) => r.status !== 'cancelled') || rows[0];
+        const bp = prepayMap.get(ref) || null;
+        const isCheckedIn = rows.some((r) => r.attendance === 'checked_in' || Boolean(r.checked_in_at));
+        const checkedInAt = rows.find((r) => r.checked_in_at)?.checked_in_at || null;
+        const effectiveStatus = rows.some((r) => r.status === 'confirmed') ? 'confirmed' : activeRow.status;
+
+        aggregated.push({
+          booking_ref: ref,
+          date: firstSess?.session_date ? toTaipeiDateString(firstSess.session_date) : '',
+          start_time: firstSess?.start_time || '',
+          end_time: lastSess?.end_time || '',
+          session_count: sortedSessions.length || rows.length,
+          pax: activeRow.pax,
+          status: effectiveStatus,
+          attendance: isCheckedIn ? 'checked_in' : (activeRow.attendance || null),
+          checked_in_at: checkedInAt,
+          is_checked_in: isCheckedIn,
+          billing_status: activeRow.billing_status || null,
+          is_paid: Boolean(activeRow.is_paid),
+          is_self_service: rows.some((r) => Boolean(r.is_self_service)),
+          total_amount: activeRow.amount_due ?? activeRow.total_amount ?? bp?.total_amount ?? null,
+          notes: activeRow.admin_note || activeRow.customer_note || null,
+          created_at: activeRow.created_at,
+          prepay: bp
+            ? {
+                status: bp.status,
+                payment_method: bp.payment_method_code || null,
+                payment_method_code: bp.payment_method_code || null,
+                paid_at: bp.verified_at || bp.settled_at || null,
+                transfer_last5: bp.remittance_last5 || null,
+                deadline_at: bp.deadline_at || null,
+                amount_due: bp.amount_due ?? null,
+                total_amount: bp.total_amount ?? null
+              }
+            : null
+        });
+      }
+
+      const todayYmd = toTaipeiDateString(new Date());
+      const isUpcomingActive = (b) =>
+        b.status !== 'cancelled' &&
+        b.date >= todayYmd &&
+        b.attendance !== 'completed' &&
+        b.attendance !== 'no_show';
+
+      const upcomingList = aggregated
+        .filter(isUpcomingActive)
+        .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.start_time || '').localeCompare(b.start_time || ''));
+      const pastOrCancelledList = aggregated
+        .filter((b) => !isUpcomingActive(b))
+        .sort((a, b) =>
+          (b.date || '').localeCompare(a.date || '') ||
+          (b.start_time || '').localeCompare(a.start_time || '') ||
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+
+      recentBookings = [...upcomingList, ...pastOrCancelledList].slice(0, 8);
       recentOrders = orderRows;
     }
 
@@ -1201,8 +1281,8 @@ export const sendBookingCardToConversation = async (req, res) => {
 
   const bookingRef = String(req.body?.booking_ref || '').trim();
   const cardType = String(req.body?.card_type || '').trim();
-  if (!bookingRef || !['confirm', 'self_checkin'].includes(cardType)) {
-    return res.status(422).json({ error: '請提供有效的 booking_ref 與 card_type（confirm 或 self_checkin）' });
+  if (!bookingRef || !['confirm', 'self_checkin', 'reminder_1d', 'prepay'].includes(cardType)) {
+    return res.status(422).json({ error: '請提供有效的 booking_ref 與 card_type（confirm、self_checkin、reminder_1d 或 prepay）' });
   }
 
   try {
@@ -1227,6 +1307,8 @@ export const sendBookingCardToConversation = async (req, res) => {
     const targetUser = firstRes.user || { id: conv.user_id || null, name: conv.display_name || '貴賓', line_user_id: conv.line_user_id };
     const timeRange = sortedSess.length > 0 ? `${sortedSess[0].start_time}-${sortedSess[sortedSess.length - 1].end_time}` : '';
     const dateYmd = sortedSess[0]?.session_date ? toTaipeiDateString(sortedSess[0].session_date) : '';
+    const isAllCancelled = rows.every((r) => r.status === 'cancelled');
+    const isSelf = rows.some((r) => Boolean(r.is_self_service));
 
     let outgoingMessages = [];
     let cardTitle = '';
@@ -1281,7 +1363,70 @@ export const sendBookingCardToConversation = async (req, res) => {
       );
       outgoingMessages = built.messages || [built.flexMessage];
       cardTitle = built.tpl.title;
-      contentSummary = `半自助進門 3 按鈕卡（${bookingRef}）`;
+      contentSummary = `半自助進場卡片（${bookingRef}）`;
+    } else if (cardType === 'reminder_1d') {
+      if (isAllCancelled) {
+        return res.status(422).json({ error: '已取消的預約無法補發 24h 提醒卡片' });
+      }
+      const [globalSetting, kioskSetting, dailySetting] = await Promise.all([
+        prisma.globalSetting.findUnique({
+          where: { id: 1 },
+          select: { store_address: true, store_hours_text: true }
+        }).catch(() => null),
+        ensureKioskSetting(prisma),
+        isSelf && dateYmd
+          ? prisma.dailySetting.findUnique({ where: { date: new Date(`${dateYmd}T00:00:00.000Z`) } }).catch(() => null)
+          : null
+      ]);
+
+      const openAt = sortedSess[0] ? earliestEntry(sortedSess[0].start_time, kioskSetting?.early_minutes ?? 30) : '';
+      const ironStr = isSelf && dateYmd
+        ? ironText({
+            iron_mode: dailySetting?.iron_mode || 'today',
+            iron_date: dailySetting?.iron_date,
+            iron_time: dailySetting?.iron_time || null,
+            date: dateYmd,
+            today: toTaipeiDateString(new Date())
+          })
+        : '';
+
+      const built = await buildBookingReminderFlex(
+        {
+          booking_ref: bookingRef,
+          is_self_service: isSelf,
+          session_date: sortedSess[0]?.session_date || dateYmd,
+          time_range: timeRange,
+          pax: firstRes.pax || 1,
+          open_at: openAt,
+          iron_text: ironStr,
+          store_address: globalSetting?.store_address || '',
+          store_hours_text: globalSetting?.store_hours_text || ''
+        },
+        targetUser,
+        { client: prisma, force: true, httpsOrigin }
+      );
+      outgoingMessages = built.messages || [built.flexMessage];
+      cardTitle = built.tpl.title;
+      contentSummary = `24h 進場提醒卡片（${bookingRef}）`;
+    } else if (cardType === 'prepay') {
+      const prepay = await prisma.bookingPrepay.findUnique({ where: { booking_ref: bookingRef } });
+      if (isAllCancelled || !isSelf || !prepay || !['pending_payment', 'reported_pending_verify', 'mismatch'].includes(prepay.status)) {
+        return res.status(422).json({ error: '此預約目前沒有待付款或需補匯的半自助預付紀錄' });
+      }
+      const built = await buildSelfServiceTransferPendingFlex(
+        {
+          booking_ref: bookingRef,
+          session_date: sortedSess[0]?.session_date || dateYmd,
+          time_range: timeRange,
+          amount_due: prepay.amount_due,
+          deadline_at: prepay.deadline_at
+        },
+        targetUser,
+        { client: prisma, force: true, httpsOrigin }
+      );
+      outgoingMessages = built.messages || [built.flexMessage];
+      cardTitle = built.tpl.title;
+      contentSummary = `匯款通知卡片（${bookingRef}）`;
     } else {
       const equips = await prisma.bookingEquipment.findMany({
         where: { booking_ref: bookingRef },
