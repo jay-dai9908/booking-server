@@ -194,6 +194,11 @@ export default function SelfWorksPage() {
     iron: { count: 0, total_mb: 0, retention_days: 14 },
     storage: { count: 0, total_mb: 0, retention_days: 30 }
   });
+  const [noteSettings, setNoteSettings] = useState({
+    show_iron_note: true,
+    show_storage_note: true
+  });
+  const [savingNoteKey, setSavingNoteKey] = useState('');
   const [ironRetentionInput, setIronRetentionInput] = useState('14');
   const [storageRetentionInput, setStorageRetentionInput] = useState('30');
   const [busyPurge, setBusyPurge] = useState(false);
@@ -255,6 +260,12 @@ export default function SelfWorksPage() {
         setMediaStats(sRes.data);
         setIronRetentionInput(String(sRes.data.iron?.retention_days ?? 14));
         setStorageRetentionInput(String(sRes.data.storage?.retention_days ?? 30));
+        if (sRes.data.note_settings) {
+          setNoteSettings({
+            show_iron_note: sRes.data.note_settings.show_iron_note !== false,
+            show_storage_note: sRes.data.note_settings.show_storage_note !== false
+          });
+        }
       }
     } catch (err) {
       console.error('Failed to load iron methods / media stats:', err);
@@ -418,6 +429,22 @@ export default function SelfWorksPage() {
       setFeedback({ type: 'error', text: err.response?.data?.error || '移除樣本圖失敗' });
     } finally {
       setUploadingPhotoMethodId(null);
+    }
+  };
+
+  const handleToggleNoteSetting = async (fieldKey, nextVal) => {
+    if (!canSettings || savingNoteKey) return;
+    const stateKey = fieldKey === 'self_work_show_iron_note' ? 'show_iron_note' : 'show_storage_note';
+    setSavingNoteKey(fieldKey);
+    setFeedback(null);
+    try {
+      await api.put('/daily-settings/global', { [fieldKey]: Boolean(nextVal) });
+      setNoteSettings((prev) => ({ ...prev, [stateKey]: Boolean(nextVal) }));
+      setFeedback({ type: 'success', text: '顧客上傳頁欄位顯示設定已儲存' });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.response?.data?.error || '儲存欄位顯示設定失敗' });
+    } finally {
+      setSavingNoteKey('');
     }
   };
 
@@ -664,6 +691,34 @@ export default function SelfWorksPage() {
         testId="sec-methods"
       >
         <div className="space-y-4">
+          <div className="bg-[#FAF7F2] border border-[#E8DEC8] rounded-xl p-3.5 space-y-2.5">
+            <div className="text-xs font-bold text-[#3E332B]">顧客上傳頁欄位顯示設定</div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className={`flex items-center gap-2.5 text-xs text-[#3E332B] min-w-0 ${canSettings ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'}`}>
+                <input
+                  type="checkbox"
+                  data-testid="toggle-self-work-show-iron-note"
+                  checked={noteSettings.show_iron_note !== false}
+                  disabled={!canSettings || Boolean(savingNoteKey)}
+                  onChange={(e) => handleToggleNoteSetting('self_work_show_iron_note', e.target.checked)}
+                  className="rounded border-gray-300 shrink-0"
+                />
+                <span className="font-bold">「上傳作品・選燙法」顯示顧客備註欄</span>
+              </label>
+              <label className={`flex items-center gap-2.5 text-xs text-[#3E332B] min-w-0 ${canSettings ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'}`}>
+                <input
+                  type="checkbox"
+                  data-testid="toggle-self-work-show-storage-note"
+                  checked={noteSettings.show_storage_note !== false}
+                  disabled={!canSettings || Boolean(savingNoteKey)}
+                  onChange={(e) => handleToggleNoteSetting('self_work_show_storage_note', e.target.checked)}
+                  className="rounded border-gray-300 shrink-0"
+                />
+                <span className="font-bold">「未完成存版」顯示存版說明欄</span>
+              </label>
+            </div>
+          </div>
+
           {!canSettings && (
             <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 font-bold">
               僅「系統全域設定」權限可新增、修改或刪除燙法選項。

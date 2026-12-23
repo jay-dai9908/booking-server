@@ -56,6 +56,8 @@ export const GLOBAL_SETTING_FIELD_GROUPS = {
     'line_media_retention_days',
     'self_work_iron_retention_days',
     'self_work_storage_retention_days',
+    'self_work_show_iron_note',
+    'self_work_show_storage_note',
     'require_line_login_every_time',
     'enable_preview_page',
     'preview_disabled_text',

@@ -268,6 +268,9 @@ export default function SelfWorkUploadPage() {
       return;
     }
     const workType = activeTab === 'storage' ? 'storage' : 'iron';
+    const isNoteVisible = workType === 'iron'
+      ? workData?.show_iron_note !== false
+      : workData?.show_storage_note !== false;
     if (workType === 'iron' && !selectedMethodId) {
       setFeedback({ type: 'error', text: '請先選擇一種燙法' });
       return;
@@ -282,7 +285,7 @@ export default function SelfWorkUploadPage() {
           iron_method_id: workType === 'iron' ? selectedMethodId : null,
           customer_name: cleanName,
           customer_phone: cleanPhone,
-          note: note.trim(),
+          note: isNoteVisible ? note.trim() : '',
           photo_data_url: photoDataUrl || null
         },
         { headers: tokenHeaders }
@@ -313,6 +316,10 @@ export default function SelfWorkUploadPage() {
   const freeMethods = (workData?.iron_methods || []).filter((m) => (m.extra_price || 0) === 0);
   const paidMethods = (workData?.iron_methods || []).filter((m) => (m.extra_price || 0) > 0);
   const isFormTab = activeTab === 'iron' || activeTab === 'storage';
+  const showNoteField = activeTab === 'iron'
+    ? workData?.show_iron_note !== false
+    : workData?.show_storage_note !== false;
+  const identityStepNo = activeTab === 'iron' ? (showNoteField ? 4 : 3) : (showNoteField ? 3 : 2);
 
   const renderMethodCard = (m, { isPaid = false } = {}) => {
     const selected = selectedMethodId === m.id;
@@ -576,25 +583,27 @@ export default function SelfWorkUploadPage() {
                 )}
 
                 {/* Note */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-[#3E332B]">
-                    {activeTab === 'iron' ? '3. 備註（選填）' : '2. 存版說明（選填）'}
-                  </label>
-                  <textarea
-                    rows={2}
-                    maxLength={300}
-                    data-testid="self-work-note-input"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder={activeTab === 'iron' ? '例如：雙面都燙、鑰匙圈孔留白...' : '例如：還有半張底板未完成、下次續拼'}
-                    className="w-full px-3 py-2 bg-[#FAF7F2] border border-[#E8DEC8] rounded-xl text-xs focus:bg-white focus:border-[#8B5B43] outline-none resize-none"
-                  />
-                </div>
+                {showNoteField && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-[#3E332B]">
+                      {activeTab === 'iron' ? '3. 備註（選填）' : '2. 存版說明（選填）'}
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={300}
+                      data-testid="self-work-note-input"
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder={activeTab === 'iron' ? '例如：雙面都燙、鑰匙圈孔留白...' : '例如：還有半張底板未完成、下次續拼'}
+                      className="w-full px-3 py-2 bg-[#FAF7F2] border border-[#E8DEC8] rounded-xl text-xs focus:bg-white focus:border-[#8B5B43] outline-none resize-none"
+                    />
+                  </div>
+                )}
 
                 {/* Mandatory customer identity confirmation */}
                 <div className="bg-[#FAF7F2] border border-[#E8DEC8] rounded-xl p-3.5 space-y-2.5">
                   <div className="text-xs font-bold text-[#3E332B]">
-                    {activeTab === 'iron' ? '4. 確認聯絡姓名與手機號碼（必填）' : '3. 確認聯絡姓名與手機號碼（必填）'}
+                    {`${identityStepNo}. 確認聯絡姓名與手機號碼（必填）`}
                   </div>
                   {!workData?.is_logged_in && (workData?.customer_hint?.name_masked || workData?.customer_hint?.phone_masked) && (
                     <div className="text-[11px] text-[#6D5D52]">

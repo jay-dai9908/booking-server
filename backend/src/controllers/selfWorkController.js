@@ -136,7 +136,7 @@ export const getBookingSelfWorks = async (req, res) => {
 
     await ensureDefaultIroningMethods(prisma).catch(() => {});
 
-    const [ironMethods, works] = await Promise.all([
+    const [ironMethods, works, gs] = await Promise.all([
       prisma.ironingMethodOption.findMany({
         where: { is_active: true },
         orderBy: [{ extra_price: 'asc' }, { sort_order: 'asc' }, { id: 'asc' }]
@@ -144,6 +144,13 @@ export const getBookingSelfWorks = async (req, res) => {
       prisma.selfServiceWork.findMany({
         where: { booking_ref: bookingRef },
         orderBy: { created_at: 'desc' }
+      }),
+      prisma.globalSetting.findUnique({
+        where: { id: 1 },
+        select: {
+          self_work_show_iron_note: true,
+          self_work_show_storage_note: true
+        }
       })
     ]);
 
@@ -159,6 +166,8 @@ export const getBookingSelfWorks = async (req, res) => {
       assigned_seats: seats,
       is_logged_in: isOwnerLoggedIn,
       scoped_token: isOwnerLoggedIn ? signSelfWorkToken(bookingRef, firstRes.session.session_date) : null,
+      show_iron_note: gs?.self_work_show_iron_note !== false,
+      show_storage_note: gs?.self_work_show_storage_note !== false,
       customer_hint: {
         name_masked: maskCustomerName(rawName),
         phone_masked: maskCustomerPhone(rawPhone)
@@ -200,8 +209,21 @@ export const createBookingSelfWork = async (req, res) => {
       return res.status(422).json({ field: 'customer_phone', error: '請填寫 09 開頭的 10 碼手機號碼' });
     }
 
-    const noteRaw = req.body?.note !== undefined && req.body?.note !== null ? String(req.body.note).trim() : '';
-    if (noteRaw.length > 300) {
+    const gs = await prisma.globalSetting.findUnique({
+      where: { id: 1 },
+      select: {
+        self_work_show_iron_note: true,
+        self_work_show_storage_note: true
+      }
+    });
+    const noteAllowed = workType === 'iron'
+      ? gs?.self_work_show_iron_note !== false
+      : gs?.self_work_show_storage_note !== false;
+
+    const noteRaw = noteAllowed && req.body?.note !== undefined && req.body?.note !== null
+      ? String(req.body.note).trim()
+      : '';
+    if (noteAllowed && noteRaw.length > 300) {
       return res.status(422).json({ field: 'note', error: '備註不可超過 300 字' });
     }
 
@@ -259,7 +281,7 @@ export const createBookingSelfWork = async (req, res) => {
         customer_name: customerName,
         customer_phone: customerPhone,
         assigned_seats_snapshot: seats,
-        note: noteRaw || null,
+        note: noteAllowed ? (noteRaw || null) : null,
         photo_path: photoMeta.photo_path || null,
         photo_mime: photoMeta.photo_mime || null,
         photo_size: photoMeta.photo_size || null,

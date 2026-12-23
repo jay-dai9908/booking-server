@@ -73,7 +73,9 @@ export async function getSelfWorkMediaStats(client = prisma) {
         where: { id: 1 },
         select: {
           self_work_iron_retention_days: true,
-          self_work_storage_retention_days: true
+          self_work_storage_retention_days: true,
+          self_work_show_iron_note: true,
+          self_work_show_storage_note: true
         }
       })
     ]);
@@ -91,12 +93,20 @@ export async function getSelfWorkMediaStats(client = prisma) {
         total_bytes: storageBytes,
         total_mb: Number((storageBytes / (1024 * 1024)).toFixed(2)),
         retention_days: gs?.self_work_storage_retention_days ?? 30
+      },
+      note_settings: {
+        show_iron_note: gs?.self_work_show_iron_note !== false,
+        show_storage_note: gs?.self_work_show_storage_note !== false
       }
     };
   } catch {
     return {
       iron: { count: 0, total_bytes: 0, total_mb: 0, retention_days: 14 },
-      storage: { count: 0, total_bytes: 0, total_mb: 0, retention_days: 30 }
+      storage: { count: 0, total_bytes: 0, total_mb: 0, retention_days: 30 },
+      note_settings: {
+        show_iron_note: true,
+        show_storage_note: true
+      }
     };
   }
 }

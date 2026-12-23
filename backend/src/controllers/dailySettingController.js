@@ -1134,6 +1134,8 @@ export const getGlobalSetting = async (req, res) => {
       line_last_webhook_at: setting.line_last_webhook_at ?? null,
       self_work_iron_retention_days: setting.self_work_iron_retention_days ?? 14,
       self_work_storage_retention_days: setting.self_work_storage_retention_days ?? 30,
+      self_work_show_iron_note: setting.self_work_show_iron_note ?? true,
+      self_work_show_storage_note: setting.self_work_show_storage_note ?? true,
       shop_enabled: setting.shop_enabled ?? true,
       show_shop_button: setting.show_shop_button ?? setting.shop_enabled ?? true,
       default_session_capacity: setting.default_session_capacity ?? 16,
@@ -1210,6 +1212,8 @@ const GLOBAL_BOOLEAN_FIELDS = new Set([
   'line_auto_reminder_regular',
   'line_auto_reminder_self',
   'line_skip_staff_auto_notify',
+  'self_work_show_iron_note',
+  'self_work_show_storage_note',
   'show_shop_button',
   'shop_enabled',
   'print_enabled',
@@ -1368,6 +1372,8 @@ function getEffectiveOldSetting(oldSetting) {
     line_media_retention_days: oldSetting?.line_media_retention_days ?? 14,
     self_work_iron_retention_days: oldSetting?.self_work_iron_retention_days ?? 14,
     self_work_storage_retention_days: oldSetting?.self_work_storage_retention_days ?? 30,
+    self_work_show_iron_note: oldSetting?.self_work_show_iron_note ?? true,
+    self_work_show_storage_note: oldSetting?.self_work_show_storage_note ?? true,
     show_shop_button: oldSetting?.show_shop_button ?? oldSetting?.shop_enabled ?? true,
     shop_enabled: oldSetting?.shop_enabled ?? true,
     business_hours_json: oldSetting?.business_hours_json || DEFAULT_BUSINESS_HOURS,
@@ -1531,6 +1537,8 @@ export const updateGlobalSetting = async (req, res) => {
     line_media_retention_days,
     self_work_iron_retention_days,
     self_work_storage_retention_days,
+    self_work_show_iron_note,
+    self_work_show_storage_note,
     show_shop_button,
     shop_enabled,
     business_hours_json,
@@ -2019,6 +2027,12 @@ export const updateGlobalSetting = async (req, res) => {
       }
       dataToUpdate.self_work_storage_retention_days = parsedDays;
     }
+    if (self_work_show_iron_note !== undefined) {
+      dataToUpdate.self_work_show_iron_note = Boolean(self_work_show_iron_note);
+    }
+    if (self_work_show_storage_note !== undefined) {
+      dataToUpdate.self_work_show_storage_note = Boolean(self_work_show_storage_note);
+    }
     if (show_shop_button !== undefined) dataToUpdate.show_shop_button = Boolean(show_shop_button);
     if (shop_enabled !== undefined) dataToUpdate.shop_enabled = Boolean(shop_enabled);
 
@@ -2109,7 +2123,9 @@ export const updateGlobalSetting = async (req, res) => {
           line_skip_staff_auto_notify: dataToUpdate.line_skip_staff_auto_notify ?? true,
           line_media_retention_days: dataToUpdate.line_media_retention_days ?? 14,
           self_work_iron_retention_days: dataToUpdate.self_work_iron_retention_days ?? 14,
-          self_work_storage_retention_days: dataToUpdate.self_work_storage_retention_days ?? 30
+          self_work_storage_retention_days: dataToUpdate.self_work_storage_retention_days ?? 30,
+          self_work_show_iron_note: dataToUpdate.self_work_show_iron_note ?? true,
+          self_work_show_storage_note: dataToUpdate.self_work_show_storage_note ?? true
         }
       });
 

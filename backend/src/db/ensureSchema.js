@@ -87,6 +87,8 @@ export async function ensureDatabaseSchema(prismaClient = defaultPrisma) {
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "line_last_webhook_at" TIMESTAMP(3)`,
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "self_work_iron_retention_days" INTEGER NOT NULL DEFAULT 14`,
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "self_work_storage_retention_days" INTEGER NOT NULL DEFAULT 30`,
+    `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "self_work_show_iron_note" BOOLEAN NOT NULL DEFAULT true`,
+    `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "self_work_show_storage_note" BOOLEAN NOT NULL DEFAULT true`,
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "store_latitude" DOUBLE PRECISION`,
     `ALTER TABLE "GlobalSetting" ADD COLUMN IF NOT EXISTS "store_longitude" DOUBLE PRECISION`,
 

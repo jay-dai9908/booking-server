@@ -219,6 +219,8 @@ model GlobalSetting {
   line_last_webhook_at        DateTime?
   self_work_iron_retention_days    Int @default(14)
   self_work_storage_retention_days Int @default(30)
+  self_work_show_iron_note         Boolean @default(true)
+  self_work_show_storage_note      Boolean @default(true)
   shop_enabled                Boolean  @default(true)
   show_shop_button            Boolean  @default(true)
   shop_deposit_deadline_days  Int      @default(2)
