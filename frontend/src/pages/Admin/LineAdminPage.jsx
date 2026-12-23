@@ -41,6 +41,7 @@ export default function LineAdminPage() {
   const [convDetail, setConvDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const pendingTargetConvIdRef = useRef(null);
+  const manualUnreadIdsRef = useRef(new Set());
 
   // Templates state
   const [templates, setTemplates] = useState([]);
@@ -60,6 +61,8 @@ export default function LineAdminPage() {
   const [logsStatusFilter, setLogsStatusFilter] = useState('');
   const [logsDirectionFilter, setLogsDirectionFilter] = useState('');
   const [logsEventTypeFilter, setLogsEventTypeFilter] = useState('');
+  const [logsStartDate, setLogsStartDate] = useState('');
+  const [logsEndDate, setLogsEndDate] = useState('');
   const [logsSearch, setLogsSearch] = useState('');
   const [expandedLogId, setExpandedLogId] = useState(null);
 
@@ -156,18 +159,25 @@ export default function LineAdminPage() {
     try {
       const res = await api.get(`/line/admin/conversations/${convId}/messages`);
       setConvDetail(res.data || null);
-      if (res.data?.conversation?.unread_count > 0) {
+      if (!silent && !manualUnreadIdsRef.current.has(convId) && res.data?.conversation?.unread_count > 0) {
         await api.post(`/line/admin/conversations/${convId}/read`).catch(() => {});
         setConversations((prev) =>
           prev.map((c) => (c.id === convId ? { ...c, unread_count: 0 } : c))
         );
+        setConvDetail((prev) =>
+          prev && prev.conversation?.id === convId
+            ? { ...prev, conversation: { ...prev.conversation, unread_count: 0 } }
+            : prev
+        );
+        fetchOverview();
+        window.dispatchEvent(new Event('admin-data-updated'));
       }
     } catch {
       // ignore
     } finally {
       if (!silent) setDetailLoading(false);
     }
-  }, []);
+  }, [fetchOverview]);
 
   const fetchTemplates = useCallback(async () => {
     try {
@@ -214,6 +224,8 @@ export default function LineAdminPage() {
           status: logsStatusFilter || undefined,
           direction: logsDirectionFilter || undefined,
           event_type: logsEventTypeFilter || undefined,
+          start_date: logsStartDate || undefined,
+          end_date: logsEndDate || undefined,
           q: logsSearch.trim() || undefined,
           page: logsPage,
           limit: 30
@@ -226,7 +238,7 @@ export default function LineAdminPage() {
     } finally {
       setLogsLoading(false);
     }
-  }, [logsStatusFilter, logsDirectionFilter, logsEventTypeFilter, logsSearch, logsPage]);
+  }, [logsStatusFilter, logsDirectionFilter, logsEventTypeFilter, logsStartDate, logsEndDate, logsSearch, logsPage]);
 
   useEffect(() => {
     fetchOverview();
@@ -257,6 +269,53 @@ export default function LineAdminPage() {
       fetchConversationDetail(selectedConvId, false);
     }
   }, [activeTab, selectedConvId, fetchConversationDetail]);
+
+  const handleSelectConversation = useCallback((convId) => {
+    manualUnreadIdsRef.current.delete(convId);
+    setSelectedConvId(convId);
+  }, []);
+
+  const handleMarkConversationUnread = useCallback(
+    async (convId) => {
+      if (!convId) return;
+      try {
+        manualUnreadIdsRef.current.add(convId);
+        const res = await api.post(`/line/admin/conversations/${convId}/unread`);
+        const nextUnread = res.data?.unread_count ?? 1;
+        setConversations((prev) =>
+          prev.map((c) => (c.id === convId ? { ...c, unread_count: nextUnread } : c))
+        );
+        setConvDetail((prev) =>
+          prev && prev.conversation?.id === convId
+            ? { ...prev, conversation: { ...prev.conversation, unread_count: nextUnread } }
+            : prev
+        );
+        await fetchOverview();
+        window.dispatchEvent(new Event('admin-data-updated'));
+      } catch (err) {
+        manualUnreadIdsRef.current.delete(convId);
+        setGlobalError(err?.response?.data?.error || '標記未讀失敗');
+      }
+    },
+    [fetchOverview]
+  );
+
+  const handleMarkAllConversationsRead = useCallback(async () => {
+    try {
+      manualUnreadIdsRef.current.clear();
+      await api.post('/line/admin/conversations/read-all');
+      setConversations((prev) => prev.map((c) => ({ ...c, unread_count: 0 })));
+      setConvDetail((prev) =>
+        prev?.conversation
+          ? { ...prev, conversation: { ...prev.conversation, unread_count: 0 } }
+          : prev
+      );
+      await fetchOverview();
+      window.dispatchEvent(new Event('admin-data-updated'));
+    } catch (err) {
+      setGlobalError(err?.response?.data?.error || '全部標記已讀失敗');
+    }
+  }, [fetchOverview]);
 
   const handleOpenConversationById = useCallback(
     async (convId) => {
@@ -685,7 +744,9 @@ export default function LineAdminPage() {
           assets={assets}
           onUnreadOnlyChange={setUnreadOnly}
           onConvSearchChange={setConvSearch}
-          onSelectConversation={setSelectedConvId}
+          onSelectConversation={handleSelectConversation}
+          onMarkUnread={handleMarkConversationUnread}
+          onMarkAllRead={handleMarkAllConversationsRead}
           onOpenConversationByUserId={handleOpenConversationByUserId}
           onRefreshList={fetchConversations}
           onRefreshDetail={fetchConversationDetail}
@@ -745,6 +806,8 @@ export default function LineAdminPage() {
           logsStatusFilter={logsStatusFilter}
           logsDirectionFilter={logsDirectionFilter}
           logsEventTypeFilter={logsEventTypeFilter}
+          logsStartDate={logsStartDate}
+          logsEndDate={logsEndDate}
           logsSearch={logsSearch}
           expandedLogId={expandedLogId}
           onStatusFilterChange={(val) => {
@@ -757,6 +820,19 @@ export default function LineAdminPage() {
           }}
           onEventTypeFilterChange={(val) => {
             setLogsEventTypeFilter(val);
+            setLogsPage(1);
+          }}
+          onStartDateChange={(val) => {
+            setLogsStartDate(val);
+            setLogsPage(1);
+          }}
+          onEndDateChange={(val) => {
+            setLogsEndDate(val);
+            setLogsPage(1);
+          }}
+          onDateRangeChange={(startVal, endVal) => {
+            setLogsStartDate(startVal);
+            setLogsEndDate(endVal);
             setLogsPage(1);
           }}
           onSearchChange={(val) => {

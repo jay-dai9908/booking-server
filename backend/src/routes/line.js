@@ -11,6 +11,8 @@ import {
   openLineConversationForUser,
   getLineConversationMessages,
   markLineConversationRead,
+  markLineConversationUnread,
+  markAllLineConversationsRead,
   replyLineConversation,
   sendBookingCardToConversation,
   listLineMessageLogs,
@@ -51,8 +53,10 @@ const lineHubReadWrite = [verifyToken, requireAnyPermission(['settings', 'member
 router.get('/admin/overview', ...lineHubReadWrite, getLineOverview);
 router.get('/admin/conversations', ...lineHubReadWrite, listLineConversations);
 router.post('/admin/conversations/open', ...lineHubReadWrite, openLineConversationForUser);
+router.post('/admin/conversations/read-all', ...lineHubReadWrite, markAllLineConversationsRead);
 router.get('/admin/conversations/:id/messages', ...lineHubReadWrite, getLineConversationMessages);
 router.post('/admin/conversations/:id/read', ...lineHubReadWrite, markLineConversationRead);
+router.post('/admin/conversations/:id/unread', ...lineHubReadWrite, markLineConversationUnread);
 router.post('/admin/conversations/:id/reply', ...lineHubReadWrite, replyLineConversation);
 router.post('/admin/conversations/:id/send-booking-card', ...lineHubReadWrite, sendBookingCardToConversation);
 router.get('/admin/logs', ...lineHubReadWrite, listLineMessageLogs);

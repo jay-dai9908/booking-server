@@ -981,6 +981,49 @@ export const markLineConversationRead = async (req, res) => {
   }
 };
 
+/**
+ * POST /api/line/admin/conversations/:id/unread
+ */
+export const markLineConversationUnread = async (req, res) => {
+  const convId = Number(req.params.id);
+  if (!Number.isInteger(convId) || convId <= 0) {
+    return res.status(400).json({ error: '無效的對話 ID' });
+  }
+  try {
+    const existing = await prisma.lineConversation.findUnique({
+      where: { id: convId },
+      select: { id: true, unread_count: true }
+    });
+    if (!existing) {
+      return res.status(404).json({ error: '找不到此對話紀錄' });
+    }
+    const updated = await prisma.lineConversation.update({
+      where: { id: convId },
+      data: { unread_count: Math.max(1, Number(existing.unread_count || 0)) }
+    });
+    res.json({ ok: true, unread_count: updated.unread_count });
+  } catch (err) {
+    console.error('[lineController] markLineConversationUnread error:', err);
+    res.status(500).json({ error: '標記未讀失敗' });
+  }
+};
+
+/**
+ * POST /api/line/admin/conversations/read-all
+ */
+export const markAllLineConversationsRead = async (_req, res) => {
+  try {
+    const result = await prisma.lineConversation.updateMany({
+      where: { unread_count: { gt: 0 } },
+      data: { unread_count: 0 }
+    });
+    res.json({ ok: true, updated_count: result.count || 0 });
+  } catch (err) {
+    console.error('[lineController] markAllLineConversationsRead error:', err);
+    res.status(500).json({ error: '全部標記已讀失敗' });
+  }
+};
+
 async function dispatchWithReplyOrPush(conv, messageList, meta) {
   const nowMs = Date.now();
   const tokenAgeMs = conv.last_reply_token_at ? nowMs - new Date(conv.last_reply_token_at).getTime() : Infinity;

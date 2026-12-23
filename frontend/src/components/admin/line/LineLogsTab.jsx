@@ -1,8 +1,14 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw, Search, ChevronDown, ChevronUp, AlertCircle, ExternalLink, MessageSquare } from 'lucide-react';
+import { RefreshCw, Search, ChevronDown, ChevronUp, AlertCircle, ExternalLink, MessageSquare, Calendar } from 'lucide-react';
+import { toTaipeiDateString } from '@shared/time.js';
 import { getEventTypeLabel, formatTaipeiDateTime } from './lineImageHelper';
 import LineMessageSnapshotViewer from './LineMessageSnapshotViewer';
+
+function shiftYmdDays(ymd, deltaDays) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + deltaDays)).toISOString().slice(0, 10);
+}
 
 const STATUS_BADGE = {
   sent: { label: '已送出', cls: 'bg-[#E6F4EA] text-[#085E2B] border-[#B7DFC5]' },
@@ -27,11 +33,16 @@ export default function LineLogsTab({
   logsStatusFilter,
   logsDirectionFilter,
   logsEventTypeFilter,
+  logsStartDate = '',
+  logsEndDate = '',
   logsSearch,
   expandedLogId,
   onStatusFilterChange,
   onDirectionFilterChange,
   onEventTypeFilterChange,
+  onStartDateChange,
+  onEndDateChange,
+  onDateRangeChange,
   onSearchChange,
   onPageChange,
   onToggleExpand,
@@ -136,6 +147,75 @@ export default function LineLogsTab({
           <RefreshCw className={`w-4 h-4 ${logsLoading ? 'animate-spin' : ''}`} />
           <span>重新整理</span>
         </button>
+
+        <div className="w-full pt-2 mt-1 border-t border-[#F3ECE4] flex flex-wrap items-center gap-2 text-xs">
+          <div className="inline-flex items-center gap-1 text-[#7D7066] font-semibold">
+            <Calendar className="w-3.5 h-3.5 text-[#8B5B43]" />
+            <span>日期區間：</span>
+          </div>
+          <input
+            type="date"
+            value={logsStartDate}
+            onChange={(e) => onStartDateChange?.(e.target.value)}
+            data-testid="line-logs-start-date"
+            aria-label="開始日期"
+            className="px-2.5 py-1.5 rounded-lg border border-[#DCD2C7] bg-white text-[#3E332B] text-xs"
+          />
+          <span className="text-[#8E8075]">～</span>
+          <input
+            type="date"
+            value={logsEndDate}
+            onChange={(e) => onEndDateChange?.(e.target.value)}
+            data-testid="line-logs-end-date"
+            aria-label="結束日期"
+            className="px-2.5 py-1.5 rounded-lg border border-[#DCD2C7] bg-white text-[#3E332B] text-xs"
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="line-logs-date-today"
+              onClick={() => {
+                const today = toTaipeiDateString(new Date());
+                onDateRangeChange?.(today, today);
+              }}
+              className="px-2.5 py-1 rounded-lg border border-[#DCD2C7] bg-[#FDFBF7] text-[#5C493D] hover:bg-[#F7F1E8] font-medium"
+            >
+              今天
+            </button>
+            <button
+              type="button"
+              data-testid="line-logs-date-7d"
+              onClick={() => {
+                const today = toTaipeiDateString(new Date());
+                onDateRangeChange?.(shiftYmdDays(today, -6), today);
+              }}
+              className="px-2.5 py-1 rounded-lg border border-[#DCD2C7] bg-[#FDFBF7] text-[#5C493D] hover:bg-[#F7F1E8] font-medium"
+            >
+              近 7 天
+            </button>
+            <button
+              type="button"
+              data-testid="line-logs-date-month"
+              onClick={() => {
+                const today = toTaipeiDateString(new Date());
+                onDateRangeChange?.(`${today.slice(0, 7)}-01`, today);
+              }}
+              className="px-2.5 py-1 rounded-lg border border-[#DCD2C7] bg-[#FDFBF7] text-[#5C493D] hover:bg-[#F7F1E8] font-medium"
+            >
+              本月
+            </button>
+            {(logsStartDate || logsEndDate) && (
+              <button
+                type="button"
+                data-testid="line-logs-date-clear"
+                onClick={() => onDateRangeChange?.('', '')}
+                className="px-2.5 py-1 rounded-lg border border-[#E5DDD4] text-[#7D7066] hover:bg-[#F7F1E8] font-medium"
+              >
+                清除
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       <div className="rounded-xl border border-[#E5DDD4] bg-white overflow-hidden">
@@ -229,10 +309,22 @@ export default function LineLogsTab({
                       {log.error_message && (
                         <div
                           data-testid={`line-log-error-${log.id}`}
-                          className="p-2 rounded bg-red-50 border border-red-200 text-red-700 flex items-start gap-1.5"
+                          className="p-2 rounded bg-red-50 border border-red-200 text-red-700 flex flex-wrap items-center justify-between gap-2"
                         >
-                          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                          <span className="break-all">{log.error_message}</span>
+                          <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                            <span className="break-all">{log.error_message}</span>
+                          </div>
+                          {canOpenConv && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenConversationFromLog?.(log)}
+                              data-testid={`line-log-failed-goto-conv-${log.id}`}
+                              className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-red-700 text-white hover:bg-red-800 shrink-0"
+                            >
+                              前往對話處理
+                            </button>
+                          )}
                         </div>
                       )}
                       {Array.isArray(log.payload_summary_json?.bubbles) && log.payload_summary_json.bubbles.length > 0 && (
