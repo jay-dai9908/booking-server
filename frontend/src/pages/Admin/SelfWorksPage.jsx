@@ -435,13 +435,16 @@ export default function SelfWorksPage() {
   const handleToggleNoteSetting = async (fieldKey, nextVal) => {
     if (!canSettings || savingNoteKey) return;
     const stateKey = fieldKey === 'self_work_show_iron_note' ? 'show_iron_note' : 'show_storage_note';
+    const prevVal = noteSettings[stateKey] !== false;
+    const targetVal = Boolean(nextVal);
+    setNoteSettings((prev) => ({ ...prev, [stateKey]: targetVal }));
     setSavingNoteKey(fieldKey);
     setFeedback(null);
     try {
-      await api.put('/daily-settings/global', { [fieldKey]: Boolean(nextVal) });
-      setNoteSettings((prev) => ({ ...prev, [stateKey]: Boolean(nextVal) }));
+      await api.put('/daily-settings/global', { [fieldKey]: targetVal });
       setFeedback({ type: 'success', text: '顧客上傳頁欄位顯示設定已儲存' });
     } catch (err) {
+      setNoteSettings((prev) => ({ ...prev, [stateKey]: prevVal }));
       setFeedback({ type: 'error', text: err.response?.data?.error || '儲存欄位顯示設定失敗' });
     } finally {
       setSavingNoteKey('');
