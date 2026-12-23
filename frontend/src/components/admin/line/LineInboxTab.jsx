@@ -16,6 +16,7 @@ import {
   Eye
 } from 'lucide-react';
 import LineMessageStackPreview from './LineMessageStackPreview';
+import LineMessageSnapshotViewer from './LineMessageSnapshotViewer';
 import {
   compressImageFileToDataUrl,
   formatTaipeiDateTime,
@@ -503,6 +504,7 @@ export default function LineInboxTab({
                   const summary = msg.payload_summary_json && typeof msg.payload_summary_json === 'object'
                     ? msg.payload_summary_json
                     : null;
+                  const hasSnapshotBubbles = isOutbound && Array.isArray(summary?.bubbles) && summary.bubbles.length > 0;
                   const images = Array.isArray(summary?.images) ? summary.images : [];
                   const displayText = summary?.text || msg.content;
 
@@ -512,63 +514,77 @@ export default function LineInboxTab({
                       className={`flex flex-col ${isOutbound ? 'items-end' : 'items-start'}`}
                     >
                       <div
-                        className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm shadow-sm border ${
+                        className={`min-w-0 max-w-[92%] sm:max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm shadow-sm border ${
                           isOutbound
                             ? msg.status === 'failed'
                               ? 'bg-red-50 border-red-200 text-red-900'
-                              : 'bg-[#8B5B43] border-[#7B4E38] text-white'
+                              : hasSnapshotBubbles
+                                ? 'bg-[#FDFBF7] border-[#DCD2C7] text-[#3E332B]'
+                                : 'bg-[#8B5B43] border-[#7B4E38] text-white'
                             : 'bg-white border-[#E5DDD4] text-[#3E332B]'
                         }`}
                       >
-                        <div className={`text-[10px] mb-1 ${isOutbound ? 'text-white/80' : 'text-[#8E8075]'}`}>
+                        <div className={`text-[10px] mb-1 ${isOutbound && !hasSnapshotBubbles && msg.status !== 'failed' ? 'text-white/80' : 'text-[#8E8075]'}`}>
                           {getEventTypeLabel(msg.event_type)}
                           {msg.staff_name ? ` · ${msg.staff_name}` : ''}
                           {msg.status === 'skipped_staff' ? '（員工帳號已略過）' : ''}
                           {msg.status === 'failed' ? '（傳送失敗）' : ''}
                         </div>
 
-                        {summary?.flex_title && (
-                          <div className={`text-xs font-bold mb-1 ${isOutbound ? 'text-white' : 'text-[#3E332B]'}`}>
-                            卡片：{summary.flex_title}
-                          </div>
-                        )}
-
-                        {displayText && (
-                          <div className="whitespace-pre-wrap break-words leading-relaxed">{displayText}</div>
-                        )}
-
-                        {msg.direction === 'inbound' && msg.message_type === 'image' && (
-                          <AuthenticatedMediaImage
-                            messageId={msg.id}
-                            apiClient={apiClient}
-                            onZoom={(url, label) => setLightbox({ url, label })}
+                        {hasSnapshotBubbles ? (
+                          <LineMessageSnapshotViewer
+                            log={msg}
+                            globalTheme={overview?.line_card_theme || null}
+                            assets={assets}
+                            mode="inbox"
+                            onOpenLightbox={(url, label) => setLightbox({ url, label })}
                           />
-                        )}
+                        ) : (
+                          <>
+                            {summary?.flex_title && (
+                              <div className={`text-xs font-bold mb-1 ${isOutbound && msg.status !== 'failed' ? 'text-white' : 'text-[#3E332B]'}`}>
+                                卡片：{summary.flex_title}
+                              </div>
+                            )}
 
-                        {images.length > 0 && (
-                          <div className="mt-2 grid grid-cols-2 gap-1.5">
-                            {images.map((imgItem, idx) => (
-                              <button
-                                key={`${msg.id}-img-${idx}`}
-                                type="button"
-                                onClick={() => setLightbox({ url: imgItem.preview_url, label: imgItem.title || '已傳送圖片' })}
-                                className="block rounded-lg overflow-hidden border border-black/15 bg-white hover:opacity-90"
-                              >
-                                <img
-                                  src={imgItem.preview_url}
-                                  alt={imgItem.title || '附圖'}
-                                  className="w-24 h-24 object-cover"
-                                />
-                              </button>
-                            ))}
-                          </div>
-                        )}
+                            {displayText && (
+                              <div className="whitespace-pre-wrap break-words leading-relaxed">{displayText}</div>
+                            )}
 
-                        {summary?.include_location && (
-                          <div className={`mt-1.5 inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded ${isOutbound ? 'bg-white/15 text-white' : 'bg-[#F4EEE8] text-[#5C493D]'}`}>
-                            <MapPin className="w-3 h-3" />
-                            <span>已附帶門市地圖</span>
-                          </div>
+                            {msg.direction === 'inbound' && msg.message_type === 'image' && (
+                              <AuthenticatedMediaImage
+                                messageId={msg.id}
+                                apiClient={apiClient}
+                                onZoom={(url, label) => setLightbox({ url, label })}
+                              />
+                            )}
+
+                            {images.length > 0 && (
+                              <div className="mt-2 grid grid-cols-2 gap-1.5">
+                                {images.map((imgItem, idx) => (
+                                  <button
+                                    key={`${msg.id}-img-${idx}`}
+                                    type="button"
+                                    onClick={() => setLightbox({ url: imgItem.preview_url, label: imgItem.title || '已傳送圖片' })}
+                                    className="block rounded-lg overflow-hidden border border-black/15 bg-white hover:opacity-90"
+                                  >
+                                    <img
+                                      src={imgItem.preview_url}
+                                      alt={imgItem.title || '附圖'}
+                                      className="w-24 h-24 object-cover"
+                                    />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+
+                            {summary?.include_location && (
+                              <div className={`mt-1.5 inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded ${isOutbound && msg.status !== 'failed' ? 'bg-white/15 text-white' : 'bg-[#F4EEE8] text-[#5C493D]'}`}>
+                                <MapPin className="w-3 h-3" />
+                                <span>已附帶門市地圖</span>
+                              </div>
+                            )}
+                          </>
                         )}
                       </div>
                       <span className="text-[10px] text-[#8E8075] mt-1 px-1">

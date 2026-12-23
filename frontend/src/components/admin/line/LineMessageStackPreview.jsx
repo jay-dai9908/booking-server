@@ -10,7 +10,9 @@ export default function LineMessageStackPreview({
   sampleVars = {},
   headerLabel = 'LINE 聊天室 1:1 即時預覽',
   testId = 'line-message-stack-preview',
-  emptyText = '尚未加入任何訊息氣泡'
+  emptyText = '尚未加入任何訊息氣泡',
+  compact = false,
+  onImageClick = null
 }) {
   const assetMap = new Map((assets || []).map((a) => [Number(a.id), a]));
   const safeBubbles = Array.isArray(bubbles) ? bubbles.slice(0, 5) : [];
@@ -19,13 +21,13 @@ export default function LineMessageStackPreview({
   return (
     <div
       data-testid={testId}
-      className="rounded-xl p-4 bg-[#8EA8C3] border border-[#7994B0] space-y-2.5"
+      className={`rounded-xl ${compact ? 'p-2.5 space-y-2' : 'p-4 space-y-2.5'} bg-[#8EA8C3] border border-[#7994B0] max-w-full overflow-hidden`}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-bold text-white/95">{headerLabel}</span>
+        <span className="text-[11px] font-bold text-white/95 truncate">{headerLabel}</span>
         <span
           data-testid="line-stack-bubble-count"
-          className="px-2 py-0.5 rounded-full bg-black/25 text-white text-[10px] font-bold"
+          className="px-2 py-0.5 rounded-full bg-black/25 text-white text-[10px] font-bold shrink-0"
         >
           {safeBubbles.length} / 5 氣泡
         </span>
@@ -55,7 +57,7 @@ export default function LineMessageStackPreview({
 
             if (b.type === 'image') {
               const asset = b.asset_id ? assetMap.get(Number(b.asset_id)) : null;
-              const imgSrc = b.preview_url || b.dataUrl || asset?.preview_url || null;
+              const imgSrc = b.preview_url || b.original_url || b.dataUrl || asset?.preview_url || null;
               return (
                 <div
                   key={idx}
@@ -63,11 +65,25 @@ export default function LineMessageStackPreview({
                   className="rounded-2xl overflow-hidden bg-white max-w-[240px] border border-black/10 shadow-sm"
                 >
                   {imgSrc ? (
-                    <img
-                      src={imgSrc}
-                      alt={asset?.title || b.title || '圖片氣泡'}
-                      className="w-full max-h-48 object-cover"
-                    />
+                    onImageClick ? (
+                      <button
+                        type="button"
+                        onClick={() => onImageClick(imgSrc, asset?.title || b.title || '圖片氣泡')}
+                        className="block w-full hover:opacity-95"
+                      >
+                        <img
+                          src={imgSrc}
+                          alt={asset?.title || b.title || '圖片氣泡'}
+                          className="w-full max-h-48 object-cover"
+                        />
+                      </button>
+                    ) : (
+                      <img
+                        src={imgSrc}
+                        alt={asset?.title || b.title || '圖片氣泡'}
+                        className="w-full max-h-48 object-cover"
+                      />
+                    )
                   ) : (
                     <div className="p-4 text-[11px] text-[#7D7066] flex items-center gap-1.5">
                       <ImageIcon className="w-4 h-4" />
@@ -80,7 +96,7 @@ export default function LineMessageStackPreview({
 
             if (b.type === 'flex') {
               const heroAsset = b.hero_asset_id ? assetMap.get(Number(b.hero_asset_id)) : null;
-              const heroUrl = b.heroPreviewUrl || heroAsset?.preview_url || null;
+              const heroUrl = b.heroPreviewUrl || b.hero_url || heroAsset?.preview_url || null;
               const sampleRows =
                 b.sampleRows !== undefined
                   ? b.sampleRows
@@ -104,6 +120,43 @@ export default function LineMessageStackPreview({
                     theme={globalTheme}
                     styleOverride={b.style || b.styleOverride || null}
                   />
+                </div>
+              );
+            }
+
+            if (b.type === 'flex_carousel') {
+              const subBubbles = Array.isArray(b.bubbles) ? b.bubbles : [];
+              return (
+                <div
+                  key={idx}
+                  data-testid={`line-stack-bubble-${idx}-carousel`}
+                  className="flex gap-2.5 overflow-x-auto pb-1.5 max-w-full"
+                >
+                  {subBubbles.map((sub, sIdx) => {
+                    const subHeroAsset = sub?.hero_asset_id ? assetMap.get(Number(sub.hero_asset_id)) : null;
+                    const subHeroUrl = sub?.heroPreviewUrl || sub?.hero_url || subHeroAsset?.preview_url || null;
+                    const subRows = Array.isArray(sub?.info_rows)
+                      ? sub.info_rows.filter((r) => r && r.label && r.value)
+                      : [];
+                    return (
+                      <div key={sIdx} className="shrink-0 w-[260px]">
+                        <LineFlexPreview
+                          embedded
+                          tagText={sub?.tag_text || sub?.tagText || ''}
+                          title={sub?.title || ''}
+                          subtitle={sub?.subtitle || ''}
+                          bodyText={sub?.body_text || sub?.bodyText || ''}
+                          buttonLabel={sub?.button_label || sub?.buttonLabel || ''}
+                          buttons={Array.isArray(sub?.buttons) ? sub.buttons : null}
+                          heroPreviewUrl={subHeroUrl}
+                          sampleVars={sampleVars}
+                          sampleRows={subRows}
+                          theme={globalTheme}
+                          styleOverride={sub?.style || sub?.styleOverride || null}
+                        />
+                      </div>
+                    );
+                  })}
                 </div>
               );
             }

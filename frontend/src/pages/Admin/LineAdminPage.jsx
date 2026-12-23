@@ -644,6 +644,7 @@ export default function LineAdminPage() {
       {activeTab === 'logs' && (
         <LineLogsTab
           overview={overview}
+          assets={assets}
           logs={logs}
           logsLoading={logsLoading}
           logsTotal={logsTotal}

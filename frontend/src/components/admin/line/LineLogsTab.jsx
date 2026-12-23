@@ -1,6 +1,7 @@
 import React from 'react';
 import { RefreshCw, Search, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react';
 import { getEventTypeLabel, formatTaipeiDateTime } from './lineImageHelper';
+import LineMessageSnapshotViewer from './LineMessageSnapshotViewer';
 
 const STATUS_BADGE = {
   sent: { label: '已送出', cls: 'bg-[#E6F4EA] text-[#085E2B] border-[#B7DFC5]' },
@@ -17,6 +18,7 @@ const DELIVERY_MODE_LABEL = {
 
 export default function LineLogsTab({
   overview,
+  assets = [],
   logs,
   logsLoading,
   logsTotal,
@@ -189,7 +191,7 @@ export default function LineLogsTab({
                   </div>
 
                   {isExpanded && (
-                    <div className="mt-3 pt-3 border-t border-[#F3ECE4] text-xs text-[#4E4239] space-y-1.5">
+                    <div className="mt-3 pt-3 border-t border-[#F3ECE4] text-xs text-[#4E4239] space-y-2">
                       <div>標題：{log.title || '—'}</div>
                       <div className="whitespace-pre-wrap break-words">內容：{log.content || '—'}</div>
                       {log.staff_name && <div>操作人員：{log.staff_name}</div>}
@@ -201,6 +203,14 @@ export default function LineLogsTab({
                           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                           <span className="break-all">{log.error_message}</span>
                         </div>
+                      )}
+                      {Array.isArray(log.payload_summary_json?.bubbles) && log.payload_summary_json.bubbles.length > 0 && (
+                        <LineMessageSnapshotViewer
+                          log={log}
+                          globalTheme={overview?.line_card_theme || null}
+                          assets={assets}
+                          mode="logs"
+                        />
                       )}
                     </div>
                   )}

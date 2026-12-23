@@ -106,6 +106,322 @@ export const fetchLineUserProfile = async (lineUserId) => {
   }
 };
 
+const SNAPSHOT_HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
+
+function toSnapshotPreviewUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return { preview_url: null, original_url: null };
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return { preview_url: null, original_url: null };
+  const match = trimmed.match(/\/api\/line\/(assets|public-media)\/([A-Za-z0-9_-]+)/);
+  if (match) {
+    return {
+      preview_url: `/api/line/${match[1]}/${match[2]}`,
+      original_url: trimmed.slice(0, 500)
+    };
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    const clean = trimmed.slice(0, 500);
+    return { preview_url: clean, original_url: clean };
+  }
+  return { preview_url: null, original_url: null };
+}
+
+function collectFallbackTexts(node, bucket, limit = 8) {
+  if (!node || bucket.length >= limit) return;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectFallbackTexts(item, bucket, limit);
+    }
+    return;
+  }
+  if (typeof node !== 'object') return;
+  if (node.type === 'text' && typeof node.text === 'string' && node.text.trim()) {
+    bucket.push(node.text.trim());
+    return;
+  }
+  if (Array.isArray(node.contents)) {
+    collectFallbackTexts(node.contents, bucket, limit);
+  }
+}
+
+function collectFooterButtons(node, buttons, limit = 6) {
+  if (!node || buttons.length >= limit) return;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectFooterButtons(item, buttons, limit);
+    }
+    return;
+  }
+  if (typeof node !== 'object') return;
+  if (node.type === 'button' && node.action) {
+    const act = node.action;
+    const actType = String(act.type || 'uri');
+    buttons.push({
+      label: String(act.label || node.label || '按鈕').slice(0, 40),
+      type: actType,
+      uri: act.uri ? String(act.uri).slice(0, 500) : null,
+      data: act.data ? String(act.data).slice(0, 300) : null,
+      text: act.text ? String(act.text).slice(0, 300) : null,
+      style: node.style === 'secondary' ? 'secondary' : 'primary',
+      color: typeof node.color === 'string' && SNAPSHOT_HEX_COLOR_RE.test(node.color.trim())
+        ? node.color.trim().toUpperCase()
+        : null,
+      height: node.height === 'md' ? 'md' : 'sm'
+    });
+    return;
+  }
+  if (Array.isArray(node.contents)) {
+    collectFooterButtons(node.contents, buttons, limit);
+  }
+}
+
+function extractFlexBubbleSnapshot(bubbleObj, altText = '') {
+  if (!bubbleObj || typeof bubbleObj !== 'object') {
+    return {
+      type: 'flex',
+      title: String(altText || '卡片訊息').slice(0, 150),
+      subtitle: '',
+      tag_text: '',
+      body_text: '',
+      heroPreviewUrl: null,
+      hero_url: null,
+      info_rows: [],
+      buttons: [],
+      style: null
+    };
+  }
+
+  const style = {};
+  if (['kilo', 'mega', 'giga'].includes(bubbleObj.size)) {
+    style.bubble_size = bubbleObj.size;
+  }
+
+  let brandText = '';
+  let tagText = '';
+  let title = '';
+  let subtitle = '';
+
+  const header = bubbleObj.header;
+  if (header && typeof header === 'object') {
+    if (typeof header.backgroundColor === 'string' && SNAPSHOT_HEX_COLOR_RE.test(header.backgroundColor.trim())) {
+      style.header_bg = header.backgroundColor.trim().toUpperCase();
+    }
+    const headerContents = Array.isArray(header.contents) ? header.contents : [];
+    const headerTexts = [];
+    headerContents.forEach((item, idx) => {
+      if (!item || typeof item !== 'object') return;
+      if (idx === 0 && item.type === 'box' && item.layout === 'horizontal' && Array.isArray(item.contents)) {
+        const left = item.contents[0];
+        const right = item.contents[1];
+        if (left?.type === 'text' && left.text) {
+          brandText = String(left.text).trim().slice(0, 40);
+          if (typeof left.color === 'string' && SNAPSHOT_HEX_COLOR_RE.test(left.color.trim())) {
+            style.header_brand_color = left.color.trim().toUpperCase();
+          }
+        }
+        if (right?.type === 'text' && right.text) {
+          tagText = String(right.text).trim().slice(0, 60);
+        }
+      } else if (item.type === 'text' && typeof item.text === 'string' && item.text.trim()) {
+        headerTexts.push(item);
+      }
+    });
+
+    if (headerTexts.length > 0) {
+      title = String(headerTexts[0].text).trim().slice(0, 150);
+      if (typeof headerTexts[0].color === 'string' && SNAPSHOT_HEX_COLOR_RE.test(headerTexts[0].color.trim())) {
+        style.header_text_color = headerTexts[0].color.trim().toUpperCase();
+      }
+    }
+    if (headerTexts.length > 1) {
+      subtitle = String(headerTexts[1].text).trim().slice(0, 200);
+      if (typeof headerTexts[1].color === 'string' && SNAPSHOT_HEX_COLOR_RE.test(headerTexts[1].color.trim())) {
+        style.subtitle_color = headerTexts[1].color.trim().toUpperCase();
+      }
+    }
+  }
+
+  if (brandText) style.brand_text = brandText;
+  if (!title && altText) {
+    title = String(altText).trim().slice(0, 150);
+  }
+
+  let heroPreviewUrl = null;
+  let heroUrl = null;
+  if (bubbleObj.hero?.type === 'image' && bubbleObj.hero.url) {
+    const urls = toSnapshotPreviewUrl(bubbleObj.hero.url);
+    heroPreviewUrl = urls.preview_url;
+    heroUrl = urls.original_url;
+  }
+
+  const bodyTexts = [];
+  const infoRows = [];
+  const body = bubbleObj.body;
+  if (body && typeof body === 'object') {
+    if (typeof body.backgroundColor === 'string' && SNAPSHOT_HEX_COLOR_RE.test(body.backgroundColor.trim())) {
+      style.body_bg = body.backgroundColor.trim().toUpperCase();
+    }
+    const bodyContents = Array.isArray(body.contents) ? body.contents : [];
+    for (const item of bodyContents) {
+      if (!item || typeof item !== 'object') continue;
+      if (item.type === 'text' && typeof item.text === 'string' && item.text.trim()) {
+        bodyTexts.push(item.text.trim());
+        if (!style.body_text_color && typeof item.color === 'string' && SNAPSHOT_HEX_COLOR_RE.test(item.color.trim())) {
+          style.body_text_color = item.color.trim().toUpperCase();
+        }
+      } else if (item.type === 'box' && Array.isArray(item.contents)) {
+        const horizRows = item.contents.filter(
+          (sub) => sub && sub.type === 'box' && sub.layout === 'horizontal' && Array.isArray(sub.contents) && sub.contents.length >= 2
+        );
+        if (horizRows.length > 0 && infoRows.length === 0) {
+          if (typeof item.backgroundColor === 'string' && SNAPSHOT_HEX_COLOR_RE.test(item.backgroundColor.trim())) {
+            style.info_box_bg = item.backgroundColor.trim().toUpperCase();
+          }
+          if (typeof item.borderColor === 'string' && SNAPSHOT_HEX_COLOR_RE.test(item.borderColor.trim())) {
+            style.info_box_border_color = item.borderColor.trim().toUpperCase();
+          }
+          for (const rowBox of horizRows) {
+            if (infoRows.length >= 15) break;
+            const textNodes = rowBox.contents.filter((c) => c?.type === 'text');
+            if (textNodes.length >= 2) {
+              const label = String(textNodes[0].text || '').trim().slice(0, 60);
+              const value = String(textNodes[1].text || '').trim().slice(0, 240);
+              const rowColor = typeof textNodes[1].color === 'string' && SNAPSHOT_HEX_COLOR_RE.test(textNodes[1].color.trim())
+                ? textNodes[1].color.trim().toUpperCase()
+                : undefined;
+              if (label && value) {
+                infoRows.push(rowColor ? { label, value, color: rowColor } : { label, value });
+              }
+            }
+          }
+        } else {
+          const fallback = [];
+          collectFallbackTexts(item, fallback, 6);
+          if (fallback.length > 0) {
+            bodyTexts.push(fallback.join('\n'));
+          }
+        }
+      }
+    }
+  }
+
+  const buttons = [];
+  if (bubbleObj.footer) {
+    collectFooterButtons(bubbleObj.footer, buttons, 6);
+    if (buttons.length > 0) {
+      style.button_height = buttons[0].height === 'md' ? 'md' : 'sm';
+      if (buttons[0].color && buttons[0].style === 'primary') {
+        style.primary_btn_color = buttons[0].color;
+      }
+    }
+  }
+
+  const cleanButtons = buttons.map(({ height, ...rest }) => rest);
+
+  return {
+    type: 'flex',
+    title,
+    subtitle,
+    tag_text: tagText,
+    body_text: bodyTexts.join('\n').slice(0, 1200),
+    heroPreviewUrl,
+    hero_url: heroUrl,
+    info_rows: infoRows,
+    buttons: cleanButtons,
+    style: Object.keys(style).length > 0 ? style : null
+  };
+}
+
+/**
+ * Extract structured bubble & quick_reply snapshots from LINE messages array while keeping all existing summary fields intact.
+ */
+export function extractPayloadSnapshotFromMessages(messageList = [], existingSummary = null) {
+  const base = existingSummary && typeof existingSummary === 'object' && !Array.isArray(existingSummary)
+    ? { ...existingSummary }
+    : {};
+
+  const list = Array.isArray(messageList) ? messageList.slice(0, 5) : [];
+  const extractedBubbles = [];
+  let extractedQuickReplies = [];
+
+  for (const msg of list) {
+    if (!msg || typeof msg !== 'object') continue;
+
+    if (Array.isArray(msg.quickReply?.items) && msg.quickReply.items.length > 0) {
+      extractedQuickReplies = msg.quickReply.items.slice(0, 13).map((item) => {
+        const act = item?.action || {};
+        return {
+          label: String(act.label || '選項').slice(0, 40),
+          type: String(act.type || 'message'),
+          text: act.text ? String(act.text).slice(0, 300) : null,
+          data: act.data ? String(act.data).slice(0, 300) : null,
+          uri: act.uri ? String(act.uri).slice(0, 500) : null
+        };
+      });
+    }
+
+    if (msg.type === 'text') {
+      extractedBubbles.push({
+        type: 'text',
+        text: String(msg.text || '').slice(0, 1500)
+      });
+    } else if (msg.type === 'image') {
+      const urls = toSnapshotPreviewUrl(msg.originalContentUrl || msg.previewImageUrl || '');
+      extractedBubbles.push({
+        type: 'image',
+        preview_url: urls.preview_url,
+        original_url: urls.original_url
+      });
+    } else if (msg.type === 'flex') {
+      const contents = msg.contents;
+      if (contents?.type === 'carousel' && Array.isArray(contents.contents)) {
+        extractedBubbles.push({
+          type: 'flex_carousel',
+          alt_text: String(msg.altText || '').slice(0, 150),
+          bubbles: contents.contents.slice(0, 10).map((sub) => extractFlexBubbleSnapshot(sub, msg.altText || ''))
+        });
+      } else {
+        extractedBubbles.push(extractFlexBubbleSnapshot(contents, msg.altText || ''));
+      }
+    } else if (msg.type === 'location') {
+      extractedBubbles.push({
+        type: 'location',
+        title: String(msg.title || '門市位置').slice(0, 120),
+        address: String(msg.address || '').slice(0, 300),
+        latitude: msg.latitude ?? null,
+        longitude: msg.longitude ?? null
+      });
+    } else if (msg.type === 'sticker') {
+      extractedBubbles.push({
+        type: 'sticker',
+        packageId: msg.packageId ? String(msg.packageId) : '',
+        stickerId: msg.stickerId ? String(msg.stickerId) : ''
+      });
+    }
+  }
+
+  if (Array.isArray(base.bubbles) && base.bubbles.length > 0) {
+    base.bubbles = base.bubbles.map((existingB, idx) => {
+      const extB = extractedBubbles[idx];
+      if (!existingB || typeof existingB !== 'object') return extB || existingB;
+      if (!extB || extB.type !== existingB.type) return existingB;
+      return { ...extB, ...existingB };
+    });
+  } else if (extractedBubbles.length > 0) {
+    base.bubbles = extractedBubbles;
+  }
+
+  if ((!Array.isArray(base.quick_replies) || base.quick_replies.length === 0) && extractedQuickReplies.length > 0) {
+    base.quick_replies = extractedQuickReplies;
+  }
+
+  if (base.bubble_count === undefined && Array.isArray(base.bubbles) && base.bubbles.length > 0) {
+    base.bubble_count = base.bubbles.length;
+  }
+
+  return Object.keys(base).length > 0 ? base : undefined;
+}
+
 function summarizeMessagesForLog(messageList, meta = {}) {
   const first = messageList[0] || {};
   const messageType = meta.messageType || first.type || 'text';
@@ -211,6 +527,8 @@ export async function recordLineOutboundLog({
       }).catch(() => {});
     }
 
+    const mergedSummary = extractPayloadSnapshotFromMessages(messageList, meta.payloadSummaryJson || null);
+
     return await prisma.lineMessageLog.create({
       data: {
         conversation_id: resolvedConvId || null,
@@ -228,7 +546,7 @@ export async function recordLineOutboundLog({
         media_mime: meta.mediaMime || null,
         media_size: meta.mediaSize ?? null,
         public_token: meta.publicToken || null,
-        payload_summary_json: meta.payloadSummaryJson ?? undefined,
+        payload_summary_json: mergedSummary,
         booking_ref: meta.bookingRef || null,
         staff_id: meta.staffId || null,
         staff_name: meta.staffName || null
