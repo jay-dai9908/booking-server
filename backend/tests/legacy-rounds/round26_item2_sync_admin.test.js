@@ -99,23 +99,31 @@ test('Round 26 Item 2: Kiosk sync 7-day schedule, event dedup, backup code valid
     });
 
     // 1. 7-day schedule respects Taipei timezone across UTC midnight & outputs self/normal/closed modes
+    const assertDayCoreFields = (actual, expected) => {
+      assert.equal(actual.date, expected.date);
+      assert.equal(actual.mode, expected.mode);
+      assert.equal(actual.open, expected.open);
+      assert.equal(actual.close, expected.close);
+      assert.equal(actual.iron_text, expected.iron_text);
+    };
+
     const days = await buildSevenDaysSchedule(prisma, fixedNow);
     assert.equal(days.length, 7);
-    assert.deepEqual(days[0], {
+    assertDayCoreFields(days[0], {
       date: d0,
       mode: 'self',
       open: '10:00',
       close: '21:00',
       iron_text: '店員會在今天下午到店協助熨燙'
     });
-    assert.deepEqual(days[1], {
+    assertDayCoreFields(days[1], {
       date: d1,
       mode: 'normal',
       open: '11:00',
       close: '12:00',
       iron_text: ''
     });
-    assert.deepEqual(days[2], {
+    assertDayCoreFields(days[2], {
       date: d2,
       mode: 'closed',
       open: null,

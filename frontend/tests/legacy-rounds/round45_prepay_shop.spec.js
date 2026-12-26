@@ -330,7 +330,7 @@ async function run() {
     assert.equal(ordCPoolAfter?.assigned_order_ref, null);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'round45_shot3_shop_held_pool.png'), fullPage: true });
-    console.log('Shot 3 saved: shop held pool account.');
+    console.log('Shot 3 saved: shop verified_unpaid cancel auto-released pool account.');
 
     // Verify Order D with 600 cash, then open Cancel modal & screenshot
     await page.locator(`[data-testid="shop-verify-btn-${ordD.id}"]`).click();

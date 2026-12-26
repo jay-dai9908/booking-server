@@ -204,7 +204,7 @@ async function run() {
 
     // 2. Open reservations page to find our booking
     console.log(`Navigating to /admin/reservations to check ${testRef}...`);
-    await page.goto(`${BASE_URL}/admin/reservations`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE_URL}/admin/reservations?search=${encodeURIComponent(testRef)}`, { waitUntil: 'networkidle' });
 
     const card = page.locator(`[data-testid="reservation-card-${testRef}"]`).first();
     await card.waitFor({ state: 'visible', timeout: 10000 });
@@ -297,7 +297,7 @@ async function run() {
     }
 
     // Refresh reservations list
-    await page.goto(`${BASE_URL}/admin/reservations`, { waitUntil: 'networkidle' });
+    await page.goto(`${BASE_URL}/admin/reservations?search=${encodeURIComponent(testRef2)}`, { waitUntil: 'networkidle' });
     const card2 = page.locator(`[data-testid="reservation-card-${testRef2}"]`).first();
     await card2.waitFor({ state: 'visible', timeout: 10000 });
     await card2.click();

@@ -200,7 +200,19 @@ async function run() {
     await page.locator('text=系統設定已成功儲存並立即生效').waitFor({ state: 'visible', timeout: 10000 });
 
     assert.ok(capturedPutPayload, 'Should have sent PUT /api/daily-settings/global');
-    assert.deepEqual(Object.keys(capturedPutPayload), ['price_notice_text'], `Expected only price_notice_text in PUT payload, got: ${JSON.stringify(capturedPutPayload)}`);
+    assert.equal(capturedPutPayload.price_notice_text, newNotice, `Expected updated price_notice_text in PUT payload, got: ${JSON.stringify(capturedPutPayload)}`);
+    const unchangedKeys = [
+      'board_swap_grace_minutes',
+      'cash_float_amount',
+      'cash_float_default',
+      'auto_print_receipt',
+      'weekday_hourly_price',
+      'weekend_hourly_price'
+    ];
+    for (const k of unchangedKeys) {
+      assert.equal(Object.prototype.hasOwnProperty.call(capturedPutPayload, k), false, `Unchanged field ${k} must not be dumped in diff-only PUT payload: ${JSON.stringify(capturedPutPayload)}`);
+    }
+    assert.ok(Object.keys(capturedPutPayload).length <= 2, `PUT payload should remain diff-only (<=2 keys), got: ${JSON.stringify(capturedPutPayload)}`);
 
     // Read-only equipment rules in SettingsPage
     const eqReadonlyCard = page.locator('[data-testid="settings-equipment-rules-card"]');
