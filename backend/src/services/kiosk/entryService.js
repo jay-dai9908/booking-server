@@ -3,7 +3,12 @@ import { toTaipeiDateString } from '../../../../shared/time.js';
 import { earliestEntry, ironText } from '../../../../shared/selfService.js';
 import { qrKeyFrom, qrCodeFor } from './sgk1.js';
 import { ensureKioskSetting } from '../selfService/prepayService.js';
-import { isBookingClearedForEntry, resolveZoneForSeats, summarizeBookingBoards } from './accessService.js';
+import {
+  isBookingClearedForEntry,
+  resolveZoneForSeats,
+  summarizeBookingBoards,
+  resolveDayUntil
+} from './accessService.js';
 import { getActiveLayoutForDate } from '../seating/layoutService.js';
 import { buildFloorMap } from '../../../../shared/floorMap.js';
 
@@ -76,18 +81,29 @@ export async function getReservationEntryPass(db = prisma, {
   const openAt = earliestEntry(start, earlyMinutes);
   const openAtDt = new Date(`${sessionDateStr}T${openAt}:00+08:00`);
 
-  const until = allDaySessions.length > 0
-    ? allDaySessions.reduce((mx, s) => (s.end_time > mx ? s.end_time : mx), '')
-    : null;
-  const untilDt = until ? new Date(`${sessionDateStr}T${until}:00+08:00`) : null;
+  const resolvedDayUntil = allDaySessions.length > 0
+    ? resolveDayUntil(sessionDateStr, allDaySessions)
+    : { until: null, untilDt: null };
+  const until = resolvedDayUntil.until;
+  const untilDt = resolvedDayUntil.untilDt;
   const closeWindowEndDt = untilDt ? new Date(untilDt.getTime() + afterCloseMinutes * 60000) : null;
 
   const isCancelled = rows.every((r) => r.status === 'cancelled');
   const cleared = isBookingClearedForEntry(firstRes, prepay);
+  const persons = isCancelled
+    ? []
+    : await db.bookingPerson.findMany({
+        where: { booking_ref: bookingRef, status: { not: 'removed' } },
+        select: { left_at: true }
+      });
+  const allPersonsLeft = persons.length > 0 && persons.every((p) => p.left_at !== null);
+  const isCompletedOrNoShow = firstRes.attendance === 'completed' || firstRes.attendance === 'no_show' || allPersonsLeft;
 
   let state = 'unpaid';
   if (isCancelled) {
     state = 'cancelled';
+  } else if (isCompletedOrNoShow) {
+    state = 'ended';
   } else if (!cleared) {
     if (prepay) {
       if (prepay.status === 'reported_pending_verify') {

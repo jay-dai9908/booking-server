@@ -10,6 +10,8 @@ import { purgeExpiredLineMedia } from './services/line/mediaRetention.js';
 import { purgeExpiredSelfWorkPhotos } from './services/selfService/workMediaRetention.js';
 import { runBooking24hReminderScan } from './services/line/reminderService.js';
 import { runCronOnce, taipeiCronRunKeys } from './services/cron/cronLock.js';
+import { resolveSessionEndDt } from './services/kiosk/accessService.js';
+import { toTaipeiDateString } from '../shared/time.js';
 import auditService from './services/audit/auditService.js';
 
 export async function markPastCheckedInAsCompleted(now = new Date()) {
@@ -25,16 +27,80 @@ export async function markPastCheckedInAsCompleted(now = new Date()) {
       status: 'confirmed',
       attendance: 'checked_in'
     },
-    select: { booking_ref: true }
+    select: {
+      booking_ref: true,
+      session: { select: { session_date: true, start_time: true, end_time: true } }
+    }
   });
 
-  const refs = [...new Set(pastCheckedIn.map(r => r.booking_ref).filter(Boolean))];
-  if (refs.length === 0) return { bookingCount: 0, personCount: 0 };
+  const byRef = new Map();
+  for (const r of pastCheckedIn) {
+    if (!r.booking_ref) continue;
+    if (!byRef.has(r.booking_ref)) byRef.set(r.booking_ref, []);
+    byRef.get(r.booking_ref).push(r);
+  }
+  const refs = Array.from(byRef.keys());
+  if (refs.length === 0) return { bookingCount: 0, personCount: 0, skippedCount: 0 };
+
+  const [allPersons, activeEquips] = await Promise.all([
+    prisma.bookingPerson.findMany({
+      where: { booking_ref: { in: refs }, status: { not: 'removed' } },
+      select: { id: true, booking_ref: true, status: true, left_at: true, timer_started_at: true, timer_ended_at: true }
+    }),
+    prisma.bookingEquipment.findMany({
+      where: {
+        booking_ref: { in: refs },
+        end_at: null,
+        ended_reason: null,
+        equipment_id: { not: 'bring_own' }
+      },
+      select: { booking_ref: true }
+    })
+  ]);
+
+  const personsByRef = new Map();
+  for (const p of allPersons) {
+    if (!personsByRef.has(p.booking_ref)) personsByRef.set(p.booking_ref, []);
+    personsByRef.get(p.booking_ref).push(p);
+  }
+  const activeEquipRefs = new Set(activeEquips.map((e) => e.booking_ref));
+
+  const nowMs = now.getTime();
+  const GRACE_MS = 120 * 60 * 1000;
+  const safeRefs = [];
+  let skippedCount = 0;
+
+  for (const [ref, rows] of byRef.entries()) {
+    let maxEndMs = 0;
+    for (const r of rows) {
+      const dStr = toTaipeiDateString(r.session.session_date);
+      const endDt = resolveSessionEndDt(dStr, r.session.start_time, r.session.end_time);
+      if (endDt.getTime() > maxEndMs) maxEndMs = endDt.getTime();
+    }
+    const inOvernightGrace = maxEndMs > 0 && nowMs < maxEndMs + GRACE_MS;
+    const grpPersons = personsByRef.get(ref) || [];
+    const hasRunningTimer = grpPersons.some(
+      (p) => p.status === 'active' && p.left_at === null && p.timer_started_at !== null && p.timer_ended_at === null
+    );
+    const allLeft = grpPersons.length > 0 && grpPersons.every((p) => p.left_at !== null);
+    const hasUnreturnedBoard = activeEquipRefs.has(ref) && !allLeft;
+
+    if (inOvernightGrace || hasRunningTimer || hasUnreturnedBoard) {
+      skippedCount += 1;
+      console.warn(
+        `[Cron Job] Skip marking ${ref} completed (inOvernightGrace=${inOvernightGrace}, hasRunningTimer=${hasRunningTimer}, hasUnreturnedBoard=${hasUnreturnedBoard})`
+      );
+      continue;
+    }
+    safeRefs.push(ref);
+  }
+
+  if (safeRefs.length === 0) return { bookingCount: 0, personCount: 0, skippedCount };
 
   return await prisma.$transaction(async (tx) => {
     const resUpdated = await tx.reservation.updateMany({
       where: {
-        booking_ref: { in: refs },
+        booking_ref: { in: safeRefs },
         status: 'confirmed',
         attendance: 'checked_in'
       },
@@ -45,7 +111,7 @@ export async function markPastCheckedInAsCompleted(now = new Date()) {
 
     const personsToClose = await tx.bookingPerson.findMany({
       where: {
-        booking_ref: { in: refs },
+        booking_ref: { in: safeRefs },
         left_at: null
       },
       select: { id: true, timer_ended_at: true }
@@ -60,7 +126,7 @@ export async function markPastCheckedInAsCompleted(now = new Date()) {
       personCount++;
     }
 
-    return { bookingCount: resUpdated.count, personCount };
+    return { bookingCount: resUpdated.count, personCount, skippedCount };
   });
 }
 

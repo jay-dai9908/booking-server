@@ -525,7 +525,7 @@ async function findAffectedLegacyUnpaidBookingsForDates(client, dateObjs) {
 }
 
 export const updateDayType = async (req, res) => {
-  const { date, day_type, price_type, closed_note, confirm_affected } = req.body || {};
+  const { date, day_type, price_type, closed_note, confirm_affected, confirm_in_house } = req.body || {};
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(String(date).trim())) {
     return res.status(400).json({ error: '請提供有效日期 (YYYY-MM-DD)' });
   }
@@ -580,6 +580,56 @@ export const updateDayType = async (req, res) => {
       },
       bookableSessionCount: 1
     }).price_type;
+
+    if (cleanDayType === 'closed' && targetDateStr === todayStr && confirm_in_house !== true) {
+      const checkedInRows = await prisma.reservation.findMany({
+        where: {
+          status: 'confirmed',
+          attendance: 'checked_in',
+          session: { session_date: targetDate }
+        },
+        include: {
+          user: { select: { name: true } },
+          session: { select: { start_time: true, end_time: true } }
+        },
+        orderBy: { session: { start_time: 'asc' } }
+      });
+      const uniqueRefs = Array.from(new Set(checkedInRows.map((r) => r.booking_ref).filter(Boolean)));
+      if (uniqueRefs.length > 0) {
+        const persons = await prisma.bookingPerson.findMany({
+          where: { booking_ref: { in: uniqueRefs }, status: { not: 'removed' } },
+          select: { booking_ref: true, left_at: true }
+        });
+        const personsByRef = new Map();
+        for (const p of persons) {
+          if (!personsByRef.has(p.booking_ref)) personsByRef.set(p.booking_ref, []);
+          personsByRef.get(p.booking_ref).push(p);
+        }
+        const activeByRef = new Map();
+        for (const r of checkedInRows) {
+          if (activeByRef.has(r.booking_ref)) continue;
+          const grpPersons = personsByRef.get(r.booking_ref) || [];
+          const stillInHouse = grpPersons.length === 0 || grpPersons.some((p) => p.left_at === null);
+          if (stillInHouse) {
+            activeByRef.set(r.booking_ref, {
+              booking_ref: r.booking_ref,
+              user_name: r.user?.name || '顧客',
+              seats: r.assigned_seats || [],
+              start_time: r.session?.start_time || null
+            });
+          }
+        }
+        if (activeByRef.size > 0) {
+          const bookings = Array.from(activeByRef.values());
+          return res.status(409).json({
+            code: 'IN_HOUSE_GUESTS_EXIST',
+            count: bookings.length,
+            bookings,
+            error: `今天尚有 ${bookings.length} 組在店未離場顧客，確認後才可設為臨時公休`
+          });
+        }
+      }
+    }
 
     if (prevPriceType !== nextPriceType && confirm_affected !== true) {
       const affected = await findAffectedLegacyUnpaidBookingsForDates(prisma, [targetDate]);
