@@ -28,6 +28,7 @@ import AdminAppBar from './AdminAppBar';
 import AdminTabBar from './AdminTabBar';
 import ResponsivePanel from './ResponsivePanel';
 import ErrorBoundary from '../common/ErrorBoundary';
+import { canAccessAdminRoute } from '../../utils/admin/adminLanding';
 
 const QuickPosLookupModal = lazy(() => import('../QuickPosLookupModal'));
 
@@ -156,15 +157,7 @@ export default function AdminShell({ children, title = '拾光製所', subtitle 
   const userPerms = adminInfo?.permissions || [];
   const isSuper = adminInfo?.isSuperAdmin || userPerms.includes('all');
 
-  const visibleLinks = allNavLinks.filter((item) => {
-    if (isSuper) return true;
-    if (item.superAdminOnly) return false;
-    return (
-      userPerms.includes(item.perm) ||
-      (item.fallbackPerm && userPerms.includes(item.fallbackPerm)) ||
-      (Array.isArray(item.fallbackPerms) && item.fallbackPerms.some((p) => userPerms.includes(p)))
-    );
-  });
+  const visibleLinks = allNavLinks.filter((item) => canAccessAdminRoute(adminInfo, item));
 
   const groupedLinks = visibleLinks.reduce((acc, item) => {
     if (!acc[item.group]) acc[item.group] = [];

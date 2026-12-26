@@ -2378,12 +2378,12 @@ export default function SettingsPage() {
 
       {unpairingStation && (
         <ConfirmPanel
-          open={!!unpairingStation}
+          isOpen={Boolean(unpairingStation)}
           title="解除配對列印站"
           message={`確定要解除配對「${unpairingStation.name}」嗎？解除後該列印站將停止背景接單服務。`}
           confirmText="確認解除配對"
-          confirmVariant="danger"
-          onCancel={() => setUnpairingStation(null)}
+          danger={true}
+          onClose={() => setUnpairingStation(null)}
           onConfirm={async () => {
             try {
               await api.post(`/print/stations/${unpairingStation.id}/unpair`);

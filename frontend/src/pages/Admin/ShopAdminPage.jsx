@@ -72,12 +72,15 @@ export default function ShopAdminPage() {
   const [verifyNotFoundConfirm, setVerifyNotFoundConfirm] = useState(false);
   const [verifyNotFoundNote, setVerifyNotFoundNote] = useState('');
   const [verifyNotFoundSubmitting, setVerifyNotFoundSubmitting] = useState(false);
+  const [verifySubmitting, setVerifySubmitting] = useState(false);
+  const verifyBatchIdRef = useRef(null);
 
   const [collectModalOrder, setCollectModalOrder] = useState(null);
   const [collectAmount, setCollectAmount] = useState('');
   const [collectMethod, setCollectMethod] = useState('cash');
   const [collectCashReceived, setCollectCashReceived] = useState('');
   const [collectSubmitting, setCollectSubmitting] = useState(false);
+  const collectBatchIdRef = useRef(null);
   const [storePaymentMethods, setStorePaymentMethods] = useState([
     { key: 'cash', label: '現金' },
     { key: 'linepay', label: 'LINE Pay' },
@@ -214,9 +217,19 @@ export default function ShopAdminPage() {
     }
   };
 
+  const genShopBatchId = (prefix) => (
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  );
+
   const handleVerifyPaymentSubmit = async () => {
-    if (!verifyModalOrder) return;
+    if (!verifyModalOrder || verifySubmitting || verifyNotFoundSubmitting) return;
+    setVerifySubmitting(true);
     try {
+      if (!verifyBatchIdRef.current) {
+        verifyBatchIdRef.current = genShopBatchId('sv');
+      }
       const amtNum = parseInt(verifyPaidAmount, 10);
       const balance = Math.max(0, verifyModalOrder.balance_amount ?? (verifyModalOrder.total_amount - (verifyModalOrder.paid_amount || 0)));
       const finalAmt = verifyIsFullPayment ? balance : (Number.isInteger(amtNum) && amtNum > 0 ? amtNum : Math.min(balance, verifyModalOrder.deposit_required));
@@ -224,10 +237,11 @@ export default function ShopAdminPage() {
         amount: finalAmt,
         method: verifyMethod || 'transfer',
         cash_received: verifyMethod === 'cash' && verifyCashReceived !== '' ? parseInt(verifyCashReceived, 10) : undefined,
-        client_batch_id: crypto.randomUUID ? crypto.randomUUID() : `sv-${Date.now()}-${Math.random()}`,
+        client_batch_id: verifyBatchIdRef.current,
         is_full_payment: verifyIsFullPayment,
         send_line_notification: verifySendLine
       });
+      verifyBatchIdRef.current = null;
       setVerifyModalOrder(null);
       setVerifyNotFoundConfirm(false);
       setVerifyNotFoundNote('');
@@ -235,12 +249,14 @@ export default function ShopAdminPage() {
       window.dispatchEvent(new CustomEvent('admin-data-updated'));
     } catch (err) {
       showToast('對帳確認失敗：' + (err.response?.data?.error || err.message), 'error');
+    } finally {
+      setVerifySubmitting(false);
     }
   };
 
   const handleVerifyNotFoundSubmit = async (e) => {
     e.preventDefault();
-    if (!verifyModalOrder || !verifyNotFoundNote.trim()) return;
+    if (!verifyModalOrder || !verifyNotFoundNote.trim() || verifySubmitting || verifyNotFoundSubmitting) return;
     setVerifyNotFoundSubmitting(true);
     try {
       const res = await api.patch(`/shop/admin/orders/${verifyModalOrder.id}/verify-payment`, {
@@ -248,6 +264,7 @@ export default function ShopAdminPage() {
         note: verifyNotFoundNote.trim()
       });
       showToast(res.data?.message || '已標記為「已對帳・查無入帳」', 'info');
+      verifyBatchIdRef.current = null;
       setVerifyModalOrder(null);
       setVerifyNotFoundConfirm(false);
       setVerifyNotFoundNote('');
@@ -261,16 +278,20 @@ export default function ShopAdminPage() {
   };
 
   const handleCollectBalanceSubmit = async () => {
-    if (!collectModalOrder) return;
+    if (!collectModalOrder || collectSubmitting) return;
     try {
       setCollectSubmitting(true);
+      if (!collectBatchIdRef.current) {
+        collectBatchIdRef.current = genShopBatchId('sc');
+      }
       const amtNum = parseInt(collectAmount, 10);
       await api.post(`/shop/admin/orders/${collectModalOrder.id}/collect`, {
         amount: amtNum,
         method: collectMethod || 'cash',
         cash_received: collectMethod === 'cash' && collectCashReceived !== '' ? parseInt(collectCashReceived, 10) : undefined,
-        client_batch_id: crypto.randomUUID ? crypto.randomUUID() : `sc-${Date.now()}-${Math.random()}`
+        client_batch_id: collectBatchIdRef.current
       });
+      collectBatchIdRef.current = null;
       setCollectModalOrder(null);
       fetchAdminOrders();
       window.dispatchEvent(new CustomEvent('admin-data-updated'));
@@ -1420,6 +1441,7 @@ export default function ShopAdminPage() {
                                 data-testid={`shop-verify-btn-${order.id}`}
                                 onClick={() => {
                                   const bal = Math.max(0, order.balance_amount ?? (order.total_amount - (order.paid_amount || 0)));
+                                  verifyBatchIdRef.current = genShopBatchId('sv');
                                   setVerifyModalOrder(order);
                                   setVerifyPaidAmount(String(Math.min(bal, order.deposit_required || bal)));
                                   setVerifyMethod('transfer');
@@ -1441,6 +1463,7 @@ export default function ShopAdminPage() {
                                 type="button"
                                 data-testid={`shop-collect-btn-${order.id}`}
                                 onClick={() => {
+                                  collectBatchIdRef.current = genShopBatchId('sc');
                                   setCollectModalOrder(order);
                                   setCollectAmount(String(order.balance_amount));
                                   setCollectMethod('cash');
@@ -2321,7 +2344,7 @@ export default function ShopAdminPage() {
           <div className="bg-white rounded-3xl p-6 shadow-2xl border border-[#E8DEC8] w-full max-w-md space-y-4 animate-zoom-in">
             <div className="flex justify-between items-center border-b border-[#E8DEC8] pb-3">
               <h3 className="font-black text-base text-[#3E332B]">✅ 款項對帳確認</h3>
-              <button onClick={() => setVerifyModalOrder(null)} className="text-gray-400 hover:text-gray-600">
+              <button disabled={verifySubmitting || verifyNotFoundSubmitting} onClick={() => { verifyBatchIdRef.current = null; setVerifyModalOrder(null); }} className="text-gray-400 hover:text-gray-600 disabled:opacity-40">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -2477,11 +2500,12 @@ export default function ShopAdminPage() {
                   <button
                     type="button"
                     data-testid="shop-verify-not-found-btn"
+                    disabled={verifySubmitting || verifyNotFoundSubmitting}
                     onClick={() => {
                       setVerifyNotFoundConfirm(true);
                       setVerifyNotFoundNote('');
                     }}
-                    className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold"
+                    className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold disabled:opacity-50"
                   >
                     查無入帳
                   </button>
@@ -2491,18 +2515,23 @@ export default function ShopAdminPage() {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setVerifyModalOrder(null)}
-                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-[#3E332B] rounded-xl text-xs font-bold"
+                    disabled={verifySubmitting || verifyNotFoundSubmitting}
+                    onClick={() => {
+                      verifyBatchIdRef.current = null;
+                      setVerifyModalOrder(null);
+                    }}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-[#3E332B] rounded-xl text-xs font-bold disabled:opacity-50"
                   >
                     取消
                   </button>
                   <button
                     type="button"
                     data-testid="shop-verify-confirm-btn"
+                    disabled={verifySubmitting || verifyNotFoundSubmitting}
                     onClick={handleVerifyPaymentSubmit}
-                    className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs"
+                    className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs disabled:opacity-50"
                   >
-                    確認對帳
+                    {verifySubmitting ? '處理中...' : '確認對帳'}
                   </button>
                 </div>
               </div>
@@ -2517,7 +2546,7 @@ export default function ShopAdminPage() {
           <div className="bg-white rounded-3xl p-6 shadow-2xl border border-[#E8DEC8] w-full max-w-md space-y-4 animate-zoom-in">
             <div className="flex justify-between items-center border-b border-[#E8DEC8] pb-3">
               <h3 className="font-black text-base text-[#3E332B]">💵 商城訂單收尾款</h3>
-              <button onClick={() => setCollectModalOrder(null)} className="text-gray-400 hover:text-gray-600">
+              <button disabled={collectSubmitting} onClick={() => { collectBatchIdRef.current = null; setCollectModalOrder(null); }} className="text-gray-400 hover:text-gray-600 disabled:opacity-40">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -2598,8 +2627,9 @@ export default function ShopAdminPage() {
             <div className="pt-3 flex gap-2 justify-end">
               <button
                 type="button"
-                onClick={() => setCollectModalOrder(null)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-[#3E332B] rounded-xl text-xs font-bold"
+                disabled={collectSubmitting}
+                onClick={() => { collectBatchIdRef.current = null; setCollectModalOrder(null); }}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-[#3E332B] rounded-xl text-xs font-bold disabled:opacity-50"
               >
                 取消
               </button>

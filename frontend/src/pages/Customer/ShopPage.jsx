@@ -329,6 +329,16 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
     setCartQtyDirect(pid, totalBags);
   };
 
+  // Deposit calculation helper matching backend shopController.js
+  const calcItemDeposit = (prod, qty, lineSubtotal) => {
+    if (!prod?.is_preorder) return 0;
+    const perUnit = Number(prod.deposit_amount) || 0;
+    if (perUnit > 0) {
+      return Math.min(perUnit * qty, lineSubtotal);
+    }
+    return lineSubtotal;
+  };
+
   // Cart calculations
   const { totalItemsCount, totalAmount, depositTotal, itemsBreakdown } = useMemo(() => {
     let itemsCount = 0;
@@ -341,7 +351,7 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
       const q = cart[bundleProduct.id];
       itemsCount += q;
       const itemSubtotal = (bundleProduct.price || 0) * q;
-      const itemDeposit = (bundleProduct.deposit_amount || bundleProduct.price || 0) * q;
+      const itemDeposit = calcItemDeposit(bundleProduct, q, itemSubtotal);
       sumTotal += itemSubtotal;
       sumDeposit += itemDeposit;
       breakdown.push({
@@ -359,7 +369,7 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
         const q = cart[bp.id];
         const colorsForProduct = beadColorSelectionsByProduct[bp.id] || {};
         const itemSubtotal = calculateBeadsSubtotalWithMode(bp, q, colorsForProduct);
-        const itemDeposit = (bp.deposit_amount || bp.price || 0) * q;
+        const itemDeposit = calcItemDeposit(bp, q, itemSubtotal);
         sumTotal += itemSubtotal;
         sumDeposit += itemDeposit;
         breakdown.push({
@@ -380,7 +390,7 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
       if (q > 0) {
         itemsCount += q;
         const itemSubtotal = (p.price || 0) * q;
-        const itemDeposit = (p.deposit_amount || p.price || 0) * q;
+        const itemDeposit = calcItemDeposit(p, q, itemSubtotal);
         sumTotal += itemSubtotal;
         sumDeposit += itemDeposit;
         breakdown.push({
@@ -403,7 +413,10 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
   // Shipping fee
   const shippingFee = deliveryMethod === 'delivery' ? (globalSettings?.shop_shipping_fee ?? 60) : 0;
   const finalTotalAmount = totalAmount + shippingFee;
-  const finalDepositAmount = depositTotal + (deliveryMethod === 'delivery' ? shippingFee : 0);
+  const finalDepositAmount = Math.min(
+    depositTotal + (deliveryMethod === 'delivery' ? shippingFee : 0),
+    finalTotalAmount
+  );
 
   // Filtered products (excluding bundle product)
   const filteredProducts = useMemo(() => {
@@ -1078,7 +1091,9 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
   const catalogActionHref =
     !isLoggedInCustomer && shouldShowOfficialLine ? (safeOfficialLineUrl || undefined) : undefined;
 
-  const bundleCardNode = bundleProduct && (
+  const bundleCardNode = bundleProduct && (() => {
+    const isBundleSoldOut = bundleProduct.visibility_status === 'SOLD_OUT';
+    return (
     <Card p={0} gap={0} className="overflow-hidden overflow-x-clip">
       <div className={isDesktop ? 'flex flex-row items-stretch' : 'block'}>
         {/* Image */}
@@ -1092,6 +1107,11 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
           ) : (
             <div className="sg-peg w-full h-full grid place-items-center overflow-hidden py-6">
               <BeadRow count={12} size={14} gap={4} />
+            </div>
+          )}
+          {isBundleSoldOut && (
+            <div className="absolute inset-0 bg-black/40 grid place-items-center">
+              <Pill variant="full">已售完</Pill>
             </div>
           )}
         </div>
@@ -1119,12 +1139,14 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
 
           <div className="flex justify-between items-center gap-2 pt-1 border-t border-sg-line">
             <span className="sg-small">
-              訂金 {formatMoney(bundleProduct.deposit_amount || bundleProduct.price)}，到貨取件付尾款
+              {bundleProduct.is_preorder
+                ? `訂金 ${formatMoney(bundleProduct.deposit_amount || bundleProduct.price)}，到貨取件付尾款`
+                : '取件時付清'}
             </span>
             <Stepper
               value={cart[bundleProduct.id] || 0}
               min={0}
-              max={99}
+              max={isBundleSoldOut ? 0 : 99}
               onMinus={() => updateCartQty(bundleProduct.id, -1)}
               onPlus={() => updateCartQty(bundleProduct.id, 1)}
               label={bundleProduct.name}
@@ -1133,7 +1155,8 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
         </div>
       </div>
     </Card>
-  );
+    );
+  })();
 
   const categoryBarNode = (
     <div className={`sticky z-[25] bg-sg-bg py-2 flex gap-[6px] ${isDesktop ? 'top-[64px] flex-wrap' : 'top-[calc(53px+env(safe-area-inset-top))] -mx-4 px-4 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'}`}>
@@ -1159,7 +1182,7 @@ export default function ShopPage({ userRole, isLineEntry = false }) {
       {filteredProducts.map((p) => {
         const isBeads = p.category === 'beads';
         const qtyInCart = cart[p.id] || 0;
-        const isSoldOut = p.status === 'SOLD_OUT';
+        const isSoldOut = p.visibility_status === 'SOLD_OUT';
 
         let bgClass = 'bg-sg-peach-soft';
         let IconComponent = Sparkles;

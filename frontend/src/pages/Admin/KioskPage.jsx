@@ -567,7 +567,7 @@ export default function KioskPage() {
       showNotice('error', '請先選擇要更新的目標韌體版本');
       return;
     }
-    const isSelfService = Boolean(todayMode?.is_self_service);
+    const isSelfService = todayMode?.mode === 'self' || Boolean(todayMode?.is_self_service);
     if (policy === 'now') {
       const confirmText = isSelfService
         ? '現在是半自助時段，更新期間（約 1 到 2 分鐘）顧客無法報到。確定要立即更新嗎？'
@@ -1584,8 +1584,8 @@ export default function KioskPage() {
               『立即更新』會等報到機閒置 1 分鐘才開始，期間畫面顯示『系統更新中』。更新失敗會自動退回舊版。
             </p>
 
-            {todayMode?.is_self_service && (
-              <div className="text-xs text-amber-800 bg-amber-50 p-2.5 rounded-lg border border-amber-200 font-medium">
+            {(todayMode?.mode === 'self' || Boolean(todayMode?.is_self_service)) && (
+              <div data-testid="kiosk-self-service-ota-warning" className="text-xs text-amber-800 bg-amber-50 p-2.5 rounded-lg border border-amber-200 font-medium">
                 現在是半自助時段，更新期間（約 1 到 2 分鐘）顧客無法報到
               </div>
             )}
