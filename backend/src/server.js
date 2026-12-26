@@ -37,6 +37,7 @@ import { runCronOnce } from './services/cron/cronLock.js';
 import { toTaipeiDateString } from '../../shared/time.js';
 import { ensureDatabaseSchema } from './db/ensureSchema.js';
 import { isAccountingGuardInstalled, setStartupAccountingGuardMissing } from './db/accountingGuard.js';
+import { startDisplayBusListener, stopDisplayBusListener } from './services/display/displayBus.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -124,9 +125,31 @@ app.use((err, req, res, next) => {
     console.error('[Startup] solidifyDailyPrices notice:', err?.message || err);
   }
 
-  app.listen(PORT, () => {
+  try {
+    await startDisplayBusListener();
+  } catch (err) {
+    console.warn('[Startup] startDisplayBusListener notice:', err?.message || err);
+  }
+
+  const server = app.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
   });
+
+  let shuttingDown = false;
+  const gracefulShutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[Shutdown] Received ${signal}, closing display bus and HTTP server...`);
+    try {
+      await stopDisplayBusListener();
+    } catch (err) {
+      console.warn('[Shutdown] stopDisplayBusListener notice:', err?.message || err);
+    }
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.once('SIGINT', () => { gracefulShutdown('SIGINT'); });
+  process.once('SIGTERM', () => { gracefulShutdown('SIGTERM'); });
 
   try {
     await ensureDefaultEquipmentConfigs();
