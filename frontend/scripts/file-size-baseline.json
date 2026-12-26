@@ -16,7 +16,6 @@
   "backend/src/controllers/userController.js": 1525,
   "backend/src/cronJobs.js": 505,
   "backend/src/services/auth/adminLoginGuard.js": 806,
-  "backend/src/services/billing/billService.js": 2387,
   "backend/src/services/display/displayBus.js": 558,
   "backend/src/services/floor/liveService.js": 808,
   "backend/src/services/kiosk/accessService.js": 733,
