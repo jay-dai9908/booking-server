@@ -21,9 +21,16 @@ export function extractTimeHHMM(isoString) {
   }
   const d = new Date(isoString);
   if (isNaN(d.getTime())) return '';
-  const hours = String(d.getHours()).padStart(2, '0');
-  const minutes = String(d.getMinutes()).padStart(2, '0');
-  return `${hours}:${minutes}`;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Taipei',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(d);
+  const rawHour = parts.find((p) => p.type === 'hour')?.value || '00';
+  const rawMin = parts.find((p) => p.type === 'minute')?.value || '00';
+  const hours = rawHour === '24' ? '00' : rawHour;
+  return `${hours}:${rawMin}`;
 }
 
 export function formatBookingRef(ref) {
@@ -85,17 +92,25 @@ export function bookedMinutes(booking, maybeEnd) {
   if (startTimeStr && endTimeStr) {
     const sMin = parseTimeToMinutes(startTimeStr);
     const eMin = parseTimeToMinutes(endTimeStr);
-    if (sMin !== null && eMin !== null && eMin > sMin) {
-      return eMin - sMin;
+    if (sMin !== null && eMin !== null) {
+      if (eMin > sMin) return eMin - sMin;
+      if (eMin < sMin) return eMin + 1440 - sMin;
     }
   }
 
   if (Array.isArray(booking?.sessions) && booking.sessions.length > 0) {
-    const sorted = [...booking.sessions].sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
-    const sMin = parseTimeToMinutes(sorted[0].start_time);
-    const eMin = parseTimeToMinutes(sorted[sorted.length - 1].end_time);
-    if (sMin !== null && eMin !== null && eMin > sMin) {
-      return eMin - sMin;
+    let total = 0;
+    let validCount = 0;
+    for (const s of booking.sessions) {
+      const sMin = parseTimeToMinutes(s?.start_time);
+      const eMin = parseTimeToMinutes(s?.end_time);
+      if (sMin !== null && eMin !== null) {
+        total += eMin > sMin ? (eMin - sMin) : (eMin + 1440 - sMin);
+        validCount += 1;
+      }
+    }
+    if (validCount > 0 && total > 0) {
+      return total;
     }
   }
 
