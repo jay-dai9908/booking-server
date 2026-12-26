@@ -100,7 +100,7 @@ export default function SharedItemsSplitPanel({
         if (splitOption === 'include_paid') {
           return {
             ...a,
-            added_after_payment: true,
+            added_after_payment: Boolean(a.added_after_payment),
             include_paid: true,
             split_mode: 'proportional',
             split: { mode: 'proportional' },
@@ -110,7 +110,7 @@ export default function SharedItemsSplitPanel({
         if (splitOption === 'person') {
           return {
             ...a,
-            added_after_payment: true,
+            added_after_payment: Boolean(a.added_after_payment),
             include_paid: false,
             split_mode: 'person',
             split: { mode: 'person', person_no: Number(targetPersonNo) },
@@ -120,7 +120,7 @@ export default function SharedItemsSplitPanel({
         // unpaid_only (default)
         return {
           ...a,
-          added_after_payment: true,
+          added_after_payment: Boolean(a.added_after_payment),
           include_paid: false,
           split_mode: 'proportional',
           split: { mode: 'proportional' },
@@ -183,7 +183,7 @@ export default function SharedItemsSplitPanel({
         if (splitOption === 'include_paid') {
           return {
             ...a,
-            added_after_payment: true,
+            added_after_payment: Boolean(a.added_after_payment),
             include_paid: true,
             split_mode: 'proportional',
             split: { mode: 'proportional' },
@@ -193,7 +193,7 @@ export default function SharedItemsSplitPanel({
         if (splitOption === 'person') {
           return {
             ...a,
-            added_after_payment: true,
+            added_after_payment: Boolean(a.added_after_payment),
             include_paid: false,
             split_mode: 'person',
             split: { mode: 'person', person_no: Number(targetPersonNo) },
@@ -202,7 +202,7 @@ export default function SharedItemsSplitPanel({
         }
         return {
           ...a,
-          added_after_payment: true,
+          added_after_payment: Boolean(a.added_after_payment),
           include_paid: false,
           split_mode: 'proportional',
           split: { mode: 'proportional' },
