@@ -11,7 +11,6 @@
   "backend/src/controllers/passController.js": 1415,
   "backend/src/controllers/prepayController.js": 924,
   "backend/src/controllers/pricePeriodController.js": 1096,
-  "backend/src/controllers/reservationController.js": 3899,
   "backend/src/controllers/seatLayoutController.js": 1288,
   "backend/src/controllers/selfWorkController.js": 709,
   "backend/src/controllers/shopController.js": 1851,

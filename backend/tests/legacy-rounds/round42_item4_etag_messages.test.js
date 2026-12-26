@@ -191,10 +191,11 @@ test('Round 42 Item 4: getLive ETag excludes server_now, sets X-Server-Now on 30
 });
 
 test('Round 42 Item 4: adminCreateReservation and extendReservation contain no English error strings', () => {
-  const ctrlPath = path.resolve(__dirname, '../../src/controllers/reservationController.js');
-  const src = fs.readFileSync(ctrlPath, 'utf8');
+  const adminCreatePath = path.resolve(__dirname, '../../src/services/booking/adminCreateReservationService.js');
+  const adminSeatHelperPath = path.resolve(__dirname, '../../src/services/booking/adminCreateSeatHelper.js');
+  const extendPath = path.resolve(__dirname, '../../src/services/booking/reservationExtendService.js');
 
-  const extractFnBlock = (fnName) => {
+  const extractFnBlock = (src, fnName) => {
     const startIdx = src.indexOf(`export const ${fnName} =`);
     assert.ok(startIdx >= 0, `Could not find ${fnName}`);
     const nextExportIdx = src.indexOf('\nexport const ', startIdx + 20);
@@ -202,9 +203,15 @@ test('Round 42 Item 4: adminCreateReservation and extendReservation contain no E
   };
 
   const englishErrorRegex = /error\s*:\s*['"`][A-Za-z]/;
-  for (const fnName of ['adminCreateReservation', 'extendReservation']) {
-    const block = extractFnBlock(fnName);
-    const match = block.match(englishErrorRegex);
-    assert.equal(match, null, `Found English error string in ${fnName}: ${match?.[0]}`);
-  }
+  const adminCreateBlock = extractFnBlock(fs.readFileSync(adminCreatePath, 'utf8'), 'adminCreateReservation');
+  const adminCreateMatch = adminCreateBlock.match(englishErrorRegex);
+  assert.equal(adminCreateMatch, null, `Found English error string in adminCreateReservation: ${adminCreateMatch?.[0]}`);
+
+  const adminSeatHelperSrc = fs.readFileSync(adminSeatHelperPath, 'utf8');
+  const seatHelperMatch = adminSeatHelperSrc.match(englishErrorRegex);
+  assert.equal(seatHelperMatch, null, `Found English error string in adminCreateSeatHelper: ${seatHelperMatch?.[0]}`);
+
+  const extendBlock = extractFnBlock(fs.readFileSync(extendPath, 'utf8'), 'extendReservation');
+  const extendMatch = extendBlock.match(englishErrorRegex);
+  assert.equal(extendMatch, null, `Found English error string in extendReservation: ${extendMatch?.[0]}`);
 });
