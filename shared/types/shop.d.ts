@@ -91,6 +91,8 @@ export interface ShopOrder {
   remittance_reported_at: IsoDateString | null;
   payment_deadline: IsoDateString | null;
   auto_expire: boolean;
+  is_overdue?: boolean;
+  has_held_pool_account?: boolean;
   payment_status: ShopPaymentStatus;
   order_status: ShopOrderStatus;
   delivery_method: ShopDeliveryMethod;
@@ -112,6 +114,7 @@ export interface PaymentMethodBankAccount {
   bank_code?: string;
   bank_name?: string;
   account_number?: string;
+  account?: string;
   account_name?: string;
   label?: string;
   url?: string;
@@ -148,6 +151,17 @@ export interface OneTimeAccountPoolItem {
   created_at: IsoDateString;
 }
 
+export interface ShopBeadColorItem {
+  code: string;
+  series: string;
+  hex: string;
+  name?: string;
+  effect?: string;
+  subHex?: string;
+  gradient?: string | null;
+  is_available?: boolean;
+}
+
 export interface PublicPaymentMethodsResponse {
   payment_methods: PaymentMethodConfigItem[];
   pool_available_counts: Record<string, number>;
@@ -158,7 +172,7 @@ export interface PublicPaymentMethodsResponse {
   enable_shipping: boolean;
   shipping_fee: number;
   default_arrival_note: string;
-  bead_colors_json: Array<Record<string, unknown>>;
+  bead_colors_json: Array<ShopBeadColorItem | Record<string, unknown>>;
 }
 
 export interface CreateShopOrderItemInput {
@@ -180,8 +194,16 @@ export interface CreateShopOrderRequest {
 }
 
 export interface VerifyShopOrderPaymentRequest {
-  action: 'verify_deposit' | 'verify_full' | 'mark_unpaid' | string;
+  action?: 'verify_deposit' | 'verify_full' | 'mark_unpaid' | string;
   verified_amount?: number;
+  amount?: number;
+  method?: string;
+  cash_received?: number;
+  client_batch_id?: string;
+  is_full_payment?: boolean;
+  send_line_notification?: boolean;
+  no_payment_found?: boolean;
+  note?: string;
   admin_note?: string | null;
 }
 
@@ -210,12 +232,20 @@ export interface AdminUpdateShopOrderRequest {
 export interface AdminAccountPoolResponse {
   pool: OneTimeAccountPoolItem[];
   summary: {
-    total: number;
-    available: number;
-    assigned: number;
-    used: number;
-    void: number;
+    total?: number;
+    available?: number;
+    assigned?: number;
+    used?: number;
+    void?: number;
   };
+}
+
+export interface AdminShopOrdersResponse {
+  orders: ShopOrder[];
+  totalCount?: number;
+  page?: number;
+  totalPages?: number;
+  summary?: Record<string, unknown>;
 }
 
 export interface BatchImportAccountPoolRequest {
@@ -228,10 +258,10 @@ export interface BatchImportAccountPoolRequest {
 export interface UpdateShopGlobalSettingsRequest {
   shop_enabled?: boolean;
   show_shop_button?: boolean;
-  shop_deposit_deadline_days?: number;
+  shop_deposit_deadline_days?: number | string;
   shop_default_arrival_note?: string | null;
   shop_enable_shipping?: boolean;
-  shop_shipping_fee?: number;
+  shop_shipping_fee?: number | string;
   official_line_url?: string | null;
-  bead_colors_json?: Array<Record<string, unknown>>;
+  bead_colors_json?: Array<ShopBeadColorItem | Record<string, unknown>>;
 }

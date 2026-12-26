@@ -3,6 +3,7 @@ import type { MessageResponse } from '@shared/types/api.js';
 import type {
   AccountPoolStatus,
   AdminAccountPoolResponse,
+  AdminShopOrdersResponse,
   AdminUpdateShopOrderRequest,
   BatchImportAccountPoolRequest,
   CancelShopOrderRequest,
@@ -51,9 +52,9 @@ export async function getMyShopOrders(): Promise<ShopOrder[]> {
 }
 
 export async function getAdminShopOrders(
-  params?: Record<string, string | number | boolean>
-): Promise<{ orders: ShopOrder[]; summary?: Record<string, unknown> } | ShopOrder[]> {
-  const res = await api.get<{ orders: ShopOrder[]; summary?: Record<string, unknown> } | ShopOrder[]>(
+  params?: Record<string, string | number | boolean | undefined>
+): Promise<AdminShopOrdersResponse> {
+  const res = await api.get<AdminShopOrdersResponse>(
     '/shop/admin/orders',
     params ? { params } : undefined
   );
@@ -63,8 +64,8 @@ export async function getAdminShopOrders(
 export async function verifyAdminShopOrderPayment(
   orderId: number | string,
   payload: VerifyShopOrderPaymentRequest
-): Promise<Record<string, unknown>> {
-  const res = await api.patch<Record<string, unknown>>(
+): Promise<MessageResponse & Record<string, unknown>> {
+  const res = await api.patch<MessageResponse & Record<string, unknown>>(
     `/shop/admin/orders/${encodeURIComponent(String(orderId))}/verify-payment`,
     payload
   );
@@ -74,8 +75,8 @@ export async function verifyAdminShopOrderPayment(
 export async function collectAdminShopOrderBalance(
   orderId: number | string,
   payload: CollectShopOrderBalanceRequest
-): Promise<Record<string, unknown>> {
-  const res = await api.post<Record<string, unknown>>(
+): Promise<MessageResponse & Record<string, unknown>> {
+  const res = await api.post<MessageResponse & Record<string, unknown>>(
     `/shop/admin/orders/${encodeURIComponent(String(orderId))}/collect`,
     payload
   );
@@ -84,9 +85,9 @@ export async function collectAdminShopOrderBalance(
 
 export async function releaseAdminShopOrderPoolAccount(
   orderId: number | string,
-  payload?: { reason?: string }
-): Promise<Record<string, unknown>> {
-  const res = await api.post<Record<string, unknown>>(
+  payload?: { reason?: string; note?: string }
+): Promise<MessageResponse & Record<string, unknown>> {
+  const res = await api.post<MessageResponse & Record<string, unknown>>(
     `/shop/admin/orders/${encodeURIComponent(String(orderId))}/release-account`,
     payload || {}
   );
@@ -96,8 +97,8 @@ export async function releaseAdminShopOrderPoolAccount(
 export async function cancelAdminShopOrder(
   orderId: number | string,
   payload?: CancelShopOrderRequest
-): Promise<Record<string, unknown>> {
-  const res = await api.post<Record<string, unknown>>(
+): Promise<MessageResponse & Record<string, unknown>> {
+  const res = await api.post<MessageResponse & Record<string, unknown>>(
     `/shop/admin/orders/${encodeURIComponent(String(orderId))}/cancel`,
     payload || {}
   );
@@ -107,8 +108,8 @@ export async function cancelAdminShopOrder(
 export async function adminUpdateShopOrderRemittance(
   orderId: number | string,
   payload: { remittance_last5: string }
-): Promise<Record<string, unknown>> {
-  const res = await api.patch<Record<string, unknown>>(
+): Promise<MessageResponse & Record<string, unknown>> {
+  const res = await api.patch<MessageResponse & Record<string, unknown>>(
     `/shop/admin/orders/${encodeURIComponent(String(orderId))}/remittance`,
     payload
   );
@@ -118,8 +119,8 @@ export async function adminUpdateShopOrderRemittance(
 export async function updateAdminShopOrder(
   orderId: number | string,
   payload: AdminUpdateShopOrderRequest
-): Promise<Record<string, unknown>> {
-  const res = await api.patch<Record<string, unknown>>(
+): Promise<MessageResponse & Record<string, unknown>> {
+  const res = await api.patch<MessageResponse & Record<string, unknown>>(
     `/shop/admin/orders/${encodeURIComponent(String(orderId))}`,
     payload
   );
@@ -128,8 +129,11 @@ export async function updateAdminShopOrder(
 
 export async function notifyAdminShopOrderArrival(payload: {
   order_ids: number[];
-}): Promise<Record<string, unknown>> {
-  const res = await api.post<Record<string, unknown>>('/shop/admin/orders/notify-arrival', payload);
+}): Promise<MessageResponse & Record<string, unknown>> {
+  const res = await api.post<MessageResponse & Record<string, unknown>>(
+    '/shop/admin/orders/notify-arrival',
+    payload
+  );
   return res.data;
 }
 
@@ -211,4 +215,17 @@ export async function updateAdminShopProduct(
     payload
   );
   return res.data;
+}
+
+export interface GlobalPaymentMethodEntry {
+  key?: string;
+  code?: string;
+  label?: string;
+  name?: string;
+  enabled?: boolean;
+}
+
+export async function getShopGlobalPaymentMethods(): Promise<GlobalPaymentMethodEntry[]> {
+  const res = await api.get<{ payment_methods_json?: GlobalPaymentMethodEntry[] }>('/global-settings');
+  return Array.isArray(res.data?.payment_methods_json) ? res.data.payment_methods_json : [];
 }
