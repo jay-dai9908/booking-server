@@ -158,7 +158,7 @@ describe('Customer booking selection mode switching (Section 2.2)', () => {
   });
 
   test('7. Spec 2.7: CheckoutWorkbench collect modal title has thousand separator and subtitle has 位一起', () => {
-    const filePath = path.join(REPO_ROOT, 'frontend/src/components/admin/checkout/CheckoutWorkbench.jsx');
+    const filePath = path.join(REPO_ROOT, 'frontend/src/components/admin/checkout/CheckoutPaymentModals.tsx');
     const fileContent = fs.readFileSync(filePath, 'utf-8');
     assert.ok(!fileContent.includes('一併收款 NT${netDue}'), 'Must not use unformatted 一併收款 title');
     assert.ok(!fileContent.includes('位顧客 · 單號'), 'Must use "位一起 · BK-..." subtitle instead of "位顧客 · 單號"');

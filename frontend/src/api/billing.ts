@@ -146,3 +146,12 @@ export async function getBillingMemberPasses(
   );
   return res.data;
 }
+
+export async function queuePrintJob(payload: {
+  type: string;
+  booking_ref: string;
+  person_no?: number;
+}): Promise<Record<string, unknown>> {
+  const res = await api.post<Record<string, unknown>>('/print/jobs', payload);
+  return res.data;
+}

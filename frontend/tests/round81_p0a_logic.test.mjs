@@ -8,9 +8,17 @@ import { computeBill } from '../../shared/billing.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 test('P0 A-1/A-2/A-5 static prop-contract guards', () => {
-  const splitSrc = fs.readFileSync(path.join(ROOT, 'frontend/src/components/admin/checkout/SplitCollectView.jsx'), 'utf8');
-  assert.doesNotMatch(splitSrc, /<ReasonChips[\s\S]*?(reasons=|selected=|onSelect=)/, 'SplitCollectView ReasonChips must use presets/value/onChange');
-  assert.match(splitSrc, /data-testid="void-reason-input"/, 'SplitCollectView void modal must render void-reason-input');
+  const splitFiles = [
+    'frontend/src/components/admin/checkout/SplitCollectView.jsx',
+    'frontend/src/components/admin/checkout/SplitVoidModal.tsx',
+    'frontend/src/components/admin/checkout/SplitRefundModal.tsx'
+  ];
+  for (const rel of splitFiles) {
+    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.doesNotMatch(src, /<ReasonChips[\s\S]*?(reasons=|selected=|onSelect=)/, `${rel} ReasonChips must use presets/value/onChange`);
+  }
+  const splitVoidSrc = fs.readFileSync(path.join(ROOT, 'frontend/src/components/admin/checkout/SplitVoidModal.tsx'), 'utf8');
+  assert.match(splitVoidSrc, /data-testid="void-reason-input"/, 'SplitVoidModal void modal must render void-reason-input');
 
   const sharedPanelSrc = fs.readFileSync(path.join(ROOT, 'frontend/src/components/admin/checkout/SharedItemsSplitPanel.jsx'), 'utf8');
   assert.doesNotMatch(sharedPanelSrc, /added_after_payment:\s*true/, 'SharedItemsSplitPanel must preserve Boolean(a.added_after_payment)');

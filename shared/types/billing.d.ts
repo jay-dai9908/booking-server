@@ -116,22 +116,25 @@ export interface BillDraftPerson {
   person_no: number;
   mode?: EntryMode;
   hours_override?: number | null;
+  int_hours?: number | null;
+  overtime_chip?: number | null;
   addons?: BillAddonItem[];
+  promos?: BillOrderPromo[];
   adjust?: BillPersonAdjust | null;
 }
 
 export interface BillDraft {
-  version: 2;
+  version: number;
   persons: BillDraftPerson[];
   order_addons: BillAddonItem[];
   order_promos: BillOrderPromo[];
   manual_discount: BillManualDiscount | null;
   total_override: BillTotalOverride | null;
-  pending_supplements: BillPendingSupplement[];
+  pending_supplements?: BillPendingSupplement[];
   note: string;
   rev: number;
-  updated_at: IsoDateString;
-  updated_by: string;
+  updated_at?: IsoDateString | null;
+  updated_by?: string | null;
   split_mode: SplitMode;
 }
 
@@ -218,6 +221,8 @@ export interface ComputedPersonBill {
   seat_code?: string | null;
   label?: string;
   status?: string;
+  mode?: EntryMode;
+  hours_override?: number | null;
   is_paid: boolean;
   paid?: boolean;
   is_frozen: boolean;
@@ -240,23 +245,30 @@ export interface ComputedPersonBill {
 }
 
 export interface BillSummary {
-  regular_hours_total: number;
-  unlimited_pax_total: number;
+  regular_hours_total?: number;
+  unlimited_pax_total?: number;
   entry_total: number;
   board_total: number;
   addons_total: number;
-  discounts_total: number;
-  amount_due: number;
-  amount_received: number;
-  amount_remaining: number;
-  pass_value_total: number;
+  discounts_total?: number;
+  amount_due?: number;
+  amount_received?: number;
+  amount_remaining?: number;
+  pass_value_total?: number;
 }
 
 export interface ComputedBill {
   persons: ComputedPersonBill[];
-  summary: BillSummary;
-  status: BillingStatusInfo;
-  pending_supplements: BillPendingSupplement[];
+  summary?: BillSummary;
+  order_summary?: {
+    entry_total?: number;
+    board_total?: number;
+    addon_total?: number;
+  };
+  order_addons?: BillAddonItem[];
+  total_amount?: number;
+  status?: BillingStatusInfo;
+  pending_supplements?: BillPendingSupplement[];
 }
 
 export interface PaymentPassTenderJson {
@@ -284,6 +296,7 @@ export interface PaymentRecord {
   source_ref?: string | null;
   kind: PaymentKind;
   status: PaymentRecordStatus;
+  can_void?: boolean;
   method: PaymentMethodKey;
   amount: number;
   waived_amount?: number | null;
@@ -309,6 +322,7 @@ export interface BillingPricingSnapshot {
   unlimited: number;
   allow_unlimited: boolean;
   day_type?: string;
+  is_weekend?: boolean;
   board_swap_grace_minutes?: number;
 }
 
@@ -354,6 +368,14 @@ export interface BillingDetailsResponse {
   server_now: IsoDateString;
   booking: Record<string, unknown>;
   pricing: BillingPricingSnapshot;
+  rules?: Record<string, unknown>;
+  discountConfig?: Record<string, unknown>;
+  billInput?: Record<string, unknown>;
+  printer?: {
+    online: boolean;
+    state: string;
+    label: string;
+  };
   draft: BillDraft;
   persons: ComputedPersonBill[];
   boards: ComputedBoardUnit[];
@@ -362,6 +384,7 @@ export interface BillingDetailsResponse {
   quick_promos: QuickPromoItem[];
   bill: ComputedBill;
   status: BillingStatusInfo;
+  message?: string;
 }
 
 export interface SaveDraftRequest {
@@ -402,12 +425,13 @@ export interface PassQuoteResponse {
   success: boolean;
   server_now: IsoDateString;
   total_due?: number;
+  net_due?: number;
+  total_discount?: number;
   pass_value?: number;
   cash_due?: number;
-  tenders?: unknown[];
+  tenders?: Array<{ user_pass_id?: number; person_no?: number; plan_name?: string; value?: number; [key: string]: unknown }>;
   [key: string]: unknown;
 }
-
 export interface CollectPaymentRequest {
   person_nos: number[];
   method: PaymentMethodKey;
@@ -418,51 +442,47 @@ export interface CollectPaymentRequest {
   reason?: string | null;
   base_rev?: number;
   expected_amount?: number;
+  expected_net_amount?: number;
+  print?: boolean;
   client_batch_id?: string;
 }
-
 export interface SupplementPaymentRequest {
   person_nos?: number[];
+  person_no?: number;
   method: PaymentMethodKey;
   amount?: number;
   cash_received?: number | null;
   pending_items?: BillPendingSupplement[];
+  items?: Array<Record<string, unknown>>;
   note?: string | null;
   reason?: string | null;
   base_rev?: number;
+  client_batch_id?: string;
+  print?: boolean;
 }
-
 export interface RefundPaymentRequest {
   person_nos?: number[];
   person_no?: number;
   method: PaymentMethodKey;
   amount?: number;
   related_payment_id?: number;
+  payment_id?: number;
   restored_units?: number;
   reason: string;
   note?: string | null;
+  client_batch_id?: string;
+  print?: boolean;
 }
-
-export interface WaivePaymentRequest {
-  person_nos: number[];
-  reason: string;
-  note?: string | null;
-  base_rev?: number;
-}
-
-export interface VoidPaymentRequest {
-  reason: string;
-}
-
-export interface MarkUnpaidRequest {
-  reason: string;
-}
-
+export interface WaivePaymentRequest { person_nos: number[]; reason: string; note?: string | null; base_rev?: number; }
+export interface VoidPaymentRequest { reason: string; }
+export interface MarkUnpaidRequest { reason: string; }
 export interface PaymentMutationResponse {
   success: boolean;
   booking_ref?: string;
   server_now: IsoDateString;
   bill?: ComputedBill;
+  status?: BillingStatusInfo;
+  message?: string;
   payment?: PaymentRecord;
   payments?: PaymentRecord[];
   draft?: BillDraft;
@@ -470,8 +490,4 @@ export interface PaymentMutationResponse {
   print_jobs?: Array<Record<string, unknown>>;
   [key: string]: unknown;
 }
-
-export interface MemberPassesResponse {
-  server_now: IsoDateString;
-  passes: MemberPassForBilling[];
-}
+export interface MemberPassesResponse { server_now: IsoDateString; passes: MemberPassForBilling[]; }

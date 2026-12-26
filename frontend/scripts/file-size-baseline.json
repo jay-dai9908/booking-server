@@ -26,8 +26,6 @@
   "backend/src/services/selfService/prepayService.js": 1285,
   "backend/src/utils/lineMessaging.js": 2173,
   "frontend/src/components/admin/AdminLoginGuardCard.jsx": 608,
-  "frontend/src/components/admin/checkout/CheckoutWorkbench.jsx": 3126,
-  "frontend/src/components/admin/checkout/SplitCollectView.jsx": 1667,
   "frontend/src/components/admin/floor/CheckInPanel.jsx": 651,
   "frontend/src/components/admin/floor/FloorPlan.jsx": 540,
   "frontend/src/components/admin/floor/SeatActionPanel.jsx": 776,
