@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/sync-db-schema.mjs && npm run lint && vite build",
+    "build": "npm run lint && vite build",
     "lint": "node scripts/check-secrets.mjs && eslint . --ext .js,.jsx",
     "preview": "vite preview",
     "test:e2e": "node tests/acceptance.spec.js",
