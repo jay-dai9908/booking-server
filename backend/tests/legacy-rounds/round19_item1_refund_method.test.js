@@ -41,13 +41,16 @@ test('Round 19 Item 1: Refund payment method preserves cash closing expected_cas
   const todayStr = toTaipeiDateString(new Date());
   const sessionDate = dateOnly(todayStr);
 
-  // Ensure GlobalSetting has default float_amount 2000 and valid pricing
+  // Ensure GlobalSetting has default float_amount 2000 and valid pricing (weekday & weekend)
+  const origGlobalSetting = await prisma.globalSetting.findUnique({ where: { id: 1 } });
   await prisma.globalSetting.upsert({
     where: { id: 1 },
     update: {
       cash_float_amount: 2000,
       weekday_hourly_price: 150,
       weekday_unlimited_price: 750,
+      weekend_hourly_price: 150,
+      weekend_unlimited_price: 750,
       payment_methods_json: [
         { key: 'cash', label: '現金', enabled: true },
         { key: 'linepay', label: 'LINE Pay', enabled: true },
@@ -60,6 +63,8 @@ test('Round 19 Item 1: Refund payment method preserves cash closing expected_cas
       cash_float_amount: 2000,
       weekday_hourly_price: 150,
       weekday_unlimited_price: 750,
+      weekend_hourly_price: 150,
+      weekend_unlimited_price: 750,
       payment_methods_json: [
         { key: 'cash', label: '現金', enabled: true },
         { key: 'linepay', label: 'LINE Pay', enabled: true },
@@ -125,6 +130,19 @@ test('Round 19 Item 1: Refund payment method preserves cash closing expected_cas
     await prisma.reservation.deleteMany({ where: { id: reservation.id } }).catch(() => {});
     await prisma.user.deleteMany({ where: { id: testUser.id } }).catch(() => {});
     await prisma.session.deleteMany({ where: { id: session.id } }).catch(() => {});
+    if (origGlobalSetting) {
+      await prisma.globalSetting.update({
+        where: { id: 1 },
+        data: {
+          cash_float_amount: origGlobalSetting.cash_float_amount,
+          weekday_hourly_price: origGlobalSetting.weekday_hourly_price,
+          weekday_unlimited_price: origGlobalSetting.weekday_unlimited_price,
+          weekend_hourly_price: origGlobalSetting.weekend_hourly_price,
+          weekend_unlimited_price: origGlobalSetting.weekend_unlimited_price,
+          payment_methods_json: origGlobalSetting.payment_methods_json
+        }
+      }).catch(() => {});
+    }
   };
 
   t.after(cleanup);

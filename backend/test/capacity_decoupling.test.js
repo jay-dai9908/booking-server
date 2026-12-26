@@ -6,7 +6,13 @@ import { createBulkSessions } from '../src/controllers/sessionController.js';
 import { createReservation, adminCreateReservation, extendReservation } from '../src/controllers/reservationController.js';
 import { addPerson } from '../src/controllers/floorController.js';
 import { getGlobalSetting, updateGlobalSetting } from '../src/controllers/dailySettingController.js';
-import { dateOnly } from '../../shared/time.js';
+import { dateOnly, toTaipeiDateString } from '../../shared/time.js';
+
+function addDaysYmd(ymd, days) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
 
 function createMockReqRes({ body = {}, params = {}, query = {}, user = { name: '店長', id: 1, isSuperAdmin: true, permissions: ['all'] } }) {
   const req = { body, params, query, user, headers: {} };
@@ -86,8 +92,15 @@ async function createTestLayoutWithSeats(name, status, effectiveFrom, seatCount,
 
 test('Capacity Decoupling Acceptance Tests', async (t) => {
   const TS = Date.now();
-  const testDate = dateOnly('2026-12-15');
+  const baseYmd = toTaipeiDateString(new Date());
+  const d1 = addDaysYmd(baseYmd, 10);
+  const d2 = addDaysYmd(baseYmd, 11);
+  const d3 = addDaysYmd(baseYmd, 13);
+  const d4 = addDaysYmd(baseYmd, 15);
+  const d5 = addDaysYmd(baseYmd, 17);
+  const testDate = dateOnly(d1);
 
+  try {
   // Setup GlobalSetting
   await prisma.globalSetting.upsert({
     where: { id: 1 },
@@ -119,7 +132,7 @@ test('Capacity Decoupling Acceptance Tests', async (t) => {
     // 2a: With max_capacity: 14
     const bulk1 = createMockReqRes({
       body: {
-        session_dates: ['2026-12-16'],
+        session_dates: [d2],
         start_time: '10:00',
         end_time: '11:00',
         max_capacity: 14
@@ -128,14 +141,14 @@ test('Capacity Decoupling Acceptance Tests', async (t) => {
     await createBulkSessions(bulk1.req, bulk1.res);
     assert.equal(bulk1.res.getStatusCode(), 201);
     const s1 = await prisma.session.findFirst({
-      where: { session_date: dateOnly('2026-12-16'), start_time: '10:00' }
+      where: { session_date: dateOnly(d2), start_time: '10:00' }
     });
     assert.equal(s1.max_capacity, 14, 'Provided max_capacity: 14 must be applied');
 
     // 2b: Without max_capacity -> global default (16)
     const bulk2 = createMockReqRes({
       body: {
-        session_dates: ['2026-12-16'],
+        session_dates: [d2],
         start_time: '11:00',
         end_time: '12:00'
       }
@@ -143,7 +156,7 @@ test('Capacity Decoupling Acceptance Tests', async (t) => {
     await createBulkSessions(bulk2.req, bulk2.res);
     assert.equal(bulk2.res.getStatusCode(), 201);
     const s2 = await prisma.session.findFirst({
-      where: { session_date: dateOnly('2026-12-16'), start_time: '11:00' }
+      where: { session_date: dateOnly(d2), start_time: '11:00' }
     });
     assert.equal(s2.max_capacity, 16, 'When max_capacity is omitted, global default 16 must be applied');
   });
@@ -163,7 +176,7 @@ test('Capacity Decoupling Acceptance Tests', async (t) => {
     // Publish this layout
     const pubRes = createMockReqRes({
       params: { id: layout.id },
-      body: { effective_from: '2026-12-15', confirm: true }
+      body: { effective_from: d1, confirm: true }
     });
     await publishLayout(pubRes.req, pubRes.res);
     assert.equal(pubRes.res.getStatusCode(), 200);
@@ -175,7 +188,7 @@ test('Capacity Decoupling Acceptance Tests', async (t) => {
 
   // Acceptance 4: Over capacity separation between online and admin
   await t.test('4. 某時段已經有 14 位線上預約、上限 14、座位 20：顧客被擋下 (409)，現場加人排到空座，店員替已有訂單加 1 人成功', async () => {
-    const slotDate = dateOnly('2026-12-18');
+    const slotDate = dateOnly(d3);
 
     // Create session with max_capacity: 14
     const session = await prisma.session.upsert({
@@ -334,7 +347,7 @@ test('Capacity Decoupling Acceptance Tests', async (t) => {
 
   // Acceptance 5: previewPublish counts sessions whose max_capacity > new layout capacity
   await t.test('5. 發布預覽時，計算未來時段可預約人數大於新座位數的時段數量，但不擋發布', async () => {
-    const previewDate = dateOnly('2026-12-20');
+    const previewDate = dateOnly(d4);
     // Create 3 sessions with max_capacity = 16
     for (let h = 10; h < 13; h++) {
       await prisma.session.upsert({
@@ -349,7 +362,7 @@ test('Capacity Decoupling Acceptance Tests', async (t) => {
 
     const prevRes = createMockReqRes({
       params: { id: draft12.id },
-      body: { effective_from: '2026-12-20' }
+      body: { effective_from: d4 }
     });
     await previewPublish(prevRes.req, prevRes.res);
     assert.equal(prevRes.res.getStatusCode(), 200);
@@ -360,7 +373,7 @@ test('Capacity Decoupling Acceptance Tests', async (t) => {
     // Publishing should still succeed without blocking
     const pubRes = createMockReqRes({
       params: { id: draft12.id },
-      body: { effective_from: '2026-12-20', confirm: true }
+      body: { effective_from: d4, confirm: true }
     });
     await publishLayout(pubRes.req, pubRes.res);
     assert.equal(pubRes.res.getStatusCode(), 200);
@@ -368,12 +381,12 @@ test('Capacity Decoupling Acceptance Tests', async (t) => {
 
   // Acceptance 6: Edge cases - invalid capacity fallback, getSessions fields, force addPerson, and force_wait extension
   await t.test('6. 邊界測試：無效容量退回全域設定、getSessions 雙重剩餘數字、加人 force 旁路、加時 force_wait', async () => {
-    const edgeDate = dateOnly('2026-12-22');
+    const edgeDate = dateOnly(d5);
 
     // 6a. createBulkSessions with invalid max_capacity ('abc') falls back to default (16)
     const bulkInvalid = createMockReqRes({
       body: {
-        session_dates: ['2026-12-22'],
+        session_dates: [d5],
         start_time: '18:00',
         end_time: '19:00',
         max_capacity: 'invalid_number'
@@ -388,7 +401,7 @@ test('Capacity Decoupling Acceptance Tests', async (t) => {
 
     // 6b. getSessions returns both online remaining_capacity and physical remaining_seats & total_seats
     const { getSessions } = await import('../src/controllers/sessionController.js');
-    const getSessRes = createMockReqRes({ query: { date: '2026-12-22' } });
+    const getSessRes = createMockReqRes({ query: { date: d5 } });
     await getSessions(getSessRes.req, getSessRes.res);
     assert.equal(getSessRes.res.getStatusCode(), 200);
     const sessList = getSessRes.res.getResponseData();
@@ -507,44 +520,46 @@ test('Capacity Decoupling Acceptance Tests', async (t) => {
     assert.ok(waitResRecord.assigned_seats.every(s => s.startsWith('WAIT-')), 'All assigned seats must be WAIT-');
   });
 
-  // Cleanup test data created
-  const testDates = [
-    dateOnly('2026-12-15'),
-    dateOnly('2026-12-16'),
-    dateOnly('2026-12-18'),
-    dateOnly('2026-12-20'),
-    dateOnly('2026-12-22')
-  ];
-  const testSessions = await prisma.session.findMany({
-    where: { session_date: { in: testDates } },
-    select: { id: true }
-  });
-  const testSessionIds = testSessions.map(s => s.id);
-  const testReservations = await prisma.reservation.findMany({
-    where: { session_id: { in: testSessionIds } },
-    select: { booking_ref: true }
-  });
-  const testRefs = testReservations.map(r => r.booking_ref);
+  } finally {
+    // Cleanup test data created
+    const testDates = [
+      dateOnly(d1),
+      dateOnly(d2),
+      dateOnly(d3),
+      dateOnly(d4),
+      dateOnly(d5)
+    ];
+    const testSessions = await prisma.session.findMany({
+      where: { session_date: { in: testDates } },
+      select: { id: true }
+    });
+    const testSessionIds = testSessions.map(s => s.id);
+    const testReservations = await prisma.reservation.findMany({
+      where: { session_id: { in: testSessionIds } },
+      select: { booking_ref: true }
+    });
+    const testRefs = testReservations.map(r => r.booking_ref);
 
-  await prisma.bookingPerson.deleteMany({
-    where: { booking_ref: { in: testRefs } }
-  });
-  await prisma.reservation.deleteMany({
-    where: { session_id: { in: testSessionIds } }
-  });
-  await prisma.session.deleteMany({
-    where: { id: { in: testSessionIds } }
-  });
+    await prisma.bookingPerson.deleteMany({
+      where: { booking_ref: { in: testRefs } }
+    });
+    await prisma.reservation.deleteMany({
+      where: { session_id: { in: testSessionIds } }
+    });
+    await prisma.session.deleteMany({
+      where: { id: { in: testSessionIds } }
+    });
 
-  const layouts = await prisma.seatLayout.findMany({ where: { name: { contains: `${TS}` } }, select: { id: true } });
-  const layoutIds = layouts.map(l => l.id);
-  if (layoutIds.length > 0) {
-    await prisma.seat.deleteMany({ where: { layout_id: { in: layoutIds } } });
-    await prisma.seatTable.deleteMany({ where: { layout_id: { in: layoutIds } } });
-    await prisma.seatZone.deleteMany({ where: { layout_id: { in: layoutIds } } });
-    await prisma.seatLayout.deleteMany({ where: { id: { in: layoutIds } } });
+    const layouts = await prisma.seatLayout.findMany({ where: { name: { contains: `${TS}` } }, select: { id: true } });
+    const layoutIds = layouts.map(l => l.id);
+    if (layoutIds.length > 0) {
+      await prisma.seat.deleteMany({ where: { layout_id: { in: layoutIds } } });
+      await prisma.seatTable.deleteMany({ where: { layout_id: { in: layoutIds } } });
+      await prisma.seatZone.deleteMany({ where: { layout_id: { in: layoutIds } } });
+      await prisma.seatLayout.deleteMany({ where: { id: { in: layoutIds } } });
+    }
+    await prisma.user.deleteMany({
+      where: { line_user_id: { contains: `${TS}` } }
+    });
   }
-  await prisma.user.deleteMany({
-    where: { line_user_id: { contains: `${TS}` } }
-  });
 });

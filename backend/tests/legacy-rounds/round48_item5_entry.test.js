@@ -119,7 +119,8 @@ test('Round 48 Item 5: GET /api/reservations/:ref/entry returns dynamic early_mi
       kioskSetting: { findUnique: async () => ({ id: 1, early_minutes: 45, after_close_minutes: 60 }) },
       session: { findMany: async () => [] },
       globalSetting: { findUnique: async () => ({ seat_layout_enabled: false }) },
-      bookingEquipment: { findMany: async () => [] }
+      bookingEquipment: { findMany: async () => [] },
+      bookingPerson: { findMany: async () => [] }
     };
     const emptyDayPass = await getReservationEntryPass(mockDb, { bookingRef: ref, userId: customer.id });
     assert.equal(emptyDayPass.until, null);
