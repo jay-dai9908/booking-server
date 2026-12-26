@@ -29,6 +29,9 @@ model User {
   user_passes              UserPass[]
   bind_requests_as_new     MemberBindRequest[] @relation("BindNewUser")
   bind_requests_as_manual  MemberBindRequest[] @relation("BindManualUser")
+
+  @@index([phone])
+  @@index([merged_into_user_id])
 }
 
 model MemberBindRequest {
@@ -131,6 +134,12 @@ model Reservation {
 
   session        Session  @relation(fields: [session_id], references: [id])
   user           User     @relation(fields: [user_id], references: [id])
+
+  @@index([booking_ref])
+  @@index([session_id, status, archived_at])
+  @@index([user_id, created_at(sort: Desc)])
+  @@index([status, billing_status, is_paid])
+  @@index([created_at(sort: Desc)])
 }
 
 model DailySetting {
@@ -333,6 +342,8 @@ model BookingEquipment {
 
   @@index([booking_ref])
   @@index([unit_group])
+  @@index([person_id])
+  @@index([equipment_id, ended_reason])
 }
 
 model BoardPause {
@@ -431,6 +442,9 @@ model OneTimeAccountPool {
   assigned_at         DateTime?
   verified_at         DateTime?
   created_at          DateTime  @default(now())
+
+  @@index([payment_method_code, status, id])
+  @@index([assigned_order_ref, status])
 }
 
 model Product {
@@ -492,6 +506,9 @@ model ProductOrder {
 
   items                  ProductOrderItem[]
   user                   User      @relation(fields: [user_id], references: [id])
+
+  @@index([user_id, created_at(sort: Desc)])
+  @@index([order_status, payment_status, payment_deadline])
 }
 
 model ProductOrderItem {
@@ -559,6 +576,9 @@ model UserPass {
 
   user                   User      @relation(fields: [user_id], references: [id])
   plan                   PassPlan  @relation(fields: [plan_id], references: [id])
+
+  @@index([user_id, status, expires_at])
+  @@index([status, expires_at])
 }
 
 // -------------------------------------------------------------
@@ -726,6 +746,8 @@ model Payment {
   @@index([batch_no])
   @@index([client_batch_id])
   @@index([source, created_at])
+  @@index([source_ref])
+  @@index([status, source, method, booking_ref])
 }
 
 // -------------------------------------------------------------
@@ -970,6 +992,7 @@ model KioskAccessLog {
   @@unique([device_id, event_id])
   @@index([at])
   @@index([booking_ref])
+  @@index([method, at])
 }
 
 // -------------------------------------------------------------
