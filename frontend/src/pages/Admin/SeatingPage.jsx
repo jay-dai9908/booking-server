@@ -3120,12 +3120,13 @@ export default function SeatingPage() {
           setSeatActionTarget(null);
           handleTimerAction(bRef, personNos, action);
         }}
-        onMoveSeat={({ booking, fromSeat, personNo }) => {
+        onMoveSeat={({ booking, fromSeat, personNo, isSeatAssign }) => {
           setSeatActionTarget(null);
           setMoveSeatModalTarget({
             booking,
             fromSeat,
-            personNo
+            personNo,
+            isSeatAssign: Boolean(isSeatAssign)
           });
         }}
         onMoveToWait={(booking, fromSeat) => {
@@ -3209,9 +3210,9 @@ export default function SeatingPage() {
           setSelectedTableForPanel(null);
           setSeatActionTarget({ seat, seatInfo, booking });
         }}
-        onMoveSeat={({ booking, fromSeat, personNo }) => {
+        onMoveSeat={({ booking, fromSeat, personNo, isSeatAssign }) => {
           setSelectedTableForPanel(null);
-          setMoveSeatModalTarget({ booking, fromSeat, personNo });
+          setMoveSeatModalTarget({ booking, fromSeat, personNo, isSeatAssign: Boolean(isSeatAssign) });
         }}
         onSwapBoard={({ booking, personNo, seatCode }) => {
           setSelectedTableForPanel(null);

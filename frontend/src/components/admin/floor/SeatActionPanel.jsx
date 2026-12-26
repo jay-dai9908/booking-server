@@ -439,7 +439,14 @@ export default function SeatActionPanel({
                       disabled={floorOffline}
                       title={floorOffline ? offlineReason : undefined}
                       onClick={() => {
-                        if (onMoveSeat && gBooking) onMoveSeat(gBooking, seat.code, cg.personNo);
+                        if (onMoveSeat && gBooking) {
+                          onMoveSeat({
+                            booking: gBooking,
+                            fromSeat: seat.code,
+                            personNo: cg.personNo,
+                            isSeatAssign: false
+                          });
+                        }
                       }}
                       className="px-2 py-1 rounded-lg bg-sg-paper border border-sg-line text-[11px] font-bold text-sg-ink hover:border-sg-brown cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
