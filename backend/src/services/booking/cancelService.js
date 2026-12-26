@@ -26,6 +26,63 @@ export function formatSessionsToTimeRange(sessions) {
   return blocks.map((b) => `${b.start_time} - ${b.end_time}`).join(', ');
 }
 
+async function voidValidPaymentsAndRestorePassesTx(tx, {
+  booking_ref,
+  validPayments,
+  cancelActor,
+  cancelDeviceLabel,
+  cancelReason
+}) {
+  if (!Array.isArray(validPayments) || validPayments.length === 0) return;
+  const nowVoid = new Date();
+  for (const vp of validPayments) {
+    await tx.payment.update({
+      where: { id: vp.id },
+      data: {
+        status: 'voided',
+        voided_at: nowVoid,
+        voided_by_name: cancelActor,
+        void_reason: cancelReason
+      }
+    });
+    if (vp.method === 'pass' && Array.isArray(vp.pass_json)) {
+      for (const pj of vp.pass_json) {
+        if (pj?.user_pass_id) {
+          await restorePass(tx, {
+            user_pass_id: Number(pj.user_pass_id),
+            units: Number(pj.units) || 1,
+            booking_ref,
+            payment_no: vp.payment_no,
+            person_no: pj.person_no ?? null,
+            staff_name: cancelActor
+          });
+          await auditLog(tx, {
+            booking_ref,
+            event_type: 'pass_restored',
+            category: 'pass',
+            summary: `卡券退回（取消預約）· ${pj.plan_name || '計次卡'} · ${pj.units || 1} 次`,
+            payment_id: vp.id,
+            staff_name: cancelActor,
+            device_label: cancelDeviceLabel
+          });
+        }
+      }
+    }
+    await auditLog(tx, {
+      booking_ref,
+      event_type: 'payment_voided',
+      category: 'payment',
+      summary: `作廢收款（取消預約）· ${vp.payment_no}`,
+      amount: -(vp.amount || 0),
+      reason: cancelReason,
+      payment_id: vp.id,
+      staff_name: cancelActor,
+      device_label: cancelDeviceLabel
+    });
+  }
+  await refreshBillingCache(tx, booking_ref);
+}
+
 /**
  * 在呼叫端的資料庫交易 (tx) 內執行預約取消的核心邏輯。
  * `suppressAutoNotify: true` 時回傳旗標讓呼叫端跳過預設自動取消通知（如臨時公休批次通知）。
@@ -157,53 +214,13 @@ export async function cancelBooking(
       const validPayments = await tx.payment.findMany({
         where: { booking_ref, status: 'valid' }
       });
-      const nowVoid = new Date();
-      for (const vp of validPayments) {
-        await tx.payment.update({
-          where: { id: vp.id },
-          data: {
-            status: 'voided',
-            voided_at: nowVoid,
-            voided_by_name: cancelActor,
-            void_reason: cancelReason
-          }
-        });
-        if (vp.method === 'pass' && Array.isArray(vp.pass_json)) {
-          for (const pj of vp.pass_json) {
-            if (pj?.user_pass_id) {
-              await restorePass(tx, {
-                user_pass_id: Number(pj.user_pass_id),
-                units: Number(pj.units) || 1,
-                booking_ref,
-                payment_no: vp.payment_no,
-                person_no: pj.person_no ?? null,
-                staff_name: cancelActor
-              });
-              await auditLog(tx, {
-                booking_ref,
-                event_type: 'pass_restored',
-                category: 'pass',
-                summary: `卡券退回（取消預約）· ${pj.plan_name || '計次卡'} · ${pj.units || 1} 次`,
-                payment_id: vp.id,
-                staff_name: cancelActor,
-                device_label: cancelDeviceLabel
-              });
-            }
-          }
-        }
-        await auditLog(tx, {
-          booking_ref,
-          event_type: 'payment_voided',
-          category: 'payment',
-          summary: `作廢收款（取消預約）· ${vp.payment_no}`,
-          amount: -(vp.amount || 0),
-          reason: cancelReason,
-          payment_id: vp.id,
-          staff_name: cancelActor,
-          device_label: cancelDeviceLabel
-        });
-      }
-      await refreshBillingCache(tx, booking_ref);
+      await voidValidPaymentsAndRestorePassesTx(tx, {
+        booking_ref,
+        validPayments,
+        cancelActor,
+        cancelDeviceLabel,
+        cancelReason
+      });
     } else {
       if (lockedPrepay.assigned_pool_account && lockedPrepay.status === 'pending_payment') {
         await releasePoolAccount(tx, {
@@ -245,6 +262,30 @@ export async function cancelBooking(
       where: { booking_ref },
       data: { status: 'cancelled' }
     });
+  }
+
+  // 拍板②：管理員帶 confirmPaidCancel: true 強制取消時（含一般日與半自助日），
+  // 一律自動退回剩餘 valid 之 method:'pass' 卡券額度並作廢 kind:'waive' 等 POS 付款（AccountingEvent 維持 append-only）
+  if (isAdmin && confirmPaidCancel) {
+    const remainingPassOrWaivePayments = await tx.payment.findMany({
+      where: {
+        booking_ref,
+        status: 'valid',
+        OR: [
+          { method: 'pass' },
+          { kind: 'waive' }
+        ]
+      }
+    });
+    if (remainingPassOrWaivePayments.length > 0) {
+      await voidValidPaymentsAndRestorePassesTx(tx, {
+        booking_ref,
+        validPayments: remainingPassOrWaivePayments,
+        cancelActor: effectiveOperatorName,
+        cancelDeviceLabel: '後台強制取消',
+        cancelReason: reason ? `管理員強制取消：${reason}` : '管理員強制取消（自動退券／作廢免收）'
+      });
+    }
   }
 
   const cancelledRes = await tx.reservation.updateMany({

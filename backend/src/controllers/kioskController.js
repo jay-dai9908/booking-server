@@ -771,6 +771,7 @@ export const uploadFirmwareHandler = async (req, res) => {
     const kioskSetting = await ensureKioskSettingRow(prisma);
     const targetId = kioskSetting.fw_target_id;
     const allFirmwares = await prisma.kioskFirmware.findMany({
+      select: { id: true },
       orderBy: { created_at: 'desc' }
     });
 

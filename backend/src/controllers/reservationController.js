@@ -3562,38 +3562,56 @@ export const updatePaymentStatus = async (req, res) => {
 
 export const updateAmount = async (req, res) => {
   const { booking_ref } = req.params;
-  const { total_amount, reason } = req.body;
+  const { total_amount, reason, expected_rev, base_rev } = req.body;
   const deviceInfo = getAdminDeviceInfo(req);
 
   if (total_amount === undefined || isNaN(parseInt(total_amount, 10))) {
     return res.status(400).json({ error: 'Valid total_amount is required' });
   }
 
+  const parsedAmount = parseInt(total_amount, 10);
+  const callerBaseRev = expected_rev !== undefined ? expected_rev : base_rev;
+
   try {
-    const billData = await getBookingBill(booking_ref);
-    if (billData.status.code === 'paid' || billData.status.code === 'waived') {
-      return res.status(409).json({ error: '已結清的訂單請用補收或退款' });
-    }
+    const newBill = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${booking_ref}))`;
+      const billData = await getBookingBill(booking_ref, tx);
+      if (billData.status.code === 'paid' || billData.status.code === 'waived') {
+        throw { status: 409, message: '已結清的訂單請用補收或退款' };
+      }
 
-    const draft = billData.draft || {};
-    draft.total_override = {
-      amount: parseInt(total_amount, 10),
-      reason: reason ? String(reason).trim() : '金額手動調整'
-    };
+      const draft = { ...(billData.draft || {}) };
+      draft.total_override = {
+        amount: parsedAmount,
+        reason: reason ? String(reason).trim() : '金額手動調整'
+      };
 
-    const newBill = await saveDraft(
-      booking_ref,
-      draft.rev,
-      draft,
-      req.user?.name || '管理員',
-      req.user?.id || null,
-      deviceInfo
-    );
+      const targetBaseRev = callerBaseRev !== undefined && callerBaseRev !== null
+        ? Number(callerBaseRev)
+        : draft.rev;
 
-    return res.json({ message: 'Amount updated successfully', total_amount: parseInt(total_amount, 10), bill: newBill });
+      return await saveDraft(
+        booking_ref,
+        targetBaseRev,
+        draft,
+        req.user?.name || '管理員',
+        req.user?.id || null,
+        deviceInfo,
+        tx
+      );
+    });
+
+    return res.json({ message: 'Amount updated successfully', total_amount: parsedAmount, bill: newBill });
   } catch (error) {
     console.error('Error updating amount:', error);
-    if (error.status) return res.status(error.status).json({ error: error.message });
+    if (error.status) {
+      return res.status(error.status).json({
+        error: error.message,
+        ...(error.code ? { code: error.code } : {}),
+        ...(error.rev !== undefined ? { rev: error.rev } : {}),
+        ...(error.current_draft ? { current_draft: error.current_draft } : {})
+      });
+    }
     return res.status(500).json({ error: 'Failed to update amount' });
   }
 };

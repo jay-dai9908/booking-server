@@ -1781,11 +1781,6 @@ async function resolveFloorDayEquipmentContext(tx, sessionDate, bookingIsSelfSer
 }
 
 async function applySwapBoardTx(tx, { booking_ref, unit_group, to_equipment_id, boundary_at, now }) {
-  const targetConfig = await tx.equipmentConfig.findUnique({
-    where: { id: to_equipment_id }
-  });
-  if (!targetConfig) throw { status: 404, message: '找不到目標尺寸' };
-
   const segments = await tx.bookingEquipment.findMany({
     where: { booking_ref, unit_group },
     orderBy: { segment_no: 'asc' }
@@ -1798,6 +1793,19 @@ async function applySwapBoardTx(tx, { booking_ref, unit_group, to_equipment_id, 
     include: { session: true },
     orderBy: { session: { start_time: 'asc' } }
   });
+
+  const lockDateStr = toTaipeiDateString(bookingReservations[0]?.session?.session_date || now || new Date());
+  await lockDaySessionsAndSeats(tx, lockDateStr);
+
+  const equipIdsToLock = Array.from(new Set([activeSeg.equipment_id, to_equipment_id].filter(Boolean))).sort();
+  if (equipIdsToLock.length > 0) {
+    await tx.$queryRaw`SELECT id FROM "EquipmentConfig" WHERE id = ANY(${equipIdsToLock}::text[]) FOR UPDATE`;
+  }
+
+  const targetConfig = await tx.equipmentConfig.findUnique({
+    where: { id: to_equipment_id }
+  });
+  if (!targetConfig) throw { status: 404, message: '找不到目標尺寸' };
 
   const { segStartMs, coveredSessions, sessionDate } = await resolveBoardSegStartMs(tx, activeSeg, bookingReservations);
   const globalSetting = await tx.globalSetting.findFirst();
