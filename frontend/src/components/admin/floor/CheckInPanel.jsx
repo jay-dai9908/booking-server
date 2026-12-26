@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import ResponsivePanel from '../ResponsivePanel';
+import FloorPlan from './FloorPlan';
 import Button from '../../customer/Button';
 import api from '../../../api/axios';
-import { bookingTimeRange, extractTimeHHMM, isSeatOccupied } from '../../../utils/admin/floorSelectors';
+import { bookingTimeRange, buildSeatStates, extractTimeHHMM, isSeatOccupied } from '../../../utils/admin/floorSelectors';
 import { shortBoardName } from '../../../utils/customer/pricing';
 import { Clock, Info, AlertTriangle } from 'lucide-react';
 import { useFloorOffline } from '../../../contexts/FloorOfflineContext';
@@ -30,6 +31,10 @@ export default function CheckInPanel({
   const [loadedSeats, setLoadedSeats] = useState([]);
   const [loadedSeatStates, setLoadedSeatStates] = useState({});
   const [loadedLayout, setLoadedLayout] = useState(null);
+  const userToggledViewRef = useRef(false);
+  const [viewMode, setViewMode] = useState(() =>
+    (propLayout?.tables?.length > 0 && propLayout?.seats?.length > 0) ? 'floor' : 'list'
+  );
 
   const displayToast = (msg) => {
     setInternalToast(msg);
@@ -38,9 +43,14 @@ export default function CheckInPanel({
     if (propShowToast) propShowToast(msg);
   };
 
+  const targetRef = useRef(target);
+  targetRef.current = target;
+  const hasPropSeats = Boolean(propActiveSeats && propActiveSeats.length > 0);
+
   useEffect(() => {
-    if (!target) return;
-    setSelectedSeats(target.assigned_seats || []);
+    const curTarget = targetRef.current;
+    if (!isOpen || !curTarget) return;
+    setSelectedSeats(curTarget.assigned_seats || []);
     setStartTimer(true);
     setError(null);
     setConflictSeat(null);
@@ -48,59 +58,65 @@ export default function CheckInPanel({
 
     // Initial board assignment
     const initialAssign = {};
-    const bds = target.boards || target.equipments || [];
+    const bds = curTarget.boards || curTarget.equipments || [];
     bds.forEach((bd, idx) => {
-      const assignedSeat = target.assigned_seats?.[idx] || target.assigned_seats?.[0] || '';
+      const assignedSeat = curTarget.assigned_seats?.[idx] || curTarget.assigned_seats?.[0] || '';
       initialAssign[bd.unit_group || bd.id || idx] = assignedSeat;
     });
     setBoardAssign(initialAssign);
+  }, [isOpen, target?.booking_ref]);
 
-    // If activeSeats or seatStatesMap not provided, fetch from /floor/live
-    if (!propActiveSeats || propActiveSeats.length === 0) {
-      const targetDate = target.session?.session_date
-        ? String(target.session.session_date).slice(0, 10)
-        : target.start_at
-        ? target.start_at.slice(0, 10)
-        : '';
-      api.get(`/floor/live${targetDate ? `?date=${targetDate}` : ''}`)
-        .then(res => {
-          const lSeats = (res.data?.layout?.seats || []).filter(s => s.is_active);
-          setLoadedSeats(lSeats);
-          setLoadedLayout(res.data?.layout || null);
-
-          const sMap = {};
-          for (const s of lSeats) {
-            sMap[s.code] = { state: 'empty' };
-          }
-          for (const b of (res.data?.bookings || [])) {
-            if (b.attendance === 'checked_in') {
-              for (const sc of (b.assigned_seats || [])) {
-                sMap[sc] = { state: 'in_use', booking: b };
-              }
-            } else if (b.attendance !== 'cancelled') {
-              for (const sc of (b.assigned_seats || [])) {
-                sMap[sc] = {
-                  state: 'reserved',
-                  booking: b,
-                  booking_ref: b.booking_ref,
-                  name: b.name || '客人',
-                  start_time: b.start_at ? String(b.start_at).slice(11, 16) : '16:00',
-                  is_locked: b.is_seat_locked || b.seat_source === 'staff'
-                };
-              }
-            }
-          }
-          setLoadedSeatStates(sMap);
-        })
-        .catch(err => {
-          console.error('[CheckInPanel] Error loading floor live data:', err);
-        });
-    }
-  }, [target, propActiveSeats]);
+  useEffect(() => {
+    const curTarget = targetRef.current;
+    if (!isOpen || !curTarget || hasPropSeats) return;
+    const targetDate = curTarget.session?.session_date
+      ? String(curTarget.session.session_date).slice(0, 10)
+      : curTarget.start_at
+      ? curTarget.start_at.slice(0, 10)
+      : '';
+    api.get(`/floor/live${targetDate ? `?date=${targetDate}` : ''}`)
+      .then(res => {
+        const liveLayout = res.data?.layout || null;
+        const lSeats = (liveLayout?.seats || []).filter(s => s.is_active);
+        setLoadedSeats(lSeats);
+        setLoadedLayout(liveLayout);
+        const refNow = res.data?.server_now ? new Date(res.data.server_now) : new Date();
+        setLoadedSeatStates(buildSeatStates(liveLayout || {}, res.data?.bookings || [], refNow));
+      })
+      .catch(err => {
+        console.error('[CheckInPanel] Error loading floor live data:', err);
+      });
+  }, [isOpen, target?.booking_ref, hasPropSeats]);
 
   const activeSeats = (propActiveSeats && propActiveSeats.length > 0) ? propActiveSeats : loadedSeats;
   const seatStatesMap = propSeatStatesMap || loadedSeatStates;
   const layout = propLayout || loadedLayout;
+  const hasFloorLayout = Boolean(layout?.tables?.length > 0 && layout?.seats?.length > 0);
+
+  const prevTargetKeyRef = useRef('');
+  useEffect(() => {
+    const key = `${isOpen ? '1' : '0'}:${target?.booking_ref || ''}`;
+    if (prevTargetKeyRef.current !== key) {
+      prevTargetKeyRef.current = key;
+      userToggledViewRef.current = false;
+    }
+    if (!userToggledViewRef.current) {
+      setViewMode(hasFloorLayout ? 'floor' : 'list');
+    } else if (!hasFloorLayout) {
+      setViewMode('list');
+    }
+  }, [isOpen, target?.booking_ref, hasFloorLayout]);
+
+  const floorSeatStates = useMemo(() => {
+    if (!conflictSeat) return seatStatesMap;
+    return {
+      ...seatStatesMap,
+      [conflictSeat]: {
+        ...(seatStatesMap[conflictSeat] || { state: 'reserved' }),
+        conflict: true
+      }
+    };
+  }, [seatStatesMap, conflictSeat]);
 
   const scheduledStartTimeStr = useMemo(() => {
     if (!target) return '16:00';
@@ -380,77 +396,126 @@ export default function CheckInPanel({
           </div>
         )}
 
-        {/* Seat selection - CompactPlan (Spec 6.3) */}
+        {/* Seat selection - FloorPlan default + CompactPlan fallback/toggle */}
         <div>
-          <div className="flex items-center justify-between mb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <span className="text-[13px] font-bold text-sg-ink">
               選擇入座座位（已選 {selectedSeats.length} / {pax} 位）
             </span>
-            {selectedSeats.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedSeats([]);
-                  setConflictSeat(null);
-                }}
-                className="text-[11px] text-sg-brown hover:underline"
-              >
-                清除重選
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {hasFloorLayout && (
+                <div className="inline-flex rounded-xl border border-sg-line bg-sg-paper/60 p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    data-testid="checkin-mode-floor"
+                    onClick={() => {
+                      userToggledViewRef.current = true;
+                      setViewMode('floor');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg transition ${
+                      viewMode === 'floor'
+                        ? 'bg-white text-sg-brown shadow-xs'
+                        : 'text-sg-muted hover:text-sg-ink'
+                    }`}
+                  >
+                    平面圖
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="checkin-mode-list"
+                    onClick={() => {
+                      userToggledViewRef.current = true;
+                      setViewMode('list');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg transition ${
+                      viewMode === 'list'
+                        ? 'bg-white text-sg-brown shadow-xs'
+                        : 'text-sg-muted hover:text-sg-ink'
+                    }`}
+                  >
+                    清單
+                  </button>
+                </div>
+              )}
+              {selectedSeats.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSeats([]);
+                    setConflictSeat(null);
+                  }}
+                  className="text-[11px] text-sg-brown hover:underline"
+                >
+                  清除重選
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="space-y-3">
-            {groupedPlan.map((z) => (
-              <div key={z.zone} className="space-y-1.5">
-                <div className="text-[11px] font-bold text-sg-muted uppercase tracking-wider px-1">
-                  {z.zone}
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {z.tables.map((t) => (
-                    <div key={t.label} className="border border-sg-line rounded-2xl p-2.5 bg-sg-paper/40 space-y-2">
-                      <div className="text-[12px] font-bold text-sg-ink px-1 flex items-center justify-between">
-                        <span>{t.label}</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        {/* Left column */}
-                        <div className="space-y-1.5">
-                          <div className="text-[10px] text-sg-muted font-bold text-center">左側</div>
-                          {t.left.map((s) => {
-                            const isSelected = selectedSeats.includes(s.code);
-                            const isOccupied = isSeatOccupied(seatStatesMap[s.code]) && !target.assigned_seats?.includes(s.code);
-                            const isConflict = conflictSeat === s.code;
-
-                            return (
-                              <button
-                                key={s.code}
-                                type="button"
-                                disabled={isOccupied}
-                                onClick={() => handleSeatClick(s.code, isSelected, isOccupied)}
-                                className={`w-full p-2 rounded-xl border text-center transition ${
-                                  isConflict
-                                    ? 'border-2 border-sg-danger ring-2 ring-sg-danger/40 bg-sg-danger-soft text-sg-danger font-bold'
-                                    : isOccupied
-                                    ? 'bg-sg-paper text-sg-muted border-sg-line cursor-not-allowed opacity-50'
-                                    : isSelected
-                                    ? 'bg-sg-brown text-white border-sg-brown font-bold shadow-sm'
-                                    : 'bg-white text-sg-ink border-sg-line hover:border-sg-brown'
-                                }`}
-                              >
-                                <span className="block text-[13px] font-num">{s.code}</span>
-                                <span className="block text-[10px] opacity-80">
-                                  {isConflict ? '衝突鎖定' : isOccupied ? '有人' : isSelected ? '已選' : '空位'}
-                                </span>
-                              </button>
-                            );
-                          })}
+          {viewMode === 'floor' && hasFloorLayout ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-sg-muted px-1">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded border border-sg-brown bg-sg-brown inline-block" />
+                  已選
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded border border-dashed border-sg-peach bg-sg-peach-soft inline-block" />
+                  建議
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded border border-sg-brown bg-white inline-block" />
+                  預約（可改排）
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded border border-sg-sage/40 bg-sg-sage-soft opacity-65 inline-block" />
+                  在座不可選
+                </span>
+              </div>
+              <FloorPlan
+                layout={layout}
+                seatStates={floorSeatStates}
+                selectedSeats={selectedSeats}
+                suggestedSeats={target.assigned_seats || []}
+                interactive={true}
+                fitContainer={true}
+                containerHeight={360}
+                disableOccupied={true}
+                onSeatClick={(seat) => {
+                  const sCode = seat.code;
+                  const st = seatStatesMap[sCode];
+                  const isSelected = selectedSeats.includes(sCode);
+                  const isOccupied = isSeatOccupied(st) && !target.assigned_seats?.includes(sCode);
+                  if (isOccupied) {
+                    displayToast(`${sCode} 目前有人在座，無法選擇`);
+                    return;
+                  }
+                  if (seat.is_active === false) {
+                    displayToast(`${sCode} 已停用，無法選擇`);
+                    return;
+                  }
+                  handleSeatClick(sCode, isSelected, false);
+                }}
+              />
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {groupedPlan.map((z) => (
+                <div key={z.zone} className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-sg-muted uppercase tracking-wider px-1">
+                    {z.zone}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {z.tables.map((t) => (
+                      <div key={t.label} className="border border-sg-line rounded-2xl p-2.5 bg-sg-paper/40 space-y-2">
+                        <div className="text-[12px] font-bold text-sg-ink px-1 flex items-center justify-between">
+                          <span>{t.label}</span>
                         </div>
-
-                        {/* Right column */}
-                        <div className="space-y-1.5">
-                          <div className="text-[10px] text-sg-muted font-bold text-center">右側</div>
-                          {t.right.length > 0 ? (
-                            t.right.map((s) => {
+                        <div className="grid grid-cols-2 gap-2">
+                          {/* Left column */}
+                          <div className="space-y-1.5">
+                            <div className="text-[10px] text-sg-muted font-bold text-center">左側</div>
+                            {t.left.map((s) => {
                               const isSelected = selectedSeats.includes(s.code);
                               const isOccupied = isSeatOccupied(seatStatesMap[s.code]) && !target.assigned_seats?.includes(s.code);
                               const isConflict = conflictSeat === s.code;
@@ -477,20 +542,55 @@ export default function CheckInPanel({
                                   </span>
                                 </button>
                               );
-                            })
-                          ) : (
-                            <div className="h-12 flex items-center justify-center text-[10px] text-sg-muted bg-white/40 rounded-xl border border-dashed border-sg-line/60">
-                              無
-                            </div>
-                          )}
+                            })}
+                          </div>
+
+                          {/* Right column */}
+                          <div className="space-y-1.5">
+                            <div className="text-[10px] text-sg-muted font-bold text-center">右側</div>
+                            {t.right.length > 0 ? (
+                              t.right.map((s) => {
+                                const isSelected = selectedSeats.includes(s.code);
+                                const isOccupied = isSeatOccupied(seatStatesMap[s.code]) && !target.assigned_seats?.includes(s.code);
+                                const isConflict = conflictSeat === s.code;
+
+                                return (
+                                  <button
+                                    key={s.code}
+                                    type="button"
+                                    disabled={isOccupied}
+                                    onClick={() => handleSeatClick(s.code, isSelected, isOccupied)}
+                                    className={`w-full p-2 rounded-xl border text-center transition ${
+                                      isConflict
+                                        ? 'border-2 border-sg-danger ring-2 ring-sg-danger/40 bg-sg-danger-soft text-sg-danger font-bold'
+                                        : isOccupied
+                                        ? 'bg-sg-paper text-sg-muted border-sg-line cursor-not-allowed opacity-50'
+                                        : isSelected
+                                        ? 'bg-sg-brown text-white border-sg-brown font-bold shadow-sm'
+                                        : 'bg-white text-sg-ink border-sg-line hover:border-sg-brown'
+                                    }`}
+                                  >
+                                    <span className="block text-[13px] font-num">{s.code}</span>
+                                    <span className="block text-[10px] opacity-80">
+                                      {isConflict ? '衝突鎖定' : isOccupied ? '有人' : isSelected ? '已選' : '空位'}
+                                    </span>
+                                  </button>
+                                );
+                              })
+                            ) : (
+                              <div className="h-12 flex items-center justify-center text-[10px] text-sg-muted bg-white/40 rounded-xl border border-dashed border-sg-line/60">
+                                無
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Smart Board assignment (Spec 6.3 item 8) */}

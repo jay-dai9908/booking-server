@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import SeatTile from './SeatTile';
-import { matchesFilter } from '../../../utils/admin/floorSelectors';
+import { matchesFilter, isSeatOccupied } from '../../../utils/admin/floorSelectors';
 
 export default function FloorPlan({
   layout = {},
@@ -11,6 +11,8 @@ export default function FloorPlan({
   interactive = true,
   scale = 1,
   fitContainer = false,
+  containerHeight = null,
+  disableOccupied = false,
   className = '',
   filterMode = 'all', // 'all' | 'alert' | 'pending' | 'empty'
   alerts = [],
@@ -89,40 +91,50 @@ export default function FloorPlan({
     return min === Infinity ? null : min;
   }, [seatCenters]);
 
-  // Round 13b Item 2:
-  // 預設縮放 k 取「塞進寬度」和「最近兩個座位中心距離 ≥ 50px」兩者中比較大的那個
-  const kFit = (fitContainer && containerWidth > 0)
+  // Round 13b Item 2 & Round 80 containerHeight support:
+  // 預設縮放 k 取「塞進寬度（與指定高度）」和「最近兩個座位中心距離 ≥ 48~50px」兩者中比較大的那個
+  const kFitW = (fitContainer && containerWidth > 0)
     ? (containerWidth / canvasW)
     : (scale || 1);
-  const kMinDist = minDistCanvas ? (50 / minDistCanvas) : 0;
+  const kFitH = containerHeight ? (containerHeight / canvasH) : Infinity;
+  const kFit = containerHeight ? Math.min(kFitW, kFitH) : kFitW;
+  const kMinDist = minDistCanvas ? ((containerHeight ? 48 : 50) / minDistCanvas) : 0;
   const baseK = Math.max(kFit, kMinDist);
 
   // Total coordinate scale k: baseK * zoom
   const k = baseK * zoom;
 
-  // Center pan calculation: centers the occupied area (or all seats)
+  // Center pan calculation: centers suggested/occupied area (or all seats) within actual view height
   const getCenteredPan = useCallback((targetZoom = 1) => {
     const targetK = baseK * targetZoom;
     const viewW = containerWidth > 0 ? containerWidth : canvasW * targetK;
-    const viewH = canvasH * baseK;
+    const viewH = containerHeight || (canvasH * baseK);
 
-    const occupied = seatCenters.filter(sc => {
-      const info = seatStates[sc.code];
-      if (!info) return false;
-      return (
-        info.state === 'in_use' ||
-        info.state === 'paid_seated' ||
-        info.state === 'run' ||
-        info.state === 'warn' ||
-        info.state === 'over' ||
-        info.state === 'paused' ||
-        info.state === 'reserved' ||
-        info.state === 'resv' ||
-        Boolean(info.paxName)
-      );
-    });
+    let targets;
+    if (containerHeight) {
+      const suggested = seatCenters.filter(sc => suggestedSeats.includes(sc.code));
+      targets = suggested.length > 0
+        ? suggested
+        : (seatCenters.length > 0 ? seatCenters : [{ x: canvasW / 2, y: canvasH / 2 }]);
+    } else {
+      const occupied = seatCenters.filter(sc => {
+        const info = seatStates[sc.code];
+        if (!info) return false;
+        return (
+          info.state === 'in_use' ||
+          info.state === 'paid_seated' ||
+          info.state === 'run' ||
+          info.state === 'warn' ||
+          info.state === 'over' ||
+          info.state === 'paused' ||
+          info.state === 'reserved' ||
+          info.state === 'resv' ||
+          Boolean(info.paxName)
+        );
+      });
+      targets = occupied.length > 0 ? occupied : (seatCenters.length > 0 ? seatCenters : [{ x: canvasW / 2, y: canvasH / 2 }]);
+    }
 
-    const targets = occupied.length > 0 ? occupied : (seatCenters.length > 0 ? seatCenters : [{ x: canvasW / 2, y: canvasH / 2 }]);
     const minX = Math.min(...targets.map(p => p.x));
     const maxX = Math.max(...targets.map(p => p.x));
     const minY = Math.min(...targets.map(p => p.y));
@@ -134,10 +146,14 @@ export default function FloorPlan({
     const panY = (viewH / 2) - targetCenterY * targetK;
 
     return { x: panX, y: panY };
-  }, [baseK, containerWidth, canvasW, canvasH, seatCenters, seatStates]);
+  }, [baseK, containerWidth, containerHeight, canvasW, canvasH, seatCenters, seatStates, suggestedSeats]);
 
-  // Initial centering when container width is first measured
+  // Initial centering when container width is first measured or layout/height changes
   const initialCenteredRef = useRef(false);
+  useEffect(() => {
+    initialCenteredRef.current = false;
+  }, [layout?.id, containerHeight]);
+
   useEffect(() => {
     if (containerWidth > 0 && !initialCenteredRef.current) {
       initialCenteredRef.current = true;
@@ -253,8 +269,8 @@ export default function FloorPlan({
       className={`relative overflow-hidden bg-[#FAF7F2] border border-sg-line rounded-2xl select-none ${className}`}
       style={{
         width: fitContainer ? '100%' : canvasW * baseK,
-        height: canvasH * baseK,
-        minHeight: canvasH * baseK,
+        height: containerHeight || (canvasH * baseK),
+        minHeight: containerHeight || (canvasH * baseK),
         touchAction: 'none'
       }}
       onPointerDown={handlePointerDown}
@@ -461,13 +477,15 @@ export default function FloorPlan({
 
           // Seat state
           const seatInfo = seatStates[seat.code] || {};
+          const occupied = isSeatOccupied(seatInfo);
           let state = seatInfo.state || (seat.is_active ? 'empty' : 'off');
           if (selectedSeats.includes(seat.code)) {
             state = 'pick';
-          } else if (suggestedSeats.includes(seat.code)) {
+          } else if (suggestedSeats.includes(seat.code) && !occupied) {
             state = 'sugg';
           }
 
+          const isBlockedOccupied = Boolean(disableOccupied && occupied && !selectedSeats.includes(seat.code));
           const isVent = seat.priority === 'last';
 
           // Filter opacity check (Spec: 篩選 chip 選了「需要注意」「待入座」「空位」時，不符合的座位加 opacity: .35)
@@ -480,6 +498,7 @@ export default function FloorPlan({
           return (
             <div
               key={seat.id || seat.code}
+              data-seat-occupied={isBlockedOccupied ? 'true' : undefined}
               className="absolute pointer-events-auto transition-opacity duration-150"
               style={{
                 left: seatX,
@@ -499,6 +518,7 @@ export default function FloorPlan({
                 boardPauseAlert={Boolean(seatInfo.boardPauseAlert)}
                 timerText={seatInfo.timerText}
                 paxName={seatInfo.paxName}
+                className={isBlockedOccupied ? 'opacity-65 cursor-not-allowed ring-1 ring-sg-ink/20' : ''}
                 onClick={
                   interactive && onSeatClick
                     ? () => {
