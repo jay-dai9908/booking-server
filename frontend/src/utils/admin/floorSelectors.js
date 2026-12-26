@@ -394,10 +394,10 @@ export function matchesFilter(seatInfo, filterMode = 'all', alertBookingRefs = n
 
 /**
  * Determine next selectedDate across a Taipei midnight rollover.
- * Only advances automatically when the user was still viewing the previous "today".
+ * Monotonically advances only when newToday > prevToday and the user was still viewing prevToday.
  */
 export function nextSelectedDate({ selectedDate, prevToday, newToday }) {
-  if (!newToday) return selectedDate;
+  if (!newToday || !prevToday || newToday <= prevToday) return selectedDate;
   if (!selectedDate || selectedDate === prevToday) return newToday;
   return selectedDate;
 }

@@ -120,15 +120,15 @@ export default function ReservationsPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
   const [scope, setScope] = useState(() => (initialSearchQuery.trim() ? 'all' : 'month')); // 'day' | 'month' | 'all'
-  const [currentDate, setCurrentDate] = useState(format(new Date(), 'yyyy-MM-dd'));
-  const [currentMonth, setCurrentMonth] = useState(format(new Date(), 'yyyy-MM'));
+  const [currentDate, setCurrentDate] = useState(() => toTaipeiDateString(new Date()));
+  const [currentMonth, setCurrentMonth] = useState(() => toTaipeiDateString(new Date()).slice(0, 7));
   const [rangeNote, setRangeNote] = useState('');
   const [serverCounts, setServerCounts] = useState(null);
   const scopeBeforeSearchRef = useRef(null);
 
   // Manual Booking State
   const [showManualBooking, setShowManualBooking] = useState(false);
-  const [manualDate, setManualDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [manualDate, setManualDate] = useState(() => toTaipeiDateString(new Date()));
   const [manualSessions, setManualSessions] = useState([]);
   const [manualSelectedSessions, setManualSelectedSessions] = useState([]);
   const [manualName, setManualName] = useState('');

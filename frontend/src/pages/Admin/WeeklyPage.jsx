@@ -1,13 +1,22 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { format, addDays } from 'date-fns';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import api from '../../api/axios';
+import { toTaipeiDateString } from '../../../../shared/time.js';
+
+function addYmdDays(ymd, delta) {
+  const dt = new Date(`${ymd}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + delta);
+  return dt.toISOString().slice(0, 10);
+}
+
+function getYmdWeekday(ymd) {
+  return new Date(`${ymd}T12:00:00Z`).getUTCDay();
+}
 
 export default function WeeklyPage() {
   const [weeklyStartDate, setWeeklyStartDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - d.getDay()); // Sunday
-    return format(d, 'yyyy-MM-dd');
+    const todayStr = toTaipeiDateString(new Date());
+    return addYmdDays(todayStr, -getYmdWeekday(todayStr)); // Sunday in Taipei
   });
   const [weeklySessions, setWeeklySessions] = useState([]);
   const [isWeeklyLoading, setIsWeeklyLoading] = useState(false);
@@ -19,9 +28,8 @@ export default function WeeklyPage() {
   const fetchWeeklySessions = async () => {
     setIsWeeklyLoading(true);
     try {
-      const endD = new Date(weeklyStartDate);
-      endD.setDate(endD.getDate() + 6);
-      const res = await api.get(`/sessions?start_date=${weeklyStartDate}&end_date=${format(endD, 'yyyy-MM-dd')}`);
+      const endDateStr = addYmdDays(weeklyStartDate, 6);
+      const res = await api.get(`/sessions?start_date=${weeklyStartDate}&end_date=${endDateStr}`);
       setWeeklySessions(res.data);
     } catch (err) {
       console.error(err);
@@ -66,6 +74,8 @@ export default function WeeklyPage() {
     return hours;
   }, [weeklySessions]);
 
+  const todayTaipeiStr = toTaipeiDateString(new Date());
+
   return (
     <div className="flex flex-col md:flex-row h-full animate-fade-in gap-4 max-w-full overflow-hidden">
       {/* Left/Top Column for Controls */}
@@ -74,19 +84,19 @@ export default function WeeklyPage() {
           <div className="text-center text-[12px] font-bold text-sg-muted tracking-wider">選擇日期區間</div>
           <div className="flex items-center justify-between">
             <button 
-              onClick={() => setWeeklyStartDate(format(addDays(new Date(weeklyStartDate), -7), 'yyyy-MM-dd'))}
+              onClick={() => setWeeklyStartDate(addYmdDays(weeklyStartDate, -7))}
               className="p-1.5 hover:bg-sg-paper rounded-xl text-sg-ink transition-colors"
               aria-label="前一週"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
             <div className="font-bold text-sg-ink text-[13px] text-center">
-              <div>{format(new Date(weeklyStartDate), 'yyyy/MM/dd')}</div>
+              <div>{weeklyStartDate.replace(/-/g, '/')}</div>
               <div className="text-sg-muted font-normal text-[12px]">至</div>
-              <div>{format(addDays(new Date(weeklyStartDate), 6), 'yyyy/MM/dd')}</div>
+              <div>{addYmdDays(weeklyStartDate, 6).replace(/-/g, '/')}</div>
             </div>
             <button 
-              onClick={() => setWeeklyStartDate(format(addDays(new Date(weeklyStartDate), 7), 'yyyy-MM-dd'))}
+              onClick={() => setWeeklyStartDate(addYmdDays(weeklyStartDate, 7))}
               className="p-1.5 hover:bg-sg-paper rounded-xl text-sg-ink transition-colors"
               aria-label="後一週"
             >
@@ -108,12 +118,13 @@ export default function WeeklyPage() {
             <tr>
               <th className="p-3 border-b border-r border-sg-line bg-white w-20 sticky left-0 z-40"></th>
               {[0,1,2,3,4,5,6].map(dayOffset => {
-                const d = addDays(new Date(weeklyStartDate), dayOffset);
-                const isToday = format(d, 'yyyy-MM-dd') === format(new Date(), 'yyyy-MM-dd');
+                const dateStr = addYmdDays(weeklyStartDate, dayOffset);
+                const isToday = dateStr === todayTaipeiStr;
+                const [, mm, dd] = dateStr.split('-');
                 return (
                   <th key={dayOffset} className={`p-3 border-b border-sg-line font-medium ${isToday ? 'bg-sg-brown text-white' : 'bg-white text-sg-ink'}`}>
-                    <div className="text-[13px] font-bold">{['週日','週一','週二','週三','週四','週五','週六'][d.getDay()]}</div>
-                    <div className={`text-[12px] mt-0.5 ${isToday ? 'text-white/80' : 'text-sg-muted'}`}>{format(d, 'MM/dd')}</div>
+                    <div className="text-[13px] font-bold">{['週日','週一','週二','週三','週四','週五','週六'][getYmdWeekday(dateStr)]}</div>
+                    <div className={`text-[12px] mt-0.5 ${isToday ? 'text-white/80' : 'text-sg-muted'}`}>{`${mm}/${dd}`}</div>
                   </th>
                 );
               })}
@@ -128,14 +139,16 @@ export default function WeeklyPage() {
                     {timeString}
                   </td>
                   {[0,1,2,3,4,5,6].map(dayOffset => {
-                    const d = addDays(new Date(weeklyStartDate), dayOffset);
-                    const dateStr = format(d, 'yyyy-MM-dd');
+                    const dateStr = addYmdDays(weeklyStartDate, dayOffset);
                     
-                    const session = weeklySessions.find(s => 
-                      format(new Date(s.session_date), 'yyyy-MM-dd') === dateStr &&
-                      s.start_time <= timeString && 
-                      s.end_time > timeString
-                    );
+                    const session = weeklySessions.find(s => {
+                      const sDateStr = typeof s.session_date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(s.session_date)
+                        ? s.session_date.slice(0, 10)
+                        : toTaipeiDateString(s.session_date);
+                      return sDateStr === dateStr &&
+                        s.start_time <= timeString && 
+                        s.end_time > timeString;
+                    });
 
                     let cellContent = null;
                     let bgClass = "bg-white hover:bg-sg-paper/40";

@@ -221,7 +221,11 @@ export default function SeatingPage() {
   const prevTodayRef = useRef(todayStr);
   useEffect(() => {
     const prevToday = prevTodayRef.current;
-    if (todayStr && prevToday && todayStr !== prevToday) {
+    if (!prevToday && todayStr) {
+      prevTodayRef.current = todayStr;
+      return;
+    }
+    if (todayStr && prevToday && todayStr > prevToday) {
       prevTodayRef.current = todayStr;
       setSelectedDate(cur => {
         const next = nextSelectedDate({ selectedDate: cur, prevToday, newToday: todayStr });
@@ -232,8 +236,6 @@ export default function SeatingPage() {
         }
         return next;
       });
-    } else {
-      prevTodayRef.current = todayStr;
     }
   }, [todayStr, clockTick]);
 
@@ -660,7 +662,10 @@ export default function SeatingPage() {
   // In-use pax & empty count
   const inUsePax = checkedInBookings.reduce((sum, b) => sum + (b.pax || 0), 0);
   const pendingPax = pendingBookings.reduce((sum, b) => sum + (b.pax || 0), 0);
-  const activeSeats = (layout.seats || []).filter(s => s.is_active);
+  const activeSeats = useMemo(
+    () => (layout.seats || []).filter(s => s.is_active),
+    [layout.seats]
+  );
   const emptySeatCount = Math.max(0, activeSeats.length - inUsePax);
 
   // Compute next available WAIT-n code

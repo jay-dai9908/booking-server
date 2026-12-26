@@ -25,14 +25,16 @@ export default function AdminAppBar({
         weekday: 'short',
         hour: '2-digit',
         minute: '2-digit',
-        hour12: false
+        hour12: false,
+        hourCycle: 'h23'
       }).formatToParts(now);
 
       const m = parts.find(p => p.type === 'month')?.value || '';
       const d = parts.find(p => p.type === 'day')?.value || '';
       const rawW = parts.find(p => p.type === 'weekday')?.value || '';
       const w = rawW.replace('週', '').replace('星期', '');
-      const hh = parts.find(p => p.type === 'hour')?.value || '00';
+      const rawHour = parts.find(p => p.type === 'hour')?.value || '00';
+      const hh = rawHour === '24' ? '00' : rawHour;
       const mm = parts.find(p => p.type === 'minute')?.value || '00';
       setNowText(`${m}/${d}(${w}) ${hh}:${mm}`);
     };

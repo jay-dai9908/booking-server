@@ -36,6 +36,7 @@ import CheckoutWorkbench from '../../components/admin/checkout/CheckoutWorkbench
 import SelfServiceInfoCard from '../../components/customer/SelfServiceInfoCard';
 import { formatPrepayDeadlineHour, ironText as buildIronText, resolveEffectiveDailyRates } from '../../../../shared/selfService.js';
 import { computeDayInfo } from '../../../../shared/dayType.js';
+import { toTaipeiDateString } from '../../../../shared/time.js';
 import { useAdminPermissions } from '../../hooks/admin/useAdminPermissions';
 
 const DEFAULT_CLOSURE_ANNOUNCEMENT =
@@ -66,9 +67,9 @@ export default function SessionsPage() {
   const [deleteSessionTargetId, setDeleteSessionTargetId] = useState(null);
   const [showDeleteAllConfirm, setShowDeleteAllConfirm] = useState(false);
 
-  const [currentMonth, setCurrentMonth] = useState(startOfMonth(new Date()));
-  const [selectedDates, setSelectedDates] = useState([format(new Date(), 'yyyy-MM-dd')]);
-  const [listDate, setListDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [currentMonth, setCurrentMonth] = useState(() => startOfMonth(new Date(`${toTaipeiDateString(new Date())}T00:00:00`)));
+  const [selectedDates, setSelectedDates] = useState(() => [toTaipeiDateString(new Date())]);
+  const [listDate, setListDate] = useState(() => toTaipeiDateString(new Date()));
   const [monthSessionsMap, setMonthSessionsMap] = useState({});
   const [monthDayInfoMap, setMonthDayInfoMap] = useState({});
 
@@ -102,8 +103,8 @@ export default function SessionsPage() {
   const [activePricePeriod, setActivePricePeriod] = useState(null);
 
   const [batchMode, setBatchMode] = useState('selected'); // 'selected' | 'range'
-  const [batchStartDate, setBatchStartDate] = useState(format(new Date(), 'yyyy-MM-dd'));
-  const [batchEndDate, setBatchEndDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [batchStartDate, setBatchStartDate] = useState(() => toTaipeiDateString(new Date()));
+  const [batchEndDate, setBatchEndDate] = useState(() => toTaipeiDateString(new Date()));
   const [batchHourly, setBatchHourly] = useState('');
   const [batchUnlimited, setBatchUnlimited] = useState('');
   const [batchClearHourly, setBatchClearHourly] = useState(false);
@@ -416,7 +417,9 @@ export default function SessionsPage() {
       const sessList = Array.isArray(sessRes.data) ? sessRes.data : (sessRes.data?.sessions || []);
       const map = {};
       sessList.forEach(s => {
-        const dStr = format(new Date(s.session_date), 'yyyy-MM-dd');
+        const dStr = typeof s.session_date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(s.session_date)
+          ? s.session_date.slice(0, 10)
+          : toTaipeiDateString(s.session_date);
         map[dStr] = (map[dStr] || 0) + 1;
       });
       setMonthSessionsMap(map);
@@ -675,11 +678,11 @@ export default function SessionsPage() {
 
   // Quick batch selection helpers for currentMonth
   const getAvailableMonthDays = () => {
-    const today = startOfDay(new Date());
+    const todayStr = toTaipeiDateString(new Date());
     const days = [];
     let d = monthStart;
     while (d <= monthEnd) {
-      if (!isBefore(startOfDay(d), today)) {
+      if (format(d, 'yyyy-MM-dd') >= todayStr) {
         days.push(d);
       }
       d = addDays(d, 1);
@@ -740,7 +743,7 @@ export default function SessionsPage() {
 
   const handleDateCellClick = (date) => {
     const dateStr = format(date, 'yyyy-MM-dd');
-    const isPast = isBefore(startOfDay(date), startOfDay(new Date()));
+    const isPast = dateStr < toTaipeiDateString(new Date());
     
     // Always view this date's sessions on the right side
     setListDate(dateStr);
@@ -876,7 +879,7 @@ export default function SessionsPage() {
                       const dateStr = format(date, 'yyyy-MM-dd');
                       const isSelected = selectedDates.includes(dateStr);
                       const isCurrentMonth = isSameMonth(date, currentMonth);
-                      const isPast = isBefore(startOfDay(date), startOfDay(new Date()));
+                      const isPast = dateStr < toTaipeiDateString(new Date());
                       const isViewingList = dateStr === listDate;
                       const sessionCount = monthSessionsMap[dateStr] || 0;
                       const dayInfo = monthDayInfoMap[dateStr];
@@ -1383,7 +1386,7 @@ export default function SessionsPage() {
           return (
             <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
               <h2 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
-                {format(new Date(listDate), 'yyyy-MM-dd')} 單日覆蓋設定
+                {listDate} 單日覆蓋設定
               </h2>
               {activePricePeriod && (
                 <div
