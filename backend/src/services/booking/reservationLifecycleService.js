@@ -33,7 +33,7 @@ export const updateAttendance = async (req, res) => {
   const staffName = req.user?.name || '門市人員';
   const staffId = req.user?.id || null;
   const deviceInfo = getAdminDeviceInfo(req);
-  const testNowRaw = isTestEnv() ? (body.now || req.query.now) : null;
+  const testNowRaw = isTestEnv() ? (body.now || req.query?.now) : null;
   const now = testNowRaw ? new Date(String(testNowRaw)) : new Date();
 
   try {
