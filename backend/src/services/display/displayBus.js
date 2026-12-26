@@ -105,6 +105,7 @@ export function createDisplayBus(options = {}) {
   let stopped = false;
   let reconnectTimer = null;
   let reconnectAttempt = 0;
+  let notifyChain = Promise.resolve();
 
   function broadcastEvent(eventName, payload) {
     for (const client of Array.from(subscribers)) {
@@ -312,9 +313,15 @@ export function createDisplayBus(options = {}) {
     if (!serialized) return;
 
     if (listenReady && listenClient) {
-      listenClient.query('SELECT pg_notify($1, $2)', [DISPLAY_BUS_CHANNEL, serialized]).catch((err) => {
-        console.warn('[displayBus] pg_notify failed (listener client):', err?.message || err);
-      });
+      const client = listenClient;
+      notifyChain = notifyChain
+        .then(() => {
+          if (!listenReady || listenClient !== client) return null;
+          return client.query('SELECT pg_notify($1, $2)', [DISPLAY_BUS_CHANNEL, serialized]);
+        })
+        .catch((err) => {
+          console.warn('[displayBus] pg_notify failed (listener client):', err?.message || err);
+        });
       return;
     }
 
