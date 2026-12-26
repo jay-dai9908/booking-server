@@ -9,6 +9,7 @@
     "dev": "nodemon src/server.js",
     "unlock": "node src/scripts/unlock.js",
     "test": "node scripts/run-tests.mjs",
+    "test:all": "node scripts/run-tests.mjs --all",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:status": "prisma migrate status"

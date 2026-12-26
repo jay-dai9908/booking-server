@@ -25,6 +25,7 @@ const defaultScanTargets = [
   { dir: path.join(rootDir, 'backend', 'src'), recursive: true },
   { dir: path.join(rootDir, 'backend', 'scripts'), recursive: true },
   { dir: path.join(rootDir, 'backend', 'test'), recursive: true },
+  { dir: path.join(rootDir, 'backend', 'tests'), recursive: true },
   { dir: path.join(rootDir, 'frontend', 'src'), recursive: true },
   { dir: path.join(rootDir, 'frontend', 'tests'), recursive: true },
   { dir: path.join(rootDir, 'frontend', 'scripts'), recursive: true },
@@ -97,6 +98,7 @@ function isTestContextFile(filePath) {
   const relRepo = path.relative(rootDir, filePath).replace(/\\/g, '/');
   if (
     relRepo.startsWith('backend/test/') ||
+    relRepo.startsWith('backend/tests/') ||
     relRepo.startsWith('frontend/tests/') ||
     relRepo.startsWith('frontend/scripts/') ||
     relRepo === 'docs/kiosk-vectors.json'

@@ -4,11 +4,15 @@ dotenv.config();
 
 const looksLikeTestRun =
   process.execArgv.includes('--test') ||
-  /[\/\\]test[\/\\]/.test(process.argv[1] || '') ||
+  /[\/\\]tests?[\/\\]/.test(process.argv[1] || '') ||
   process.argv.some(
     (arg) =>
       typeof arg === 'string' &&
-      (arg.endsWith('.test.js') || arg.includes('/test/') || arg.includes('\\test\\'))
+      (arg.endsWith('.test.js') ||
+        arg.includes('/test/') ||
+        arg.includes('\\test\\') ||
+        arg.includes('/tests/') ||
+        arg.includes('\\tests\\'))
   );
 
 if (looksLikeTestRun && process.env.NODE_ENV !== 'test') {
