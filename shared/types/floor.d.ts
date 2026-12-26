@@ -108,10 +108,20 @@ export interface FloorBookingPerson {
   timer_ended_at: IsoDateString | null;
   left_at: IsoDateString | null;
   paused_at: IsoDateString | null;
+  pause_reason?: string | null;
   paused_seconds: number;
   paid: boolean;
   is_paid: boolean;
   pauses: TimerPauseRecord[];
+  timer?: {
+    billing_start_at?: IsoDateString | null;
+    timer_started_at?: IsoDateString | null;
+    timer_ended_at?: IsoDateString | null;
+    left_at?: IsoDateString | null;
+    paused_at?: IsoDateString | null;
+    pause_reason?: string | null;
+    paused_seconds?: number;
+  };
 }
 
 export interface FloorLiveBooking {
@@ -136,9 +146,18 @@ export interface FloorLiveBooking {
   is_paid: boolean;
   user_id: number;
   name: string;
+  phone?: string;
   phone_masked: string;
   customer_note: string | null;
   admin_note: string | null;
+  notes?: string | null;
+  seat_hold_until?: IsoDateString | null;
+  billing_end_at?: IsoDateString | null;
+  unseated_count?: number;
+  needs_seating?: boolean;
+  session_date?: YmdDateString | null;
+  billing_status?: string;
+  is_auto_checked_in?: boolean;
   billing: BillingStatusInfo;
   persons: FloorBookingPerson[];
   boards: FloorBoardUnit[];
@@ -159,6 +178,8 @@ export interface FloorAlert {
   booking_ref?: string;
   conflict_booking_ref?: string;
   seat?: string;
+  seat_code?: string;
+  action?: string;
   session_id?: number;
   title: string;
   subtitle?: string;
@@ -233,8 +254,9 @@ export interface FloorTimerRequest {
 }
 
 export interface FloorAddPersonRequest {
-  seat_code?: string;
+  seat_code?: string | null;
   start_timer?: boolean;
+  force?: boolean;
 }
 
 export interface FloorAddBoardRequest {

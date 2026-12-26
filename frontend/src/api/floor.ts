@@ -25,6 +25,46 @@ export async function getFloorLive(params?: {
   return res.data;
 }
 
+export interface FloorLiveWithEtagResult {
+  status: number;
+  data: FloorLiveResponse | null;
+  etag: string | null;
+  serverNow: string | null;
+}
+
+export async function getFloorLiveWithEtag(
+  params?: { date?: string; now?: string },
+  ifNoneMatch?: string | null
+): Promise<FloorLiveWithEtagResult> {
+  const headers: Record<string, string> = {};
+  if (ifNoneMatch) headers['If-None-Match'] = ifNoneMatch;
+  const res = await api.get<FloorLiveResponse>('/floor/live', {
+    params: params || {},
+    headers,
+    validateStatus: (status) => (status >= 200 && status < 300) || status === 304
+  });
+  const resHeaders = res.headers as Record<string, string | undefined>;
+  const serverNow = resHeaders?.['x-server-now'] || null;
+  return {
+    status: res.status,
+    data: res.status === 304 ? null : res.data,
+    etag: resHeaders?.etag || null,
+    serverNow
+  };
+}
+
+export async function pushDisplayMessage(payload: {
+  text: string;
+}): Promise<Record<string, unknown>> {
+  const res = await api.post<Record<string, unknown>>('/display/message', payload);
+  return res.data;
+}
+
+export async function clearDisplayMessage(): Promise<Record<string, unknown>> {
+  const res = await api.delete<Record<string, unknown>>('/display/message');
+  return res.data;
+}
+
 export async function getFloorKioskRecent(params?: {
   now?: string;
 }): Promise<FloorKioskRecentResponse> {

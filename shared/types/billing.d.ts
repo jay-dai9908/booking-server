@@ -12,7 +12,8 @@ export interface BillingStatusTag {
 }
 
 export interface BillingStatusInfo {
-  code: BillingStatusCode;
+  code?: BillingStatusCode;
+  status?: BillingStatusCode;
   label: string;
   pill_style: string;
   covered: number;

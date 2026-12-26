@@ -173,7 +173,7 @@ describe('Customer booking selection mode switching (Section 2.2)', () => {
   });
 
   test('9. Spec 2.10: SeatingPage board usage summary has whitespace-nowrap and shrink-0 on label', () => {
-    const filePath = path.join(REPO_ROOT, 'frontend/src/pages/Admin/SeatingPage.jsx');
+    const filePath = path.join(REPO_ROOT, 'frontend/src/components/admin/seating/SeatingListView.tsx');
     const fileContent = fs.readFileSync(filePath, 'utf-8');
     assert.ok(fileContent.includes('className="text-sg-muted font-bold whitespace-nowrap shrink-0">智能板租借</span>'), 'Label must have whitespace-nowrap and shrink-0');
     assert.ok(fileContent.includes('break-words min-w-0'), 'Content must have break-words and min-w-0');
