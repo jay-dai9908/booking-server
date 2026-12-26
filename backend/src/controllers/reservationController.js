@@ -13,7 +13,7 @@ import {
   syncWalkInSeatHolds
 } from '../services/seating/layoutService.js';
 import { isReservationPinned, reseatBookings, MOVABLE_RESERVATION_FILTER, assertNoSeatCollisions } from '../services/seating/allocator.js';
-import { isPersonPaid } from '../services/floor/checkInService.js';
+import { isPersonPaid, applyCheckInRecords } from '../services/floor/checkInService.js';
 import { calculateEquipmentChargeableHours } from '../utils/equipmentPricing.js';
 import { resolveEquipmentWindow } from '../utils/equipmentWindow.js';
 import { evaluatePromoCode } from './checkoutController.js';
@@ -2128,6 +2128,22 @@ export async function reshuffleAfterSeatChange(tx, sessionIds, updatedBookingRef
   return displacedCount;
 }
 
+async function syncBookingPersonsSeatsTx(tx, bookingRef, assignedSeats = []) {
+  const persons = await tx.bookingPerson.findMany({
+    where: { booking_ref: bookingRef, status: { not: 'removed' } },
+    orderBy: { person_no: 'asc' }
+  });
+  for (let i = 0; i < persons.length; i++) {
+    const nextSeat = assignedSeats[i] ?? null;
+    if (persons[i].seat_code !== nextSeat) {
+      await tx.bookingPerson.update({
+        where: { id: persons[i].id },
+        data: { seat_code: nextSeat }
+      });
+    }
+  }
+}
+
 export const moveSeat = async (req, res) => {
   const { id, assigned_seats } = req.body;
 
@@ -2168,10 +2184,14 @@ export const moveSeat = async (req, res) => {
         }
       });
 
+      await syncBookingPersonsSeatsTx(tx, preTarget.booking_ref, assigned_seats);
+
       const dCount = await reshuffleAfterSeatChange(tx, sessionIds, [preTarget.booking_ref]);
       const updated = await tx.reservation.findUnique({ where: { id: parsedId } });
       return { singleUpdated: updated, displacedCount: dCount };
     });
+
+    displayBus.floorChanged();
 
     res.json({
       message: 'Seat moved successfully',
@@ -2239,8 +2259,13 @@ export const swapSeats = async (req, res) => {
         data: { assigned_seats: target_assigned_seats, is_seat_locked: true }
       });
 
+      await syncBookingPersonsSeatsTx(tx, source_booking_ref, source_assigned_seats);
+      await syncBookingPersonsSeatsTx(tx, target_booking_ref, target_assigned_seats);
+
       return await reshuffleAfterSeatChange(tx, sessionIds, [source_booking_ref, target_booking_ref]);
     });
+
+    displayBus.floorChanged();
 
     res.json({ message: 'Seats swapped successfully', displacedCount });
   } catch (error) {
@@ -2866,6 +2891,24 @@ export const adminCreateReservation = async (req, res) => {
         });
       }
 
+      if (shouldAutoCheckIn) {
+        const createdRows = await tx.reservation.findMany({
+          where: { booking_ref, status: 'confirmed' },
+          include: { session: true },
+          orderBy: { session: { start_time: 'asc' } }
+        });
+        await applyCheckInRecords(tx, {
+          booking_ref,
+          reservations: createdRows,
+          seats: mySeats,
+          start_timer: true,
+          staffName: req.user?.name || '門市人員',
+          seat_source: usedPreselected ? 'staff' : 'auto',
+          is_seat_locked: true,
+          now: effectiveNow
+        });
+      }
+
       const { bill: verifiedAdminBill } = await getBookingBill(booking_ref, tx);
       if ((verifiedAdminBill?.summary?.amount_due ?? 0) !== totalAmount) {
         throw new Error(`BILL_MISMATCH: expected total=${totalAmount}, got due=${verifiedAdminBill?.summary?.amount_due}`);
@@ -2877,10 +2920,15 @@ export const adminCreateReservation = async (req, res) => {
         assigned_seats: mySeats,
         attendance: checkInStatus,
         is_walk_in: effectiveWalkIn,
+        autoCheckedIn: shouldAutoCheckIn,
         reason: allocReason || (isForceWait ? '放入等待區' : undefined),
         allocation_reason: allocReason || (isForceWait ? '放入等待區' : undefined)
       };
     });
+
+    if (result.autoCheckedIn) {
+      displayBus.floorChanged();
+    }
 
     res.status(201).json({ message: 'Manual reservation successful', reservation: result });
 

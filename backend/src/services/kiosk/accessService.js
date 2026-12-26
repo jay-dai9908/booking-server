@@ -95,7 +95,11 @@ export async function resolveZoneForSeats(dbOrTx, sessionDate, seats = []) {
 
 export async function summarizeBookingBoards(dbOrTx, bookingRef) {
   const rows = await dbOrTx.bookingEquipment.findMany({
-    where: { booking_ref: bookingRef }
+    where: {
+      booking_ref: bookingRef,
+      end_at: null,
+      ended_reason: null
+    }
   });
   const byName = new Map();
   for (const eq of rows) {
