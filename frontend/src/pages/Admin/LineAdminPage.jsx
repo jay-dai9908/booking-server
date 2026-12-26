@@ -27,6 +27,7 @@ export default function LineAdminPage() {
 
   const { can } = useAdminPermissions();
   const canSettings = can('settings');
+  const canMembers = can('members');
 
   const [overview, setOverview] = useState(null);
   const [globalError, setGlobalError] = useState('');
@@ -38,6 +39,7 @@ export default function LineAdminPage() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [convSearch, setConvSearch] = useState('');
   const [selectedConvId, setSelectedConvId] = useState(null);
+  const [mobileChatTrigger, setMobileChatTrigger] = useState(0);
   const [convDetail, setConvDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const pendingTargetConvIdRef = useRef(null);
@@ -324,6 +326,7 @@ export default function LineAdminPage() {
       pendingTargetConvIdRef.current = parsedId;
       setActiveTab('inbox');
       setSelectedConvId(parsedId);
+      setMobileChatTrigger((n) => n + 1);
       await Promise.all([
         fetchConversationDetail(parsedId, false),
         fetchConversations(true)
@@ -345,6 +348,7 @@ export default function LineAdminPage() {
           setConversations((prev) => [conv, ...prev.filter((c) => c.id !== conv.id)]);
           setMatchedUsers((prev) => prev.filter((u) => u.id !== parsedId));
           setSelectedConvId(conv.id);
+          setMobileChatTrigger((n) => n + 1);
           await Promise.all([
             fetchConversationDetail(conv.id, false),
             fetchConversations(true)
@@ -730,6 +734,8 @@ export default function LineAdminPage() {
         <LineInboxTab
           apiClient={api}
           canSettings={canSettings}
+          canMembers={canMembers}
+          mobileChatTrigger={mobileChatTrigger}
           overview={overview}
           conversations={conversations}
           matchedUsers={matchedUsers}

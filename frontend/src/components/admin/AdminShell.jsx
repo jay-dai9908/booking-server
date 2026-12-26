@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, Suspense, lazy } from 'react';
+﻿import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   Grid,
@@ -77,12 +77,30 @@ export default function AdminShell({ children, title = '拾光製所', subtitle 
     } catch (e) {}
   };
 
-  const fetchNavBadges = async () => {
+  const fetchNavBadges = useCallback(async () => {
     try {
       const res = await api.get('/reservations/admin/nav-badges');
       if (res.data) setNavBadges(res.data);
     } catch (e) {}
-  };
+  }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        fetchNavBadges();
+      }
+    }, 30000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        fetchNavBadges();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [fetchNavBadges]);
 
   const toggleSidebar = () => {
     const next = !isCollapsed;
@@ -116,12 +134,12 @@ export default function AdminShell({ children, title = '拾光製所', subtitle 
     { to: '/admin/seating', perm: 'seating', group: '現場櫃檯營運', icon: Grid, label: '今日帶位', badge: navBadges.today_pending_checkin },
     { to: '/admin/seat-layout', perm: 'seating', group: '現場櫃檯營運', icon: Layers, label: '座位設定' },
     { to: '/admin/reservations', perm: 'reservations', group: '現場櫃檯營運', icon: Users, label: '預約訂單總覽', badge: (navBadges.today_unpaid || 0) + (navBadges.self_prepay_pending_verify || 0) },
+    { to: '/admin/line', perm: 'settings', fallbackPerms: ['members', 'reservations'], group: '現場櫃檯營運', icon: MessageCircle, label: 'LINE 管理中心', badge: navBadges.line_unread_messages },
     { to: '/admin/self-works', perm: 'reservations', fallbackPerms: ['seating', 'settings'], group: '現場櫃檯營運', icon: Flame, label: '作品燙法與存版', badge: navBadges.self_works_pending },
     { to: '/admin/shop', perm: 'shop', fallbackPerm: 'reservations', group: '現場櫃檯營運', icon: ShoppingBag, label: '商品預購與對帳', badge: navBadges.shop_pending_verify },
     { to: '/admin/print-station', perm: 'reservations', fallbackPerm: 'settings', group: '現場櫃檯營運', icon: Printer, label: '商米出單機' },
 
     { to: '/admin/members', perm: 'members', group: '顧客與行銷', icon: UserCog, label: '會員管理' },
-    { to: '/admin/line', perm: 'settings', fallbackPerms: ['members', 'reservations'], group: '顧客與行銷', icon: MessageCircle, label: 'LINE 管理中心', badge: navBadges.line_unread_messages },
     { to: '/admin/coupons', perm: 'coupons', fallbackPerm: 'accounting', group: '顧客與行銷', icon: Ticket, label: '卡券與優惠管理' },
 
     { to: '/admin/sessions', perm: 'sessions', group: '排班與設備', icon: CalendarRange, label: '營業時段設定' },
@@ -180,7 +198,7 @@ export default function AdminShell({ children, title = '拾光製所', subtitle 
         {/* Navigation list */}
         <div className="flex-1 overflow-y-auto p-2 space-y-4">
           {Object.entries(groupedLinks).map(([groupName, items]) => (
-            <div key={groupName} className="space-y-1">
+            <div key={groupName} data-nav-group={groupName} className="space-y-1">
               {!isCollapsed && (
                 <div className="px-2.5 py-1 text-[12px] font-bold text-sg-muted uppercase tracking-wider">
                   {groupName}
@@ -260,6 +278,9 @@ export default function AdminShell({ children, title = '拾光製所', subtitle 
       {/* Mobile Bottom TabBar (<768px) */}
       <AdminTabBar
         badges={navBadges}
+        visibleLinks={visibleLinks}
+        userPerms={userPerms}
+        isSuper={isSuper}
         onMoreClick={() => setShowMoreSheet(true)}
       />
 
@@ -272,7 +293,7 @@ export default function AdminShell({ children, title = '拾光製所', subtitle 
       >
         <div className="space-y-4 py-2">
           {Object.entries(groupedLinks).map(([groupName, items]) => (
-            <div key={groupName} className="space-y-1">
+            <div key={groupName} data-nav-group={groupName} className="space-y-1">
               <div className="px-2 text-[12px] font-bold text-sg-muted">{groupName}</div>
               <div className="grid grid-cols-2 gap-1.5">
                 {items.map((item) => {

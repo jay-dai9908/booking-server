@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Send,
@@ -16,7 +16,11 @@ import {
   Eye,
   ShoppingBag,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  ArrowLeft,
+  Pencil,
+  Check,
+  BookOpen
 } from 'lucide-react';
 import LineMessageStackPreview from './LineMessageStackPreview';
 import LineMessageSnapshotViewer from './LineMessageSnapshotViewer';
@@ -136,6 +140,8 @@ function AuthenticatedMediaImage({ messageId, apiClient, onZoom }) {
 export default function LineInboxTab({
   apiClient,
   canSettings,
+  canMembers = false,
+  mobileChatTrigger = 0,
   overview = null,
   conversations,
   matchedUsers = [],
@@ -170,11 +176,34 @@ export default function LineInboxTab({
   const [lightbox, setLightbox] = useState(null);
   const [showAllBookings, setShowAllBookings] = useState(false);
   const [showRecentOrders, setShowRecentOrders] = useState(false);
+  const [mobileShowChat, setMobileShowChat] = useState(false);
+  const [isEditingNotes, setIsEditingNotes] = useState(false);
+  const [notesDraft, setNotesDraft] = useState('');
+  const [savingNotes, setSavingNotes] = useState(false);
+  const messageListRef = useRef(null);
 
   useEffect(() => {
     setShowAllBookings(false);
     setShowRecentOrders(false);
+    setIsEditingNotes(false);
+    setNotesDraft('');
   }, [selectedConvId]);
+
+  useEffect(() => {
+    if (mobileChatTrigger > 0) {
+      setMobileShowChat(true);
+    }
+  }, [mobileChatTrigger]);
+
+  useEffect(() => {
+    const rafId = requestAnimationFrame(() => {
+      const el = messageListRef.current;
+      if (el) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [selectedConvId, convDetail?.messages?.length, mobileShowChat]);
 
   const selectedConv = convDetail?.conversation || conversations.find((c) => c.id === selectedConvId) || null;
   const [replyRemainingSec, setReplyRemainingSec] = useState(0);
@@ -386,10 +415,39 @@ export default function LineInboxTab({
     }
   };
 
+  const handleSaveMemberNotes = async (e) => {
+    if (e) e.preventDefault();
+    if (!convDetail?.user?.id || !canMembers || savingNotes) return;
+    setSavingNotes(true);
+    setReplyFeedback(null);
+    try {
+      await apiClient.put(`/users/${convDetail.user.id}`, { notes: notesDraft.trim() });
+      setIsEditingNotes(false);
+      setReplyFeedback({ type: 'success', text: '已更新會員備註' });
+      await onRefreshDetail?.(selectedConvId, true);
+    } catch (err) {
+      setReplyFeedback({ type: 'error', text: err?.response?.data?.error || '更新會員備註失敗' });
+    } finally {
+      setSavingNotes(false);
+    }
+  };
+
+  const handleInsertGuideSnippet = () => {
+    const origin = (publicHttpsOrigin || (typeof window !== 'undefined' ? window.location.origin : '')).replace(/\/+$/, '');
+    const guideUrl = `${origin}/guide/self-service`;
+    const snippet = `半自助日進店注意事項與指南（含入口動線、智能板教學與燙豆區說明）：\n${guideUrl}`;
+    setReplyText((prev) => (prev.trim() ? `${prev.trim()}\n\n${snippet}` : snippet));
+    setReplyFeedback(null);
+  };
+
   return (
     <div role="tabpanel" data-testid="line-panel-inbox" className="grid grid-cols-1 lg:grid-cols-12 gap-4">
       {/* Left Conversation List */}
-      <div className="lg:col-span-4 rounded-2xl border border-[#E5DDD4] bg-white flex flex-col overflow-hidden min-w-0 max-h-[680px]">
+      <div
+        className={`lg:col-span-4 rounded-2xl border border-[#E5DDD4] bg-white flex-col overflow-hidden min-w-0 max-h-[680px] ${
+          mobileShowChat ? 'hidden lg:flex' : 'flex'
+        }`}
+      >
         <div className="p-3 border-b border-[#EFE7DE] space-y-2.5 bg-[#FDFBF7]">
           <div className="flex items-center gap-2">
             <div className="relative flex-1 min-w-0">
@@ -466,7 +524,10 @@ export default function LineInboxTab({
                   <button
                     key={conv.id}
                     type="button"
-                    onClick={() => onSelectConversation(conv.id)}
+                    onClick={() => {
+                      onSelectConversation(conv.id);
+                      setMobileShowChat(true);
+                    }}
                     data-testid={`line-conv-item-${conv.id}`}
                     className={`w-full text-left p-3.5 transition-colors flex items-start justify-between gap-2 ${
                       active ? 'bg-[#F7F1E8]' : 'hover:bg-[#FDFBF7]'
@@ -526,7 +587,10 @@ export default function LineInboxTab({
                       </div>
                       <button
                         type="button"
-                        onClick={() => onOpenConversationByUserId?.(u.id)}
+                        onClick={() => {
+                          onOpenConversationByUserId?.(u.id);
+                          setMobileShowChat(true);
+                        }}
                         data-testid={`line-open-user-conv-${u.id}`}
                         className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-[#8B5B43] text-white hover:bg-[#744A35] shrink-0"
                       >
@@ -542,15 +606,35 @@ export default function LineInboxTab({
       </div>
 
       {/* Right Chat Workspace + Member Quick Card */}
-      <div className="lg:col-span-8 rounded-2xl border border-[#E5DDD4] bg-white flex flex-col overflow-hidden min-w-0 min-h-[560px]">
+      <div
+        className={`lg:col-span-8 rounded-2xl border border-[#E5DDD4] bg-white flex-col overflow-hidden min-w-0 min-h-[500px] lg:min-h-[560px] max-h-[calc(100dvh-140px)] lg:max-h-[720px] ${
+          mobileShowChat ? 'flex' : 'hidden lg:flex'
+        }`}
+      >
         {!selectedConv ? (
           <div className="flex-1 flex items-center justify-center p-8 text-sm text-[#8E8075]">
             請從左側選擇一筆 LINE 對話開始查看或回覆
           </div>
         ) : (
           <>
+            {/* Mobile Single-Column Sticky Back Bar */}
+            <div className="lg:hidden shrink-0 px-3 py-2 border-b border-[#EFE7DE] bg-white flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileShowChat(false)}
+                data-testid="line-inbox-mobile-back"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#8B5B43] hover:text-[#744A35]"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>返回對話清單</span>
+              </button>
+              <span className="text-xs font-semibold text-[#5C493D] truncate">
+                {convDetail?.user?.name || selectedConv.display_name || selectedConv.line_user_id}
+              </span>
+            </div>
+
             {/* Conversation Header */}
-            <div className="p-3.5 border-b border-[#EFE7DE] bg-[#FDFBF7] flex flex-wrap items-start justify-between gap-2">
+            <div className="shrink-0 p-3.5 border-b border-[#EFE7DE] bg-[#FDFBF7] flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-bold text-[#3E332B]">
@@ -596,12 +680,59 @@ export default function LineInboxTab({
                     </div>
                   )}
                 </div>
-                {convDetail?.user?.notes && (
+                {convDetail?.user?.id && (
                   <div
                     data-testid="line-inbox-member-notes"
-                    className="text-[11px] text-[#6D5D52] bg-white border border-[#E5DDD4] rounded-lg px-2.5 py-1 max-w-xl break-words"
+                    className="text-[11px] text-[#6D5D52] bg-white border border-[#E5DDD4] rounded-lg px-2.5 py-1.5 max-w-xl break-words"
                   >
-                    會員備註：{convDetail.user.notes}
+                    {isEditingNotes ? (
+                      <form onSubmit={handleSaveMemberNotes} className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={notesDraft}
+                          onChange={(e) => setNotesDraft(e.target.value)}
+                          maxLength={500}
+                          placeholder="輸入會員備註..."
+                          data-testid="line-inbox-notes-input"
+                          className="flex-1 min-w-[160px] px-2 py-1 text-xs rounded border border-[#DCD2C7] bg-white text-[#3E332B] focus:outline-none focus:border-[#8B5B43]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={savingNotes}
+                          data-testid="line-inbox-notes-save-btn"
+                          className="px-2 py-1 rounded bg-[#085E2B] text-white text-[11px] font-semibold hover:bg-[#064C22] disabled:opacity-50 inline-flex items-center gap-1"
+                        >
+                          <Check className="w-3 h-3" />
+                          <span>{savingNotes ? '儲存中' : '儲存'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingNotes(false)}
+                          data-testid="line-inbox-notes-cancel-btn"
+                          className="px-2 py-1 rounded border border-[#DCD2C7] text-[#5C493D] text-[11px] font-semibold hover:bg-[#F7F1E8]"
+                        >
+                          取消
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>會員備註：{convDetail.user.notes || '尚未填寫'}</span>
+                        {canMembers && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNotesDraft(convDetail.user.notes || '');
+                              setIsEditingNotes(true);
+                            }}
+                            data-testid="line-inbox-edit-notes-btn"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8B5B43] hover:underline shrink-0"
+                          >
+                            <Pencil className="w-3 h-3" />
+                            <span>編輯備註</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -636,7 +767,7 @@ export default function LineInboxTab({
             {/* Recent Bookings Bar with Rich Summary & Card Resend + Collapsible Preorder Orders */}
             {((Array.isArray(convDetail?.recent_bookings) && convDetail.recent_bookings.length > 0) ||
               (Array.isArray(convDetail?.recent_orders) && convDetail.recent_orders.length > 0)) && (
-              <div className="px-3.5 py-2.5 border-b border-[#EFE7DE] bg-white space-y-2">
+              <div className="shrink-0 max-h-40 overflow-y-auto px-3.5 py-2.5 border-b border-[#EFE7DE] bg-white space-y-2">
                 {Array.isArray(convDetail?.recent_bookings) && convDetail.recent_bookings.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -809,7 +940,7 @@ export default function LineInboxTab({
             )}
 
             {/* Message Thread */}
-            <div className="flex-1 p-4 space-y-3 overflow-y-auto bg-[#F4EEE8]/60 max-h-[380px]">
+            <div ref={messageListRef} className="flex-1 min-h-[180px] p-4 space-y-3 overflow-y-auto bg-[#F4EEE8]/60">
               {detailLoading && !convDetail?.messages?.length ? (
                 <div className="text-center text-xs text-[#8E8075] py-8">載入訊息紀錄中...</div>
               ) : !convDetail?.messages?.length ? (
@@ -914,7 +1045,7 @@ export default function LineInboxTab({
             </div>
 
             {/* Composer Area */}
-            <form onSubmit={handleSendReply} className="p-3.5 border-t border-[#EFE7DE] bg-white space-y-2.5 relative">
+            <form onSubmit={handleSendReply} className="shrink-0 p-3.5 border-t border-[#EFE7DE] bg-white space-y-2.5 relative">
               {replyFeedback && (
                 <div
                   data-testid="line-reply-feedback"
@@ -1222,6 +1353,17 @@ export default function LineInboxTab({
                   >
                     <Eye className="w-3.5 h-3.5" />
                     <span>送出前預覽</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!canSettings}
+                    onClick={handleInsertGuideSnippet}
+                    data-testid="line-inbox-insert-guide-btn"
+                    className="px-2.5 py-1.5 text-xs rounded-lg border border-[#DCD2C7] text-[#5C493D] hover:bg-[#F7F1E8] disabled:opacity-50 inline-flex items-center gap-1"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>插入半自助指南</span>
                   </button>
 
                   <span
