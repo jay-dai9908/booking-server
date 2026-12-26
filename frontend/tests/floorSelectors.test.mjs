@@ -775,7 +775,7 @@ test('floorSelectors pure function tests', async (t) => {
     assert.strictEqual(matchesFilter({ state: 'empty', isActive: false }, 'empty', alertRefs), false);
   });
 
-  await t.test('23. Round 42 Item 3: nextSelectedDate advances yesterday-today on rollover but preserves future date', () => {
+  await t.test('23. Round 42 & Round 80: nextSelectedDate advances monotonically and never regresses backward', () => {
     assert.strictEqual(
       nextSelectedDate({
         selectedDate: '2026-11-22',
@@ -791,6 +791,33 @@ test('floorSelectors pure function tests', async (t) => {
         newToday: '2026-11-23'
       }),
       '2026-11-25'
+    );
+    // Clock jitter backwards (newToday < prevToday) must NEVER regress selectedDate
+    assert.strictEqual(
+      nextSelectedDate({
+        selectedDate: '2026-11-23',
+        prevToday: '2026-11-23',
+        newToday: '2026-11-22'
+      }),
+      '2026-11-23'
+    );
+    // Same day (newToday === prevToday) stays unchanged even if viewing another date
+    assert.strictEqual(
+      nextSelectedDate({
+        selectedDate: '2026-11-24',
+        prevToday: '2026-11-23',
+        newToday: '2026-11-23'
+      }),
+      '2026-11-24'
+    );
+    // Missing prevToday does not switch unexpectedly
+    assert.strictEqual(
+      nextSelectedDate({
+        selectedDate: '2026-11-22',
+        prevToday: '',
+        newToday: '2026-11-23'
+      }),
+      '2026-11-22'
     );
   });
 
