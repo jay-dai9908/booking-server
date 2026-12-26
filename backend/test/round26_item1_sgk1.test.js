@@ -20,7 +20,11 @@ import {
   wrapPairKey,
   unwrapPairKey
 } from '../src/services/kiosk/sgk1.js';
-import { createKioskEnvelope, resetKioskEnvelopeStateForTest } from '../src/middlewares/kioskEnvelope.js';
+import {
+  createKioskEnvelope,
+  resetKioskEnvelopeStateForTest,
+  clearKioskSeenRidsForTest
+} from '../src/middlewares/kioskEnvelope.js';
 
 const vectorsPath = fileURLToPath(new URL('../../docs/kiosk-vectors.json', import.meta.url));
 const VECTORS = JSON.parse(fs.readFileSync(vectorsPath, 'utf8'));
@@ -254,6 +258,7 @@ test('Round 26 Item 1: kioskEnvelope auth, bit-flip, wrong op, clock skew, repla
   } finally {
     resetKioskEnvelopeStateForTest();
     if (device?.id) {
+      await clearKioskSeenRidsForTest(prisma, device.id).catch(() => {});
       await prisma.kioskDevice.deleteMany({ where: { id: device.id } });
     }
   }

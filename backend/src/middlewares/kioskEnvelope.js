@@ -7,10 +7,12 @@ const AUTH_FAIL_MAX = 10;
 const DEVICE_RATE_WINDOW_MS = 60 * 1000;
 const DEVICE_RATE_MAX = 60;
 const REPLAY_TTL_MS = 10 * 60 * 1000;
+const REPLAY_PRUNE_INTERVAL = 100;
 const MAX_BODY_BYTES = 16 * 1024;
 
-// 單一行程記憶體保留 10 分鐘已用過的 rid（key: `${deviceId}:${rid}` -> expiresAtMs）；若日後擴展為多行程或叢集部署，需改存資料庫或 Redis。
-const seenRids = new Map();
+// 防重放 rid 已改存 PG UNLOGGED TABLE "kiosk_seen_rids"（跨重啟與多進程共享）。
+// IP 失敗鎖定與單裝置頻率限流仍保留記憶體滑動視窗（對應 ecosystem.config.cjs 單行程 fork 模式）。
+let ridInsertCounter = 0;
 const authFailuresByIp = new Map();
 const deviceRequestRates = new Map();
 
@@ -43,16 +45,31 @@ function isDeviceRateLimited(deviceId, nowMs) {
   return entry.count > DEVICE_RATE_MAX;
 }
 
-function pruneExpiredRids(nowMs) {
-  if (seenRids.size < 500) return;
-  for (const [k, exp] of seenRids.entries()) {
-    if (exp <= nowMs) seenRids.delete(k);
+/**
+ * 清理已過期的報到機防重放 rid（使用 JS Date 參數避免 session 時區偏移）
+ */
+export async function purgeExpiredKioskSeenRids(nowDate = new Date(), db = prisma) {
+  const cutoff = nowDate instanceof Date ? nowDate : new Date(nowDate);
+  const deleted = await db.$executeRaw`
+    DELETE FROM "kiosk_seen_rids"
+    WHERE "expires_at" <= ${cutoff}
+  `;
+  return Number(deleted) || 0;
+}
+
+/** 僅供單元測試清除 DB 防重放紀錄 */
+export async function clearKioskSeenRidsForTest(db = prisma, deviceId = null) {
+  if (deviceId != null) {
+    const prefix = `${deviceId}:%`;
+    await db.$executeRaw`DELETE FROM "kiosk_seen_rids" WHERE "rid" LIKE ${prefix}`;
+    return;
   }
+  await db.$executeRaw`DELETE FROM "kiosk_seen_rids"`;
 }
 
 /** 僅供單元測試重置記憶體計數器使用 */
 export function resetKioskEnvelopeStateForTest() {
-  seenRids.clear();
+  ridInsertCounter = 0;
   authFailuresByIp.clear();
   deviceRequestRates.clear();
 }
@@ -124,13 +141,28 @@ export function createKioskEnvelope(op, options = {}) {
       return replyFn({ ok: false, code: 'CLOCK_SKEW', body: {} });
     }
 
-    pruneExpiredRids(nowMs);
+    const nowDate = new Date(nowMs);
+    const expiresAtDate = new Date(nowMs + REPLAY_TTL_MS);
     const replayKey = `${device.id}:${plaintext.rid}`;
-    const existingExp = seenRids.get(replayKey);
-    if (existingExp && existingExp > nowMs) {
+    const insertedRows = await db.$queryRaw`
+      INSERT INTO "kiosk_seen_rids" ("rid", "expires_at")
+      VALUES (${replayKey}, ${expiresAtDate})
+      ON CONFLICT ("rid") DO UPDATE
+        SET "expires_at" = EXCLUDED."expires_at"
+        WHERE "kiosk_seen_rids"."expires_at" <= ${nowDate}
+      RETURNING "rid"
+    `;
+    if (!Array.isArray(insertedRows) || insertedRows.length === 0) {
       return replyFn({ ok: false, code: 'REPLAY', body: {} });
     }
-    seenRids.set(replayKey, nowMs + REPLAY_TTL_MS);
+
+    ridInsertCounter += 1;
+    if (ridInsertCounter >= REPLAY_PRUNE_INTERVAL) {
+      ridInsertCounter = 0;
+      purgeExpiredKioskSeenRids(nowDate, db).catch((err) => {
+        console.warn('[kioskEnvelope] background prune failed:', err?.message || err);
+      });
+    }
 
     req.kiosk = {
       device,

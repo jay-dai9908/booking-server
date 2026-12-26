@@ -13,6 +13,7 @@ import { runCronOnce, taipeiCronRunKeys } from './services/cron/cronLock.js';
 import { resolveSessionEndDt } from './services/kiosk/accessService.js';
 import { toTaipeiDateString } from '../../shared/time.js';
 import auditService from './services/audit/auditService.js';
+import { purgeExpiredKioskSeenRids } from './middlewares/kioskEnvelope.js';
 
 export async function markPastCheckedInAsCompleted(now = new Date()) {
   const { dateObject: todayMidnightUtc } = getTaipeiDateParts(now);
@@ -396,7 +397,16 @@ export const startCronJobs = () => {
     }
   }, { timezone: 'Asia/Taipei' });
 
-  console.log('[Cron Job] Scheduled midnight attendance check, 00:10 pass expiry, hourly preorder/prepay cleaners, price solidification, kiosk offline monitor, and 24h reminders.');
+  // 6. Prune expired kiosk replay protection entries (every 10 minutes, idempotent)
+  cron.schedule('*/10 * * * *', async () => {
+    try {
+      await purgeExpiredKioskSeenRids(new Date());
+    } catch (err) {
+      console.warn('[Cron Job] purgeExpiredKioskSeenRids error:', err?.message || err);
+    }
+  }, { timezone: 'Asia/Taipei' });
+
+  console.log('[Cron Job] Scheduled midnight attendance check, 00:10 pass expiry, hourly preorder/prepay cleaners, price solidification, kiosk offline monitor, 24h reminders, and kiosk replay cleanup.');
 };
 
 /**

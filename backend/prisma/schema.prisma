@@ -1297,6 +1297,14 @@ model LineAutoReplyRule {
   @@index([trigger_type, is_active, priority])
 }
 
+model KioskSeenRid {
+  rid        String   @id
+  expires_at DateTime
+
+  @@index([expires_at])
+  @@map("kiosk_seen_rids")
+}
+
 
 
 
