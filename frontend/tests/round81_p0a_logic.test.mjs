@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { computeBill } from '../../shared/billing.js';
 
-const ROOT = process.cwd();
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 test('P0 A-1/A-2/A-5 static prop-contract guards', () => {
   const splitSrc = fs.readFileSync(path.join(ROOT, 'frontend/src/components/admin/checkout/SplitCollectView.jsx'), 'utf8');

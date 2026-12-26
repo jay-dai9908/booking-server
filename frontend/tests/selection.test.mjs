@@ -2,7 +2,10 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { transitionMode, buildUnlimitedOptions } from '../src/utils/customer/selection.js';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 describe('Customer booking selection mode switching (Section 2.2)', () => {
   const mockSessions = [
@@ -140,7 +143,7 @@ describe('Customer booking selection mode switching (Section 2.2)', () => {
   });
 
   test('5. Spec 2.4: HourRangeScrollPicker does not contain hardcoded business hour presets', () => {
-    const filePath = path.resolve('frontend/src/components/HourRangeScrollPicker.jsx');
+    const filePath = path.join(REPO_ROOT, 'frontend/src/components/HourRangeScrollPicker.jsx');
     const fileContent = fs.readFileSync(filePath, 'utf-8');
     assert.ok(!fileContent.includes('常用營業時段一鍵套用'), 'Must not have hardcoded preset header');
     assert.ok(!fileContent.includes('平日 (13:00~21:00)'), 'Must not have hardcoded preset button');
@@ -149,13 +152,13 @@ describe('Customer booking selection mode switching (Section 2.2)', () => {
   });
 
   test('6. Spec 2.6: CheckInPanel does not contain hardcoded fallback reason', () => {
-    const filePath = path.resolve('frontend/src/components/admin/floor/CheckInPanel.jsx');
+    const filePath = path.join(REPO_ROOT, 'frontend/src/components/admin/floor/CheckInPanel.jsx');
     const fileContent = fs.readFileSync(filePath, 'utf-8');
     assert.ok(!fileContent.includes('已避開冷氣出風口並優先安排同側或相鄰座位。'), 'Must not have hardcoded fallback reason');
   });
 
   test('7. Spec 2.7: CheckoutWorkbench collect modal title has thousand separator and subtitle has 位一起', () => {
-    const filePath = path.resolve('frontend/src/components/admin/checkout/CheckoutWorkbench.jsx');
+    const filePath = path.join(REPO_ROOT, 'frontend/src/components/admin/checkout/CheckoutWorkbench.jsx');
     const fileContent = fs.readFileSync(filePath, 'utf-8');
     assert.ok(!fileContent.includes('一併收款 NT${netDue}'), 'Must not use unformatted 一併收款 title');
     assert.ok(!fileContent.includes('位顧客 · 單號'), 'Must use "位一起 · BK-..." subtitle instead of "位顧客 · 單號"');
@@ -163,14 +166,14 @@ describe('Customer booking selection mode switching (Section 2.2)', () => {
   });
 
   test('8. Spec 2.9: StepDone renders summaryDetails without duplicating date in second line', () => {
-    const filePath = path.resolve('frontend/src/pages/Customer/booking/StepDone.jsx');
+    const filePath = path.join(REPO_ROOT, 'frontend/src/pages/Customer/booking/StepDone.jsx');
     const fileContent = fs.readFileSync(filePath, 'utf-8');
     assert.ok(fileContent.includes('{summaryDetails}'), 'Must use summaryDetails instead of fullSummaryLine');
     assert.ok(!fileContent.includes('{fullSummaryLine}'), 'Second line must not render fullSummaryLine');
   });
 
   test('9. Spec 2.10: SeatingPage board usage summary has whitespace-nowrap and shrink-0 on label', () => {
-    const filePath = path.resolve('frontend/src/pages/Admin/SeatingPage.jsx');
+    const filePath = path.join(REPO_ROOT, 'frontend/src/pages/Admin/SeatingPage.jsx');
     const fileContent = fs.readFileSync(filePath, 'utf-8');
     assert.ok(fileContent.includes('className="text-sg-muted font-bold whitespace-nowrap shrink-0">智能板租借</span>'), 'Label must have whitespace-nowrap and shrink-0');
     assert.ok(fileContent.includes('break-words min-w-0'), 'Content must have break-words and min-w-0');
