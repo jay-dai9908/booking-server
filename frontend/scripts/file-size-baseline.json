@@ -2,7 +2,6 @@
   "backend/src/controllers/accountingController.js": 909,
   "backend/src/controllers/authController.js": 660,
   "backend/src/controllers/checkoutController.js": 758,
-  "backend/src/controllers/dailySettingController.js": 2229,
   "backend/src/controllers/displaySettingController.js": 647,
   "backend/src/controllers/equipmentController.js": 1350,
   "backend/src/controllers/kioskController.js": 980,
