@@ -1,4 +1,8 @@
-// In-memory rate limiters (no database writes, no IP bans, no lockdown mode)
+// In-memory rate limiters (no database writes, no IP bans, no lockdown mode).
+// Single-process boundary: ecosystem.config.cjs pins PM2 to `instances: 1, exec_mode: 'fork'`
+// so these in-memory counters stay accurate with zero DB overhead. If ever scaling to multiple
+// worker processes, enforce rate limits at Nginx or move counters to a shared store.
+// (Note: kiosk replay protection & displayBus SSE pub/sub are already PG-backed.)
 
 export const checkBannedIP = (req, res, next) => next();
 
