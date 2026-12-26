@@ -7,6 +7,20 @@ export function resolvePassCheckoutEffect(checkout_effect, pass_type) {
   return pass_type === 'TIME_PASS' ? 'entry_hours' : 'entry_full';
 }
 
+/**
+ * @param {{
+ *   checkout_effect?: string | null,
+ *   pass_type?: string | null,
+ *   checkout_scope?: string,
+ *   discount_percent?: number | null,
+ *   checkout_value?: number | null,
+ *   units?: number,
+ *   person?: { entry?: { amount?: number }, total?: number },
+ *   hourly_price?: number,
+ *   already_covered?: number
+ * }} [params]
+ * @returns {number}
+ */
 export function computePassTenderValue({
   checkout_effect,
   pass_type,

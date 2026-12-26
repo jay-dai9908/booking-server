@@ -19,7 +19,7 @@ function normalizeYmd(input) {
 /**
  * 計算半自助日付款期限（使用日前一日的 hour:00 台北時間）
  * @param {string|Date} dateStr
- * @param {number} [hour=12]
+ * @param {number|string|null} [hour=12]
  * @returns {Date}
  */
 export function prepayDeadline(dateStr, hour = 12) {
@@ -545,11 +545,12 @@ export const DEFAULT_SELF_RULE_CONFIG = Object.freeze({
  */
 export function extractSelfRuleConfig(raw) {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  /** @type {Record<string, string>} */
   const result = {};
   for (const key of SELF_RULE_CONFIG_KEYS) {
     result[key] = typeof src[key] === 'string' ? src[key].trim() : '';
   }
-  return result;
+  return /** @type {{ rule_card_title: string, rule_summary_text: string, rule_audience_text: string, rule_teaching_text: string, rule_iron_text: string, rule_entry_text: string, rule_payment_text: string }} */ (result);
 }
 
 /**

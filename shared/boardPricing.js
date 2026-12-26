@@ -10,8 +10,8 @@ import { blocksBy1030 } from './time.js';
  * 計算智能板應計費時數（支援 0.5 小時步進）
  * @param {number} rentalHours
  * @param {object|boolean} discountConfig
- * @param {number} [legacyBuyHours]
- * @param {number} [legacyFreeHours]
+ * @param {number|string} [legacyBuyHours]
+ * @param {number|string} [legacyFreeHours]
  * @param {boolean} [legacyStackable=true]
  * @returns {number} 應收時數
  */
@@ -45,8 +45,8 @@ export function chargeableHours(
     t2Free = Math.max(1, parseInt(discountConfig.tier2_free_hours, 10) || 4);
   } else {
     t1Enabled = discountConfig !== false;
-    t1Buy = Math.max(1, parseInt(legacyBuyHours, 10) || 3);
-    t1Free = Math.max(1, parseInt(legacyFreeHours, 10) || 1);
+    t1Buy = Math.max(1, parseInt(/** @type {string} */ (/** @type {unknown} */ (legacyBuyHours)), 10) || 3);
+    t1Free = Math.max(1, parseInt(/** @type {string} */ (/** @type {unknown} */ (legacyFreeHours)), 10) || 1);
   }
 
   if (!t1Enabled && !t2Enabled) {
@@ -154,7 +154,7 @@ function calcPausedMinutesInRange(rangeStartMs, rangeEndMs, pauses = [], nowMs =
 /**
  * 計算同一台板子（含分段換板）的金額（方案 B）
  * 每一段若有起訖時間，會先扣除與暫停重疊的分鐘數，再套用半小時取整規則。
- * @param {{ segments: Array<{ hours?: number, rate: number, name?: string, start_at?: any, end_at?: any, planned_end_at?: any, ended_reason?: string, bill_until_return?: boolean, pauses?: any[] }>, pauses?: Array<{ started_at: any, ended_at?: any }>, discountConfig: any, now?: any, dailyCap?: number|null, graceMinutes?: number }} params
+ * @param {{ segments: Array<{ hours?: number, rate: number, name?: string, start_at?: unknown, end_at?: unknown, effective_start_at?: unknown, effective_end_at?: unknown, planned_end_at?: unknown, ended_reason?: string, bill_until_return?: boolean, pauses?: unknown[] }>, pauses?: Array<{ started_at: unknown, ended_at?: unknown }>, discountConfig: Record<string, unknown> | boolean | null | undefined, now?: unknown, dailyCap?: number|string|null, graceMinutes?: number }} params
  * @returns {{ H: number, gross: number, chargeable: number, free: number, cheapest: number, discount: number, total: number, capped: boolean, pausedMinutes: number, effectiveMinutes: number }}
  */
 export function calculateBoardTotal({ segments = [], pauses = [], discountConfig, now = Date.now(), dailyCap = null, graceMinutes = 10 }) {

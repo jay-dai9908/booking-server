@@ -94,7 +94,7 @@ export function isPersonOnSeat(person, booking) {
 
 /**
  * Compute walk-in billing end time from actual billing start time + booked minutes.
- * @param {{ billingStartAt: Date|string|null|undefined, bookedMinutes: number }} params
+ * @param {{ billingStartAt?: Date|string|null, bookedMinutes?: number }} [params]
  * @returns {Date|null}
  */
 export function walkInBillingEndAt({ billingStartAt, bookedMinutes } = {}) {

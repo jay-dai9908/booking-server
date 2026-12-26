@@ -32,9 +32,9 @@ export function autoDayTypeByWeekday(dateInput) {
  *
  * price_type：weekday/holiday 固定等於 type；self/closed 依 dailySetting.price_type 或星期幾。
  *
- * @param {object} params
- * @param {string|Date} params.date
- * @param {object|null} [params.dailySetting]
+ * @param {object} [params]
+ * @param {string|Date} [params.date]
+ * @param {Record<string, unknown>|null} [params.dailySetting]
  * @param {number|null} [params.bookableSessionCount]
  * @param {boolean} [params.ignoreManual]
  * @returns {{ date: string, type: 'weekday'|'holiday'|'self'|'closed', price_type: 'weekday'|'holiday', source: 'manual'|'migrated'|'auto', closed_note: string|null }}
@@ -57,7 +57,9 @@ export function computeDayInfo({
     Number(bookableSessionCount) <= 0;
   const isSelf = Boolean(dailySetting?.is_self_service) || rawDayType === 'self';
 
+  /** @type {'weekday'|'holiday'|'self'|'closed'} */
   let type;
+  /** @type {'manual'|'migrated'|'auto'} */
   let source = 'auto';
 
   if (rawDayType === 'closed') {
@@ -79,13 +81,14 @@ export function computeDayInfo({
     source = 'auto';
   }
 
+  /** @type {'weekday'|'holiday'} */
   let price_type;
   if (type === 'weekday' || type === 'holiday') {
     price_type = type;
   } else {
     price_type =
       rawPriceType === 'weekday' || rawPriceType === 'holiday'
-        ? rawPriceType
+        ? /** @type {'weekday'|'holiday'} */ (rawPriceType)
         : autoPriceType;
   }
 

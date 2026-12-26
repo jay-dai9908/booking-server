@@ -62,7 +62,7 @@ export function normalizePromoRule(promo, { hourly_price } = {}) {
 /**
  * 依標準化規則與每人金額計算折抵金額
  * @param {object} rule - normalizePromoRule 產出之 rule_v: 2 規則
- * @param {Array<{ person_no: number, entry_amount?: number, board_amount?: number, base_amount?: number }>} persons
+ * @param {Array<{ person_no: number, entry_amount?: number, board_amount?: number, base_amount?: number, entry?: { amount?: number }, board?: { amount?: number } }>} persons
  * @returns {{ total: number, per_person: Array<{ person_no: number, amount: number }> }}
  */
 export function computePromoDiscount(rule, persons = []) {

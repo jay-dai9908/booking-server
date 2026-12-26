@@ -44,7 +44,7 @@ export function getSideLabel(longAxis, side) {
 /**
  * 計算單一座位在桌子上的側邊（自動模式）
  * @param {{ w: number, h: number }} table
- * @param {{ lx: number, ly: number, side_mode?: string, side?: string }} seat
+ * @param {{ lx: number, ly: number, side_mode?: string, side?: 'L' | 'R' | null }} seat
  * @returns {'L' | 'R' | null}
  */
 export function determineSeatSide(table, seat) {
@@ -63,9 +63,16 @@ export function determineSeatSide(table, seat) {
 }
 
 /**
+ * @typedef {{ id: number, name?: string, sort_order?: number }} AllocatorZone
+ * @typedef {{ id: number, zone_id: number, label?: string, shape?: string, arrangement?: string, cx?: number, cy?: number, w: number, h: number, rotation?: number, sort_order?: number }} AllocatorTable
+ * @typedef {{ id?: number, table_id?: number | null, zone_id: number, code: string, lx?: number, ly?: number, abs_x?: number, abs_y?: number, side_mode?: string, side?: 'L' | 'R' | null, side_label?: string | null, tags?: string[], priority?: string, is_active?: boolean, adjacent_codes?: string[], opposite_codes?: string[], adjacent_resolved?: string[], opposite_resolved?: string[], sort_order?: number }} AllocatorSeat
+ * @typedef {{ zones?: AllocatorZone[], tables?: AllocatorTable[], seats?: AllocatorSeat[], [key: string]: unknown }} AllocatorLayout
+ */
+
+/**
  * 解析整份版面的幾何關係（相鄰、對面、側邊、絕對座標）
- * @param {{ tables?: any[], seats?: any[] }} layout
- * @returns {{ tables: any[], seats: any[] }}
+ * @param {AllocatorLayout} layout
+ * @returns {AllocatorLayout & { zones?: AllocatorZone[], tables: AllocatorTable[], seats: AllocatorSeat[] }}
  */
 export function resolveLayoutGeometry(layout) {
   const tables = layout?.tables || [];
@@ -91,7 +98,8 @@ export function resolveLayoutGeometry(layout) {
 
   // 1. Process table seats
   for (const [tableId, tSeats] of seatsByTable.entries()) {
-    const table = tableMap.get(tableId) || { cx: 0, cy: 0, w: 60, h: 150, rotation: 0, arrangement: 'two_sides' };
+    /** @type {AllocatorTable} */
+    const table = tableMap.get(tableId) || { id: Number(tableId) || 0, zone_id: 0, cx: 0, cy: 0, w: 60, h: 150, rotation: 0, arrangement: 'two_sides' };
     const longAxis = getTableLongAxis(table);
     const isRound = table.shape === 'round' || table.arrangement === 'around';
     const isOneSide = table.arrangement === 'one_side';

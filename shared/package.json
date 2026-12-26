@@ -4,6 +4,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "node --test shared/__tests__/*.test.js || node --test __tests__/*.test.js"
+    "test": "node --test shared/__tests__/*.test.js || node --test __tests__/*.test.js",
+    "typecheck": "node ../backend/node_modules/typescript/bin/tsc -p tsconfig.json --noEmit"
   }
 }

@@ -34,6 +34,14 @@ export function parseHHmmToMinutes(hhmm) {
 
 /**
  * 計算單一營業日的顯示窗格毫秒區間（台北時間 +08:00）
+ * @param {{
+ *   dayType?: 'self'|'weekday'|'holiday'|'closed'|string,
+ *   schedule?: Record<string, { mode?: string, before?: number, after?: number, on?: string, off?: string, content?: string }>,
+ *   specialDates?: Array<{ date: string, off: string, note?: string }>,
+ *   date?: string|Date,
+ *   openTime?: string|null,
+ *   closeTime?: string|null
+ * }} [params]
  */
 export function computeScheduleWindow({
   dayType = 'weekday',
@@ -81,7 +89,7 @@ export function computeScheduleWindow({
       rule,
       startMs,
       endMs,
-      window: ['00:00', endLabel],
+      window: /** @type {[string, string]} */ (['00:00', endLabel]),
       targetContent
     };
   }
@@ -135,14 +143,14 @@ export function computeScheduleWindow({
 /**
  * 判斷目前是否應亮屏以及顯示內容
  * @param {{
- *   dayType: 'self'|'weekday'|'holiday'|'closed',
- *   schedule?: object,
+ *   dayType?: 'self'|'weekday'|'holiday'|'closed',
+ *   schedule?: Record<string, { mode?: string, before?: number, after?: number, on?: string, off?: string, content?: string }>,
  *   specialDates?: Array<{ date: string, off: string, note?: string }>,
  *   date?: string|Date,
  *   now?: Date|string|number,
  *   openTime?: string|null,
  *   closeTime?: string|null
- * }} params
+ * }} [params]
  * @returns {{ on: boolean, content: string, window: [string, string]|null }}
  */
 export function decide({
@@ -176,13 +184,13 @@ export function decide({
   });
 
   if (win.startMs === null || win.endMs === null || win.targetContent === 'off') {
-    return { on: false, content: 'off', window: win.window };
+    return { on: false, content: 'off', window: /** @type {[string, string]|null} */ (win.window) };
   }
 
   const on = nowMs >= win.startMs && nowMs < win.endMs;
   return {
     on,
     content: on ? win.targetContent : 'off',
-    window: win.window
+    window: /** @type {[string, string]|null} */ (win.window)
   };
 }

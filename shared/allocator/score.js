@@ -428,7 +428,7 @@ export function scoreCandidate({
  * @param {string[]|number[]} params.sessionIds
  * @param {Record<string|number, Record<string, string>>} [params.occupancy]
  * @param {boolean} [params.allowSplit=false]
- * @returns {{ seats: string[], score: number, reason: string } | { error: string }}
+ * @returns {{ seats: string[], score: number, reason: string, breakdown?: Record<string, number> } | { error: string }}
  */
 export function allocate({
   layout,

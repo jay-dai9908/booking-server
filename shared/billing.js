@@ -58,7 +58,7 @@ export { splitAmount, PAYMENT_METHOD_LABELS };
  * 計算單一客人的已付金額、已退金額、最多可退上限 (Round 21 Item 1)
  * @param {Array} payments - 預約的所有付款紀錄
  * @param {number} personNo - 客人編號
- * @returns {{ paid_amount: number, refunded_amount: number, max_refundable: number }}
+ * @returns {{ paid_amount: number, refunded_amount: number, max_refundable: number, pass_refundable: Array<{ payment_id: number, payment_no: string | null, user_pass_id: number | null, plan_name: string, units: number, units_refunded: number, remaining_units: number, value: number }> }}
  */
 export function calculatePersonRefundInfo(payments = [], personNo) {
   const pNo = Number(personNo);
@@ -155,7 +155,7 @@ export function calculatePersonRefundInfo(payments = [], personNo) {
  * @param {number|null} [params.hoursOverride=null] - 手動時數
  * @param {object} params.pricing - { hourly, unlimited, allow_unlimited, day_type }
  * @param {object} [params.rules] - { grace, block, early_leave_mode }
- * @returns {{ hours: number, amount: number, mode: string, isCapped: boolean, explain: string, explainDetail?: string }}
+ * @returns {{ hours: number, amount: number, mode: string, isCapped: boolean, actual_minutes: number | null, paused_minutes: number, booked_minutes: number, explain: string, explainDetail?: string }}
  */
 export function computeEntry({
   bookedMinutes,
@@ -856,7 +856,7 @@ export function computeBill({
 /**
  * 訂單結帳狀態判定（Section 4.6）
  * @param {object} params
- * @returns {{ code: string, label: string, pill_style: string, covered: number, total: number, tags: string[] }}
+ * @returns {{ code: string, label: string, pill_style: string, covered: number, total: number, tags: Array<{ code: string, label: string, style: string }> }}
  */
 export function billingStatus({
   persons = [],
