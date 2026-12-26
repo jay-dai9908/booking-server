@@ -1074,12 +1074,28 @@ export const cancelAdminOrder = async (req, res) => {
         }
       }
 
-      // 僅待付款（pending_payment）才在取消時自動釋放帳號池
-      if (order.assigned_pool_account && order.payment_status === 'pending_payment') {
+      // 拍板①：待付款（pending_payment）或已對帳查無入帳且實收為 0（verified_unpaid && paid_amount === 0）取消時自動釋放帳號池
+      if (
+        order.assigned_pool_account &&
+        (order.payment_status === 'pending_payment' || (order.payment_status === 'verified_unpaid' && paidAmt === 0))
+      ) {
         await releasePoolAccount(tx, {
           accountNumber: order.assigned_pool_account,
           orderRef: order.order_ref
         });
+        if (order.payment_status === 'verified_unpaid') {
+          await auditService.log(tx, {
+            booking_ref: order.order_ref,
+            event_type: 'pool_account_released',
+            category: 'shop',
+            summary: `取消查無入帳訂單自動釋放專屬帳號（末四碼 ${String(order.assigned_pool_account).slice(-4)}）`,
+            reason: cleanReason || '查無入帳訂單取消自動釋放',
+            staff_name: staffName,
+            staff_id: staffId,
+            device_id: deviceInfo.device_id,
+            device_label: deviceInfo.device_label
+          });
+        }
       }
 
       const updateData = { order_status: 'cancelled' };

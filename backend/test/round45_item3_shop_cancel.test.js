@@ -298,7 +298,7 @@ test('Round 45 Item 3 & Option C: shop cancel refund, no_payment_found, PATCH lo
     //   - reported_pending_verify cancel -> 409
     //   - PATCH order_status: 'cancelled' -> 409; PATCH payment_status: 'refunded' -> 409
     //   - no_payment_found without note -> 422; with note -> verified_unpaid, pool stays ASSIGNED
-    //   - cancel after verified_unpaid -> 200, pool STILL ASSIGNED
+    //   - cancel after verified_unpaid (paid_amount === 0) -> 200, pool AUTO-RELEASED to AVAILABLE (Decision ①)
     await prisma.oneTimeAccountPool.create({
       data: {
         account_number: poolAcct,
@@ -369,8 +369,8 @@ test('Round 45 Item 3 & Option C: shop cancel refund, no_payment_found, PATCH lo
     });
     assert.equal(res.status, 200);
     poolRow = await prisma.oneTimeAccountPool.findUnique({ where: { account_number: poolAcct } });
-    assert.equal(poolRow.status, 'ASSIGNED');
-    assert.equal(poolRow.assigned_order_ref, ord4.order_ref);
+    assert.equal(poolRow.status, 'AVAILABLE');
+    assert.equal(poolRow.assigned_order_ref, null);
 
     // Customer cannot update last5 on cancelled order (409)
     res = await fetch(`${srv.baseUrl}/api/shop/orders/${ord4.id}/remittance`, {

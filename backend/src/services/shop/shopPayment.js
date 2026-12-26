@@ -181,7 +181,7 @@ export async function applyShopOrderPayment({
       changeGiven = providedCash - payAmount;
     }
 
-    if (markPoolUsed && order.assigned_pool_account) {
+    if (markPoolUsed && order.assigned_pool_account && canonicalMethod === 'transfer') {
       await markPoolAccountUsed(tx, {
         accountNumber: order.assigned_pool_account,
         orderRef: order.order_ref

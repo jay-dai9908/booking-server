@@ -245,7 +245,7 @@ test('Round 45 Item 2: poolAccountService orderRef required, reuse safety, repor
     assert.equal(poolRow.status, 'ASSIGNED');
     assert.equal(poolRow.assigned_order_ref, orderBRef);
 
-    // Scenario 2 (Option C): Order C reported_pending_verify -> verify no_payment_found -> POST /cancel -> keeps holdAcct ASSIGNED
+    // Scenario 2 (Decision ①): Order C reported_pending_verify -> verify no_payment_found -> POST /cancel -> auto-releases holdAcct to AVAILABLE
     const orderCRef = `PO-R45C-${runId}`;
     const orderDRef = `PO-R45D-${runId}`;
     createdOrderRefs.push(orderCRef, orderDRef);
@@ -291,7 +291,7 @@ test('Round 45 Item 2: poolAccountService orderRef required, reuse safety, repor
     poolRow = await prisma.oneTimeAccountPool.findUnique({ where: { account_number: holdAcct } });
     assert.equal(poolRow.status, 'ASSIGNED');
 
-    // Now cancel verified_unpaid Order C -> succeeds and keeps holdAcct ASSIGNED
+    // Now cancel verified_unpaid Order C (paid_amount === 0) -> succeeds and auto-releases holdAcct to AVAILABLE
     res = await fetch(`${srv.baseUrl}/api/shop/admin/orders/${orderC.id}/cancel`, {
       method: 'POST',
       headers: adminHeaders,
@@ -299,18 +299,8 @@ test('Round 45 Item 2: poolAccountService orderRef required, reuse safety, repor
     });
     assert.equal(res.status, 200);
     poolRow = await prisma.oneTimeAccountPool.findUnique({ where: { account_number: holdAcct } });
-    assert.equal(poolRow.status, 'ASSIGNED');
-    assert.equal(poolRow.assigned_order_ref, orderCRef);
-
-    // Order D assigning from pool cannot receive holdAcct
-    const assignedD = await prisma.$transaction((tx) =>
-      assignPoolAccount(tx, { orderRef: orderDRef, userId: customer.id, paymentMethodCode: poolMethodCode })
-    );
-    assert.ok(assignedD);
-    assert.notEqual(assignedD.accountNumber, holdAcct);
-    await prisma.$transaction((tx) =>
-      releasePoolAccount(tx, { accountNumber: assignedD.accountNumber, orderRef: orderDRef })
-    );
+    assert.equal(poolRow.status, 'AVAILABLE');
+    assert.equal(poolRow.assigned_order_ref, null);
 
     res = await fetch(`${srv.baseUrl}/api/shop/admin/orders?search=${encodeURIComponent(orderCRef)}`, {
       headers: adminHeaders
@@ -318,26 +308,7 @@ test('Round 45 Item 2: poolAccountService orderRef required, reuse safety, repor
     assert.equal(res.status, 200);
     const listData = await res.json();
     const orderCRow = listData.orders.find((o) => o.order_ref === orderCRef);
-    assert.equal(orderCRow?.has_held_pool_account, true);
-
-    // Manual release requires non-empty note
-    res = await fetch(`${srv.baseUrl}/api/shop/admin/orders/${orderC.id}/release-account`, {
-      method: 'POST',
-      headers: adminHeaders,
-      body: JSON.stringify({ note: '   ' })
-    });
-    assert.equal(res.status, 422);
-
-    // Manual release succeeds & logs last 4 digits only
-    res = await fetch(`${srv.baseUrl}/api/shop/admin/orders/${orderC.id}/release-account`, {
-      method: 'POST',
-      headers: adminHeaders,
-      body: JSON.stringify({ note: '已核對網銀未收到末五碼 12345' })
-    });
-    assert.equal(res.status, 200);
-    poolRow = await prisma.oneTimeAccountPool.findUnique({ where: { account_number: holdAcct } });
-    assert.equal(poolRow.status, 'AVAILABLE');
-    assert.equal(poolRow.assigned_order_ref, null);
+    assert.equal(orderCRow?.has_held_pool_account, false);
 
     const shopReleaseAudit = await prisma.accountingEvent.findFirst({
       where: { booking_ref: orderCRef, event_type: 'pool_account_released' }

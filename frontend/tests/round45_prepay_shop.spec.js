@@ -315,13 +315,16 @@ async function run() {
     await page.waitForLoadState('networkidle');
     await rowC.locator('text=已對帳・查無入帳').waitFor({ state: 'visible', timeout: 10000 });
 
-    // Cancel Order C via UI modal -> shows 帳號保留中（已回報匯款）
+    // Cancel Order C (verified_unpaid && paid_amount === 0) via UI modal -> Decision ①: auto-releases pool account to AVAILABLE
     await page.locator(`[data-testid="shop-cancel-btn-${ordC.id}"]`).click();
     await page.locator('[data-testid="shop-cancel-reason"]').fill('查無入帳取消');
     await page.locator('[data-testid="shop-cancel-submit"]').click();
     await page.waitForLoadState('networkidle');
-    await page.locator(`[data-testid="shop-held-pool-badge-${ordC.id}"]`).waitFor({ state: 'visible', timeout: 10000 });
-    await page.locator(`[data-testid="shop-release-pool-btn-${ordC.id}"]`).waitFor({ state: 'visible', timeout: 5000 });
+    assert.equal(await page.locator(`[data-testid="shop-held-pool-badge-${ordC.id}"]`).count(), 0);
+    assert.equal(await page.locator(`[data-testid="shop-release-pool-btn-${ordC.id}"]`).count(), 0);
+    const ordCPoolAfter = await prisma.oneTimeAccountPool.findUnique({ where: { account_number: poolAcct } });
+    assert.equal(ordCPoolAfter?.status, 'AVAILABLE');
+    assert.equal(ordCPoolAfter?.assigned_order_ref, null);
 
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'round45_shot3_shop_held_pool.png'), fullPage: true });
     console.log('Shot 3 saved: shop held pool account.');
