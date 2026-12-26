@@ -79,7 +79,7 @@ test('Domain (2B-4): kiosk_seen_rids is UNLOGGED, blocks cross-instance replay, 
 
   let nowSec = 1795000000;
   const getNow = () => nowSec * 1000;
-  const rid = `rid-r2b-${Date.now()}`;
+  const rid = crypto.randomBytes(16).toString('hex');
 
   const mwA = createKioskEnvelope('access', { getNow });
   const mwB = createKioskEnvelope('access', { getNow });
