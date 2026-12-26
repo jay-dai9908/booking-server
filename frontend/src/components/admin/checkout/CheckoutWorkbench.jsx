@@ -206,9 +206,11 @@ export default function CheckoutWorkbench({
           setShowSplitCollect(true);
         }
       }
+      return res.data;
     } catch (err) {
       console.error('[CheckoutWorkbench] Load error:', err);
       setLoadError(err.response?.data?.error || '價格設定讀不到，暫時無法結帳，請重新整理');
+      return null;
     } finally {
       setLoading(false);
     }
@@ -1228,13 +1230,19 @@ export default function CheckoutWorkbench({
       setWaiveLoading(true);
       setWaiveError(null);
       const unpaidNos = unpaidPersons.map(p => p.person_no);
-      await api.post(`/billing/${bookingRef}/waive`, {
+      const res = await api.post(`/billing/${bookingRef}/waive`, {
         person_nos: unpaidNos,
         reason: waiveReason
       });
       setShowWaiveModal(false);
-      loadBill();
-      if (onPaymentSuccess) onPaymentSuccess();
+      const fresh = await loadBill();
+      const nextPayload = res.data || fresh;
+      if (onPaymentSuccess) {
+        onPaymentSuccess({
+          ...(nextPayload || {}),
+          booking_ref: bookingRef
+        });
+      }
     } catch (err) {
       setWaiveError(err.response?.data?.error || '免收失敗');
     } finally {
@@ -2951,25 +2959,28 @@ export default function CheckoutWorkbench({
           }}
           onOpenSharedSplit={() => setShowSharedSplitPanel(true)}
           onRefreshBill={loadBill}
-          onPaymentSuccess={(data) => {
-            const statusCode = data?.status?.code || data?.status?.status || (typeof data?.status === 'string' ? data.status : 'paid');
-            const statusLabel = data?.status?.label || (statusCode === 'paid' ? '已結清' : (statusCode === 'unpaid' ? '未結帳' : '部分已付'));
+          onPaymentSuccess={async (data) => {
             if (data?.message) {
               showToast(data.message);
             }
-            if (data) {
+            const incomingCode = data?.status?.code || data?.status?.status || (typeof data?.status === 'string' ? data.status : null);
+            const incomingLabel = data?.status?.label || (incomingCode === 'paid' ? '已結清' : (incomingCode === 'unpaid' ? '未結帳' : (incomingCode ? '部分已付' : null)));
+            if (incomingCode) {
               setBillData(prev => ({
                 ...prev,
-                status: { ...(prev?.status || {}), ...(data?.status || {}), code: statusCode, label: statusLabel },
+                status: { ...(prev?.status || {}), ...(typeof data?.status === 'object' ? data.status : {}), code: incomingCode, label: incomingLabel || prev?.status?.label },
                 bill: data?.bill || prev?.bill
               }));
             }
-            loadBill();
+            const fresh = await loadBill();
+            const resolvedStatus = incomingCode
+              ? { ...(typeof data?.status === 'object' ? data.status : {}), code: incomingCode, label: incomingLabel || fresh?.status?.label }
+              : fresh?.status;
             if (onPaymentSuccess) {
               onPaymentSuccess({
-                ...data,
+                ...(data || {}),
                 booking_ref: bookingRef,
-                status: { code: statusCode, label: statusLabel }
+                ...(resolvedStatus ? { status: resolvedStatus } : {})
               });
             }
           }}

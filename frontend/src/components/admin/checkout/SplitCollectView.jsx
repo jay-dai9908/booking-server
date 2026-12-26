@@ -132,7 +132,7 @@ export default function SplitCollectView({
 
   const targetPersonPayment = (billData?.payments || [])
     .filter(pay => pay.status === 'valid' && (pay.person_nos || []).includes(supplementTarget?.person_no))
-    .find(pay => pay.kind === 'charge');
+    .find(pay => pay.kind === 'charge' || pay.kind === 'waive');
   const targetPersonInPay = (targetPersonPayment?.breakdown_json?.persons || []).find(
     p => Number(p.person_no) === supplementTarget?.person_no
   );
@@ -422,7 +422,8 @@ export default function SplitCollectView({
     } catch (err) {
       console.error(err);
       if (err.response?.status === 409) {
-        setErrorMessage('金額剛剛有變動，請重新確認帳單！');
+        setErrorMessage('金額剛剛有變動，已自動重新整理帳單，請確認後再收款！');
+        if (onRefreshBill) onRefreshBill();
       } else {
         setErrorMessage(err.response?.data?.error || '收款失敗');
       }
@@ -509,7 +510,7 @@ export default function SplitCollectView({
     }
     try {
       setLoading(true);
-      await api.post(`/billing/${bookingRef}/refund`, {
+      const res = await api.post(`/billing/${bookingRef}/refund`, {
         client_batch_id: refundBatchIdRef.current,
         person_no: refundTarget.person_no,
         amount: refundMethod === 'pass' ? selectedPassRefundAmount : actionAmount,
@@ -522,7 +523,7 @@ export default function SplitCollectView({
       });
       refundBatchIdRef.current = genBatchUuid();
       setRefundTarget(null);
-      if (onPaymentSuccess) onPaymentSuccess();
+      if (onPaymentSuccess) onPaymentSuccess(res.data);
       onClose();
     } catch (err) {
       setErrorMessage(err.response?.data?.error || '退款失敗');
@@ -533,17 +534,18 @@ export default function SplitCollectView({
 
   const handleVoidPayment = async () => {
     if (!voidTargetPayment) return;
-    if (!actionReason) {
+    const trimmedReason = String(actionReason || '').trim();
+    if (!trimmedReason) {
       setErrorMessage('請填寫作廢原因');
       return;
     }
     try {
       setLoading(true);
-      await api.post(`/billing/payments/${voidTargetPayment.id}/void`, {
-        reason: actionReason
+      const res = await api.post(`/billing/payments/${voidTargetPayment.id}/void`, {
+        reason: trimmedReason
       });
       setVoidTargetPayment(null);
-      if (onPaymentSuccess) onPaymentSuccess();
+      if (onPaymentSuccess) onPaymentSuccess(res.data);
       onClose();
     } catch (err) {
       setErrorMessage(err.response?.data?.error || '作廢失敗');
@@ -553,18 +555,18 @@ export default function SplitCollectView({
   };
 
   const handleWaive = async () => {
-    if (!actionReason) {
+    if (!String(actionReason || '').trim()) {
       setErrorMessage('請填寫免收原因');
       return;
     }
     try {
       setLoading(true);
-      await api.post(`/billing/${bookingRef}/waive`, {
+      const res = await api.post(`/billing/${bookingRef}/waive`, {
         person_nos: selectedPersonNos,
-        reason: actionReason
+        reason: String(actionReason).trim()
       });
       setShowWaiveModal(false);
-      if (onPaymentSuccess) onPaymentSuccess();
+      if (onPaymentSuccess) onPaymentSuccess(res.data);
       onClose();
     } catch (err) {
       setErrorMessage(err.response?.data?.error || '免收失敗');
@@ -676,6 +678,7 @@ export default function SplitCollectView({
                           disabled={selectedPersonNos.length === 0}
                           onClick={() => {
                             setShowMoreMenu(false);
+                            setActionReason('');
                             setShowWaiveModal(true);
                           }}
                           className="w-full text-left px-3 py-1.5 hover:bg-sg-paper text-sg-ink font-medium disabled:opacity-40"
@@ -984,7 +987,7 @@ export default function SplitCollectView({
                                 return;
                               }
                               setVoidTargetPayment(pay);
-                              setActionReason('');
+                              setActionReason('收錯方式');
                             }}
                             className={pay.can_void === false
                               ? 'px-2 py-0.5 rounded-lg border border-sg-line bg-sg-paper text-sg-muted text-[11px] font-medium'
@@ -1045,9 +1048,10 @@ export default function SplitCollectView({
           <div className="space-y-3 py-2">
             <span className="text-[12px] font-bold text-sg-muted uppercase tracking-wider block">免收原因</span>
             <ReasonChips
-              reasons={['店家招待', '體驗滿額折扣', '熟客招待', '客訴補償', '其他']}
-              selected={actionReason}
-              onSelect={setActionReason}
+              presets={['店家招待', '體驗滿額折扣', '熟客招待', '客訴補償']}
+              value={actionReason}
+              onChange={setActionReason}
+              label=""
             />
             <input
               type="text"
@@ -1508,9 +1512,10 @@ export default function SplitCollectView({
             <div className="space-y-1.5">
               <label className="block text-[12px] font-bold text-sg-ink">退款原因</label>
               <ReasonChips
-                reasons={['客人提前離場', '操作失誤多收', '作品未完成退費', '其他']}
-                selected={actionReason}
-                onSelect={setActionReason}
+                presets={['客人提前離場', '操作失誤多收', '作品未完成退費']}
+                value={actionReason}
+                onChange={setActionReason}
+                label=""
               />
               <input
                 type="text"
@@ -1532,7 +1537,28 @@ export default function SplitCollectView({
           onConfirm={handleVoidPayment}
           title="確認作廢收款"
           message={`確定要作廢收款 ${voidTargetPayment.payment_no} (NT$${voidTargetPayment.amount}) 嗎？作廢後不可復原。`}
-        />
+          danger={true}
+          loading={loading}
+          disabled={!actionReason?.trim()}
+        >
+          <div className="space-y-2.5">
+            <ReasonChips
+              presets={['收錯方式', '收錯金額', '重複收款', '客人改單']}
+              value={actionReason}
+              onChange={setActionReason}
+              label="作廢原因"
+              required={true}
+            />
+            <input
+              type="text"
+              data-testid="void-reason-input"
+              value={actionReason}
+              onChange={(e) => setActionReason(e.target.value)}
+              placeholder="請填寫作廢原因..."
+              className="w-full px-3 py-2 rounded-xl border border-sg-line text-[13px] text-sg-ink bg-white focus:outline-none focus:border-sg-brown"
+            />
+          </div>
+        </ConfirmPanel>
       )}
 
       {/* Void Locked Modal (Cross-day or post-shift) */}
