@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   CreditCard,
@@ -80,6 +81,7 @@ export default function CheckoutWorkbench({
   const [showMobileAddonDiscountSheet, setShowMobileAddonDiscountSheet] = useState(false);
   const [showOverrideModal, setShowOverrideModal] = useState(false);
   const [showPassCenter, setShowPassCenter] = useState(false);
+  const [pendingPassTenders, setPendingPassTenders] = useState([]);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [previewHtml, setPreviewHtml] = useState('');
   const [showCollectModal, setShowCollectModal] = useState(false);
@@ -445,10 +447,12 @@ export default function CheckoutWorkbench({
     if (isOpen && bookingRef) {
       hasAutoOpenedSplitRef.current = false;
       hasAutoOpenedRefundRef.current = false;
+      setPendingPassTenders([]);
       loadBill();
     } else {
       setBillData(null);
       setDraftState(null);
+      setPendingPassTenders([]);
       hasAutoOpenedRefundRef.current = false;
     }
     return () => {
@@ -2327,15 +2331,15 @@ export default function CheckoutWorkbench({
                   <h4 className="font-bold text-sg-ink text-[14px]">整單費用結算</h4>
                   <div className="flex justify-between text-sg-muted">
                     <span>入場人時合計</span>
-                    <span className="font-num">NT${bill.order_summary?.entry_total ?? persons.reduce((s, p) => s + (p.entry?.amount || 0), 0)}</span>
+                    <span className="font-num">NT${bill.summary?.entry_total ?? bill.order_summary?.entry_total ?? persons.reduce((s, p) => s + (p.entry?.amount || 0), 0)}</span>
                   </div>
                   <div className="flex justify-between text-sg-muted">
                     <span>智能板租借</span>
-                    <span className="font-num">NT${bill.order_summary?.board_total ?? persons.reduce((s, p) => s + (p.board?.amount || 0), 0)}</span>
+                    <span className="font-num">NT${bill.summary?.board_total ?? bill.order_summary?.board_total ?? persons.reduce((s, p) => s + (p.board?.amount || 0), 0)}</span>
                   </div>
                   <div className="flex justify-between text-sg-muted">
                     <span>加購品項</span>
-                    <span className="font-num">NT${bill.order_summary?.addon_total ?? 0}</span>
+                    <span data-testid="workbench-addons-total" className="font-num">NT${bill.summary?.addons_total ?? bill.order_summary?.addon_total ?? 0}</span>
                   </div>
                   {draftState?.manual_discount?.amount > 0 && (
                     <div className="flex justify-between text-sg-brown font-bold">
@@ -2944,10 +2948,13 @@ export default function CheckoutWorkbench({
           onClose={() => {
             setShowSplitCollect(false);
             setSupplementPerson(null);
+            setPendingPassTenders([]);
             loadBill();
           }}
           bookingRef={bookingRef}
           billData={billData}
+          initialPersonNo={pendingPassTenders[0]?.person_no ?? null}
+          initialPassTenders={pendingPassTenders}
           initialSupplementPerson={supplementPerson}
           initialRefundPayment={initialRefundPayment}
           displaySyncEnabled={displaySyncEnabled}
@@ -3023,21 +3030,33 @@ export default function CheckoutWorkbench({
           isOpen={showPassCenter}
           onClose={() => setShowPassCenter(false)}
           bookingRef={bookingRef}
-          personNo={1}
+          personNo={unpaidPersons[0]?.person_no || persons[0]?.person_no || 1}
+          existingTenders={pendingPassTenders}
           hourlyRate={pricing.hourly}
-          onSelectPass={() => {
+          onSelectPass={(pt) => {
+            if (!unpaidPersons.length) {
+              setShowPassCenter(false);
+              showToast('本筆訂單目前無待收款對象可套用卡券');
+              return;
+            }
+            setPendingPassTenders((prev) => {
+              const filtered = prev.filter((item) => item.user_pass_id !== pt.user_pass_id);
+              return [...filtered, pt];
+            });
             setShowPassCenter(false);
+            showToast('已套用卡券折抵，進入收款確認');
+            setShowSplitCollect(true);
           }}
         />
       )}
 
       {/* Blocking Draft Conflict Dialog (Round 37 Item 5) */}
-      {draftConflictModal && (
+      {draftConflictModal && createPortal(
         <div
           role="dialog"
           aria-modal="true"
           data-testid="draft-conflict-modal"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-sg-ink/50 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-[200] flex items-center justify-center bg-sg-ink/50 backdrop-blur-xs p-4"
         >
           <div className="bg-white rounded-3xl border border-sg-line shadow-2xl max-w-md w-full p-5 space-y-4">
             <div className="flex items-start gap-3">
@@ -3098,7 +3117,8 @@ export default function CheckoutWorkbench({
               </Button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

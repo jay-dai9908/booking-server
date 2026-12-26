@@ -30,6 +30,7 @@ export default function SplitCollectView({
   billData,
   onPaymentSuccess,
   initialPersonNo = null,
+  initialPassTenders = [],
   onOpenSharedSplit = null,
   initialSupplementPerson = null,
   initialRefundPayment = null,
@@ -55,7 +56,20 @@ export default function SplitCollectView({
   const [hasSelectedMethod, setHasSelectedMethod] = useState(false);
   const splitDisplayTimerRef = useRef(null);
   const splitPaidRef = useRef(false);
-  const [passTenders, setPassTenders] = useState([]);
+  const [passTenders, setPassTenders] = useState(() => (Array.isArray(initialPassTenders) ? initialPassTenders : []));
+  const initialPassKey = JSON.stringify(Array.isArray(initialPassTenders) ? initialPassTenders : []);
+  useEffect(() => {
+    if (isOpen && Array.isArray(initialPassTenders) && initialPassTenders.length > 0) {
+      setPassTenders(initialPassTenders);
+      setSelectedPersonNos((prev) => {
+        const merged = new Set(prev);
+        for (const pt of initialPassTenders) {
+          if (pt?.person_no != null) merged.add(pt.person_no);
+        }
+        return Array.from(merged);
+      });
+    }
+  }, [isOpen, initialPassKey]);
   const [passQuote, setPassQuote] = useState(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const quoteTimerRef = useRef(null);

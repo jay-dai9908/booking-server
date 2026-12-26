@@ -15,6 +15,7 @@ import { buildBillInput } from './billInput.js';
 import { queuePrintJob } from '../print/printService.js';
 import { recalcOrderPaid } from '../shop/shopPayment.js';
 import { isPersonPaid } from '../floor/checkInService.js';
+import displayBus from '../display/displayBus.js';
 
 async function reconcileAfterPaymentBoardsOnVoidTx(tx, booking_ref, staffName, staffId, deviceInfo) {
   const afterPayRows = await tx.bookingEquipment.findMany({
@@ -1410,12 +1411,12 @@ export async function supplementPayment(booking_ref, payload, staffUser, deviceI
       }
     }
 
-    // Must have prior valid charge payment
+    // Must have prior valid charge or waive payment
     const priorPayment = await tx.payment.findFirst({
       where: {
         booking_ref,
         status: 'valid',
-        kind: 'charge',
+        kind: { in: ['charge', 'waive'] },
         person_nos: { has: pNo }
       },
       orderBy: { created_at: 'desc' }
@@ -2267,7 +2268,7 @@ export async function waivePayment(booking_ref, payload, staffUser, deviceInfo) 
     throw { status: 422, message: '免收請填寫原因' };
   }
 
-  return await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${booking_ref}))`;
 
     const billData = await getBookingBill(booking_ref, tx);
@@ -2349,9 +2350,26 @@ export async function waivePayment(booking_ref, payload, staffUser, deviceInfo) 
       device_label: deviceInfo?.device_label
     });
 
+    // End timer for these persons if still running (parity with collectPayment)
+    const now = new Date();
+    await tx.bookingPerson.updateMany({
+      where: {
+        booking_ref,
+        person_no: { in: targetPersonNos },
+        timer_started_at: { not: null },
+        timer_ended_at: null
+      },
+      data: {
+        timer_ended_at: now
+      }
+    });
+
     const { bill: finalBill, status: finalStatus } = await refreshBillingCache(tx, booking_ref);
     return { payment, bill: finalBill, status: finalStatus };
   });
+
+  displayBus.floorChanged();
+  return result;
 }
 
 export default {
