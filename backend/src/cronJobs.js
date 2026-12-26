@@ -11,7 +11,7 @@ import { purgeExpiredSelfWorkPhotos } from './services/selfService/workMediaRete
 import { runBooking24hReminderScan } from './services/line/reminderService.js';
 import { runCronOnce, taipeiCronRunKeys } from './services/cron/cronLock.js';
 import { resolveSessionEndDt } from './services/kiosk/accessService.js';
-import { toTaipeiDateString } from '../shared/time.js';
+import { toTaipeiDateString } from '../../shared/time.js';
 import auditService from './services/audit/auditService.js';
 
 export async function markPastCheckedInAsCompleted(now = new Date()) {

@@ -318,8 +318,11 @@ async function run() {
     // Cancel Order C (verified_unpaid && paid_amount === 0) via UI modal -> Decision ①: auto-releases pool account to AVAILABLE
     await page.locator(`[data-testid="shop-cancel-btn-${ordC.id}"]`).click();
     await page.locator('[data-testid="shop-cancel-reason"]').fill('查無入帳取消');
-    await page.locator('[data-testid="shop-cancel-submit"]').click();
-    await page.waitForLoadState('networkidle');
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes(`/api/shop/admin/orders/${ordC.id}/cancel`) && r.request().method() === 'POST' && r.status() === 200),
+      page.locator('[data-testid="shop-cancel-submit"]').click()
+    ]);
+    await rowC.locator('text=已取消').waitFor({ state: 'visible', timeout: 10000 });
     assert.equal(await page.locator(`[data-testid="shop-held-pool-badge-${ordC.id}"]`).count(), 0);
     assert.equal(await page.locator(`[data-testid="shop-release-pool-btn-${ordC.id}"]`).count(), 0);
     const ordCPoolAfter = await prisma.oneTimeAccountPool.findUnique({ where: { account_number: poolAcct } });
