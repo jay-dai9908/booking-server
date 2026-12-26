@@ -188,15 +188,13 @@ export const getAdminReservations = async (req, res) => {
      * @returns {string}
      */
     const classifyBillingKey = (r) => {
-      const billing = /** @type {Record<string, unknown> | undefined} */ (r.billing);
-      if (r.has_refund || billing?.has_refund) return 'refund';
-      const bs = billing?.status || r.billing_status;
-      if (bs === 'waived') return 'waived';
-      if (bs === 'paid' || r.is_paid) return 'paid';
-      const paidPersons = Number(billing?.paid_persons ?? r.paid_persons ?? 0);
+      if (r.has_refund) return 'refund';
+      if (r.billing_status === 'waived') return 'waived';
+      if (r.billing_status === 'paid' || r.is_paid) return 'paid';
+      const paidPersons = Number(r.paid_persons || 0);
       const totalPax = Number(r.pax || 1);
-      if (bs === 'partial' || (paidPersons > 0 && paidPersons < totalPax)) return 'partial';
-      if (bs === 'pending') return 'pending';
+      if (r.billing_status === 'partial' || (paidPersons > 0 && paidPersons < totalPax)) return 'partial';
+      if (r.billing_status === 'pending') return 'pending';
       return 'unpaid';
     };
 
