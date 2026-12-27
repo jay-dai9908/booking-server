@@ -29,7 +29,10 @@ test('P0 A-1/A-2/A-5 static prop-contract guards', () => {
   );
   assert.match(settingsSrc, /unpairingStation && \([\s\S]*?isOpen=\{Boolean\(unpairingStation\)\}[\s\S]*?danger=\{true\}[\s\S]*?onClose=\{\(\) => setUnpairingStation\(null\)\}/);
 
-  const kioskSrc = fs.readFileSync(path.join(ROOT, 'frontend/src/pages/Admin/KioskPage.jsx'), 'utf8');
+  const kioskSrc = fs.readFileSync(
+    path.join(ROOT, 'frontend/src/components/admin/kiosk/KioskFirmwareTab.tsx'),
+    'utf8'
+  );
   assert.match(kioskSrc, /todayMode\?\.mode === 'self'/);
 
   const shopSrc = fs.readFileSync(path.join(ROOT, 'frontend/src/pages/Customer/ShopPage.jsx'), 'utf8');
