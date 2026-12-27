@@ -22,6 +22,9 @@ const testDbUrl =
 const prisma = new PrismaClient({ datasources: { db: { url: testDbUrl.trim() } } });
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:5173';
+const API_BASE_URL =
+  process.env.API_BASE_URL ||
+  (BASE_URL.includes(':5173') ? 'http://localhost:3001/api' : `${BASE_URL}/api`);
 const HEADLESS = process.env.HEADLESS !== 'false';
 if (!process.env.ADMIN_PASSWORD?.trim()) {
   console.error('請設定 ADMIN_PASSWORD 環境變數');
@@ -164,7 +167,7 @@ async function run() {
 
     // Verify both dates via API return is_self_service === true and self_allow_hourly === true
     for (const dStr of [d1Str, d2Str]) {
-      const dsRes = await adminPage.request.get(`${BASE_URL}/api/daily-settings?date=${dStr}`);
+      const dsRes = await adminPage.request.get(`${API_BASE_URL}/daily-settings?date=${dStr}`);
       assert.equal(dsRes.status(), 200);
       const dsJson = await dsRes.json();
       assert.equal(dsJson.is_self_service, true, `${dStr} should be self-service`);

@@ -15,7 +15,7 @@ const jwt = require('../../../backend/node_modules/jsonwebtoken');
 
 const { PrismaClient } = require('../../../backend/node_modules/@prisma/client/index.js');
 const { ensureFreshDbSeeded, cleanOperationalData } = await import('../helpers/seedFreshDb.js');
-const { dateOnly } = await import('../../../shared/time.js');
+const { toTaipeiDateString, dateOnly } = await import('../../../shared/time.js');
 
 const testDbUrl =
   process.env.TEST_DATABASE_URL ||
@@ -36,6 +36,12 @@ const SCREENSHOT_DIR = process.env.SCREENSHOT_DIR
   : path.resolve(__dirname, '../screenshots');
 fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
+function addDaysYmd(ymd, delta) {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+}
+
 async function adminLogin(page) {
   await page.goto(`${BASE_URL}/admin/login`, { waitUntil: 'networkidle' });
   const pwdInput = page.locator('input[type="password"]');
@@ -53,8 +59,10 @@ async function run() {
   await cleanOperationalData(prisma);
 
   const runId = Date.now().toString().slice(-6);
-  const targetStr = '2026-12-02';
-  const openStr = '2026-12-03';
+  const todayStr = toTaipeiDateString(new Date());
+  const targetStr = addDaysYmd(todayStr, 5);
+  const openStr = addDaysYmd(todayStr, 6);
+  const deadlineDateStr = addDaysYmd(targetStr, -1);
   const targetDate = dateOnly(targetStr);
   const openDate = dateOnly(openStr);
   const poolAccNum = `8220${runId}99`;
@@ -192,15 +200,15 @@ async function run() {
         status: 'reported_pending_verify',
         remittance_last5: '54321',
         assigned_pool_account: poolAccNum,
-        deadline_at: new Date('2026-12-01T12:00:00+08:00')
+        deadline_at: new Date(`${deadlineDateStr}T12:00:00+08:00`)
       }
     });
 
-    // Step 1: Admin sets 2026-12-02 to closed with note '設備維修'
+    // Step 1: Admin sets targetStr to closed with note '設備維修'
     await adminLogin(adminPage);
     await adminPage.goto(`${BASE_URL}/admin/sessions`, { waitUntil: 'networkidle' });
 
-    // Ensure calendar displays 2026-12
+    // Ensure calendar displays target month
     for (let i = 0; i < 6; i++) {
       const visible = await adminPage.locator(`[data-testid="admin-calendar-day-${targetStr}"]`).isVisible().catch(() => false);
       if (visible) break;
@@ -223,7 +231,7 @@ async function run() {
     await adminPage.locator('[data-testid="day-type-selector"]').scrollIntoViewIfNeeded();
     await adminPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'round47_shot1_admin_calendar.png'), fullPage: true });
 
-    // Step 2: Customer calendar shows 12/2 disabled with '公休' and shows note when clicked
+    // Step 2: Customer calendar shows targetStr disabled with '公休' and shows note when clicked
     const custToken = jwt.sign(
       { id: uA.id, typ: 'customer', role: 'customer', name: uA.name },
       JWT_SECRET,
@@ -237,7 +245,7 @@ async function run() {
     await custPage.locator('button:has-text("整月")').first().click();
     await custPage.waitForTimeout(300);
 
-    // Advance customer calendar month to 2026-12 if needed
+    // Advance customer calendar month to target month if needed
     for (let i = 0; i < 6; i++) {
       const vis = await custPage.locator(`[data-testid="customer-calendar-day-${targetStr}"]`).isVisible().catch(() => false);
       if (vis) break;
