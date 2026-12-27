@@ -122,6 +122,7 @@ export function useSessionsPageState() {
   }, [listDate]);
 
   const closure = useClosureImpactActions({ listDate, showToast, refreshSessions: fetchSessions });
+  const { resetClosureResult, fetchClosureImpact, clearClosureView } = closure;
 
   const fetchGlobalSetting = useCallback(async () => {
     try {
@@ -170,15 +171,15 @@ export function useSessionsPageState() {
       setIronTime(data.iron_time ? String(data.iron_time).trim() : '');
       setDailySelfError('');
       if (data.day_type === 'closed') {
-        closure.resetClosureResult();
-        void closure.fetchClosureImpact(date);
+        resetClosureResult();
+        void fetchClosureImpact(date);
       } else {
-        closure.clearClosureView();
+        clearClosureView();
       }
     } catch (err) {
       console.error('Error fetching daily setting:', err);
     }
-  }, [closure]);
+  }, [clearClosureView, fetchClosureImpact, resetClosureResult]);
 
   const fetchMonthSessions = useCallback(async (monthDate = currentMonth) => {
     try {
