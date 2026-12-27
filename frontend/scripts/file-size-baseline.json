@@ -5,7 +5,6 @@
   "backend/src/controllers/displaySettingController.js": 647,
   "backend/src/controllers/equipmentController.js": 1350,
   "backend/src/controllers/kioskController.js": 980,
-  "backend/src/controllers/lineController.js": 2672,
   "backend/src/controllers/passController.js": 1415,
   "backend/src/controllers/prepayController.js": 924,
   "backend/src/controllers/pricePeriodController.js": 1096,
