@@ -99,3 +99,11 @@ cd ~/web-booking-system && git pull origin main && cd backend && npm run db:gene
 - 只有被明確要求時才 commit／push，也不要主動開 PR；修改後若未納入版控，不得宣稱已合併。
 - 嚴禁在程式碼、測試或提交訊息寫入密碼、私密金鑰、真實帳號／個資或個人本機絕對路徑（`check-secrets.mjs` 會攔截）。
 
+## 程式碼規模與漸進式 TypeScript 開發紀律
+
+1. **新前端檔一律 `.ts`／`.tsx`**：所有新抽出或新建元件、Hook 與 API Client 須具明確 Props／型別介面（嚴禁 `as any`、`: any`、`as unknown as`、`@ts-ignore`、`@ts-expect-error`、`@ts-nocheck`、`eslint-disable`）；API 請求統一經 `frontend/src/api/*.ts` 並重用 `@shared/types/*.d.ts`。
+2. **新後端 Service 一律 `// @ts-check`＋JSDoc**：維持 Node ESM 零編譯直接執行（嚴禁引入 `dist/` 編譯輸出），既有 controller／util 入口須完整保留 named exports 門面相容。
+3. **單檔硬上限 500 行**：由 `frontend/scripts/check-file-size.mjs`（串接於 `frontend` 的 `npm run lint` 與 `npm run build`）把關；`frontend/scripts/file-size-baseline.json` 僅准縮減或移出、嚴禁膨脹。
+4. **提交／發版前必跑驗證**：`shared` / `backend` / `frontend` 三處 `npm run typecheck` 與 `frontend npm run build` 必須全部 Exit Code 0。
+
+
