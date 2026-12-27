@@ -1,4 +1,6 @@
 import type { Dispatch, PointerEvent as ReactPointerEvent, SetStateAction } from 'react';
+import { KIOSK_PALETTE } from '../../../assets/kiosk-icons/index';
+import { isRectElement, resolveRectElementBox } from './layoutGeometry';
 import type { DragInfo, LayoutElement, SeatLayoutData } from './seatLayoutTypes';
 
 export interface SeatCanvasLayersProps {
@@ -133,15 +135,19 @@ export default function SeatCanvasLayers({
             />
           );
         }
-        if (el.type === 'door' || el.type === 'counter' || el.type === 'pillar') {
-          const elX = el.x || 0;
-          const elY = el.y || 0;
-          const elW = el.w || 0;
-          const elH = el.h || 0;
+        if (isRectElement(el.type)) {
+          const { x: elX, y: elY, w: elW, h: elH, cx: elCx, cy: elCy } = resolveRectElementBox(el);
+          const isPillar = el.type === 'pillar';
+          const isDoor = el.type === 'door';
+          const pal = el.kiosk?.color ? KIOSK_PALETTE[el.kiosk.color] : null;
+          const fill = isPillar ? '#796E65' : isDoor ? '#FBF6EE' : (pal?.bg || '#E5DDD0');
+          const defaultStroke = isPillar ? '#5C554E' : isDoor ? '#A78B71' : '#C8BEB2';
+          const textColor = isPillar ? '#FAF7F2' : isDoor ? '#7A4F3A' : (pal?.text || '#5C554E');
+          const labelText = typeof el.label === 'string' ? el.label.trim() : '';
           return (
             <g
               key={el.id}
-              transform={el.rotation ? `rotate(${el.rotation} ${elX + elW / 2} ${elY + elH / 2})` : undefined}
+              transform={el.rotation ? `rotate(${el.rotation} ${elCx} ${elCy})` : undefined}
               cursor="move"
               onPointerDown={(e: ReactPointerEvent<SVGGElement>) => {
                 e.stopPropagation();
@@ -162,22 +168,26 @@ export default function SeatCanvasLayers({
                 y={elY}
                 width={elW}
                 height={elH}
-                fill={el.type === 'pillar' ? '#796E65' : '#E5DDD0'}
-                stroke={isSelected ? '#D97706' : '#C8BEB2'}
+                fill={fill}
+                stroke={isSelected ? '#D97706' : defaultStroke}
                 strokeWidth={isSelected ? 2.5 : 1.5}
-                rx="4"
+                strokeDasharray={isDoor && !isSelected ? '4,2' : undefined}
+                rx={isDoor ? 2 : 4}
               />
-              <text
-                x={elX + elW / 2}
-                y={elY + elH / 2 + 4}
-                textAnchor="middle"
-                fontSize="11"
-                fontWeight="bold"
-                fill="#5C554E"
-                pointerEvents="none"
-              >
-                {el.label}
-              </text>
+              {labelText && (
+                <text
+                  x={elCx}
+                  y={elCy}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fontSize="11"
+                  fontWeight="bold"
+                  fill={textColor}
+                  pointerEvents="none"
+                >
+                  {labelText}
+                </text>
+              )}
             </g>
           );
         }

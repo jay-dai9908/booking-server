@@ -199,7 +199,15 @@ export function useSeatCanvasPointer({
           ? {
               ...prev,
               elements_json: (prev.elements_json || []).map((el) =>
-                el.id === dragInfo.elementId ? { ...el, x: newX, y: newY } : el
+                el.id === dragInfo.elementId
+                  ? {
+                      ...el,
+                      x: newX,
+                      y: newY,
+                      cx: newX + (Number(el.w) || 0) / 2,
+                      cy: newY + (Number(el.h) || 0) / 2
+                    }
+                  : el
               )
             }
           : prev

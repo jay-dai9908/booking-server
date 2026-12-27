@@ -701,7 +701,7 @@ export default function StepConfirm({
             全部用卡時不能使用優惠碼
           </div>
         ) : promo ? (
-          <div className="grid gap-1">
+          <div className="grid gap-1 min-w-0">
             <div className="flex items-center justify-between py-1">
               <span className="text-[13px] font-bold text-sg-sage-ink">
                 已套用 {promo.code}
@@ -722,8 +722,8 @@ export default function StepConfirm({
             )}
           </div>
         ) : (
-          <div className="grid gap-1">
-            <div className="flex gap-[6px]">
+          <div className="grid gap-1 min-w-0">
+            <div className="flex gap-[6px] min-w-0">
               <input
                 type="text"
                 value={promoInput}
@@ -738,7 +738,7 @@ export default function StepConfirm({
                 loading={promoLoading}
                 disabled={!promoInput.trim() || promoLoading}
                 onClick={handleApplyPromo}
-                className="min-h-[44px] px-4"
+                className="min-h-[44px] px-4 shrink-0"
               >
                 套用
               </Button>

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   DEFAULT_WEIGHTS,
   normalizeLayoutRules,
@@ -10,7 +11,9 @@ import {
   computeLayoutDraftSignature,
   getNextDefaultZoneName,
   resolveZoneSelectValue,
-  linkBidirectionalSeats
+  linkBidirectionalSeats,
+  isRectElement,
+  resolveRectElementBox
 } from '../src/components/admin/seatLayout/layoutGeometry.ts';
 import {
   buildPresetTableAndSeats,
@@ -148,4 +151,83 @@ test('zone helpers, batch copy, and bidirectional seat linking preserve invarian
   ];
   linkBidirectionalSeats(seats);
   assert.deepEqual(seats[1].adjacent_codes, ['1-1']);
+});
+
+test('isRectElement and resolveRectElementBox decode floor-demo cx/cy shapes accurately', () => {
+  const demo = JSON.parse(
+    fs.readFileSync(new URL('./fixtures/floor-demo.json', import.meta.url), 'utf8')
+  );
+  const rectShapes = demo.shapes.filter((s) => s.kind !== 'wall' && s.kind !== 'window');
+  assert.equal(rectShapes.length, 10);
+
+  const elements = rectShapes.map((shape, idx) => {
+    const xs = shape.pts.map((p) => p[0]);
+    const ys = shape.pts.map((p) => p[1]);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const w = maxX - minX;
+    const h = maxY - minY;
+    return {
+      id: `${shape.kind}-${idx}`,
+      type: shape.kind,
+      cx: (minX + maxX) / 2,
+      cy: (minY + maxY) / 2,
+      w,
+      h,
+      label: shape.label,
+      _expectedMinX: minX,
+      _expectedMinY: minY
+    };
+  });
+
+  for (const el of elements) {
+    assert.equal(isRectElement(el.type), true, `Expected rect element: ${el.type}`);
+    const box = resolveRectElementBox(el);
+    assert.equal(box.x, el._expectedMinX, `${el.label} x mismatch`);
+    assert.equal(box.y, el._expectedMinY, `${el.label} y mismatch`);
+    assert.equal(box.w, el.w);
+    assert.equal(box.h, el.h);
+    assert.equal(box.cx, el.cx);
+    assert.equal(box.cy, el.cy);
+    assert.equal(box.x === 0 && box.y === 0, false, `${el.label} must not collapse to (0, 0)`);
+  }
+
+  const byTypeAndLabel = (type, label) =>
+    resolveRectElementBox(elements.find((e) => e.type === type && e.label === label));
+  assert.deepEqual(byTypeAndLabel('door', '入口'), { x: 330, y: 1153, w: 90, h: 14, cx: 375, cy: 1160 });
+  assert.deepEqual(byTypeAndLabel('fixture', '櫃檯'), { x: 160, y: 960, w: 50, h: 200, cx: 185, cy: 1060 });
+  assert.deepEqual(byTypeAndLabel('fixture', '燙豆區'), { x: 0, y: 1112, w: 160, h: 48, cx: 80, cy: 1136 });
+  assert.deepEqual(byTypeAndLabel('fixture', '沙發'), { x: 535, y: 1087, w: 170, h: 68, cx: 620, cy: 1121 });
+
+  assert.equal(isRectElement('wall'), false);
+  assert.equal(isRectElement('window'), false);
+  assert.equal(isRectElement(null), false);
+});
+
+test('resolveRectElementBox preserves legacy x/y elements and drag sync keeps cx/cy aligned', () => {
+  const legacyZeroX = resolveRectElementBox({ x: 0, y: 120, w: 40, h: 80 });
+  assert.deepEqual(legacyZeroX, { x: 0, y: 120, w: 40, h: 80, cx: 20, cy: 160 });
+
+  const movedX = 220;
+  const movedY = 340;
+  const w = 160;
+  const h = 48;
+  const dragged = {
+    x: movedX,
+    y: movedY,
+    cx: movedX + w / 2,
+    cy: movedY + h / 2,
+    w,
+    h
+  };
+  assert.deepEqual(resolveRectElementBox(dragged), {
+    x: 220,
+    y: 340,
+    w: 160,
+    h: 48,
+    cx: 300,
+    cy: 364
+  });
 });

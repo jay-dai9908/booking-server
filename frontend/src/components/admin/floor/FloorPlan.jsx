@@ -1,6 +1,8 @@
 import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import SeatTile from './SeatTile';
 import { matchesFilter, isSeatOccupied } from '../../../utils/admin/floorSelectors';
+import { isRectElement, resolveRectElementBox } from '../seatLayout/layoutGeometry';
+import { KIOSK_PALETTE } from '../../../assets/kiosk-icons/index';
 
 export default function FloorPlan({
   layout = {},
@@ -361,51 +363,29 @@ export default function FloorPlan({
               );
             }
           }
-          if (el.type === 'door') {
+          if (isRectElement(el.type)) {
+            const { x: elX, y: elY, w: elW, h: elH, cx: elCx, cy: elCy } = resolveRectElementBox(el);
+            const isDoor = el.type === 'door';
+            const isPillar = el.type === 'pillar';
+            const pal = el.kiosk?.color ? KIOSK_PALETTE[el.kiosk.color] : null;
+            const fill = isPillar ? '#796E65' : isDoor ? '#FBF6EE' : (pal?.bg || '#E5DDD0');
+            const stroke = isPillar ? 'none' : isDoor ? '#A78B71' : '#C8BEB2';
+            const textColor = isPillar ? '#FAF7F2' : isDoor ? '#7A4F3A' : (pal?.text || '#5C554E');
+            const labelText = typeof el.label === 'string' ? el.label.trim() : '';
             return (
-              <rect
-                key={el.id || idx}
-                x={el.x}
-                y={el.y}
-                width={el.w}
-                height={el.h}
-                fill="#FBF6EE"
-                stroke="#A78B71"
-                strokeWidth="2"
-                strokeDasharray="4,2"
-                rx="2"
-                transform={el.rotation ? `rotate(${el.rotation} ${el.x + el.w / 2} ${el.y + el.h / 2})` : undefined}
-              />
-            );
-          }
-          if (el.type === 'counter') {
-            return (
-              <rect
-                key={el.id || idx}
-                x={el.x}
-                y={el.y}
-                width={el.w}
-                height={el.h}
-                fill="#E5DDD0"
-                stroke="#C8BEB2"
-                strokeWidth="2"
-                rx="6"
-                transform={el.rotation ? `rotate(${el.rotation} ${el.x + el.w / 2} ${el.y + el.h / 2})` : undefined}
-              />
-            );
-          }
-          if (el.type === 'pillar') {
-            return (
-              <rect
-                key={el.id || idx}
-                x={el.x}
-                y={el.y}
-                width={el.w}
-                height={el.h}
-                fill="#796E65"
-                rx="4"
-                transform={el.rotation ? `rotate(${el.rotation} ${el.x + el.w / 2} ${el.y + el.h / 2})` : undefined}
-              />
+              <g key={el.id || idx} transform={el.rotation ? `rotate(${el.rotation} ${elCx} ${elCy})` : undefined}>
+                <rect
+                  x={elX} y={elY} width={elW} height={elH}
+                  fill={fill} stroke={stroke} strokeWidth={isPillar ? 0 : 2}
+                  strokeDasharray={isDoor ? '4,2' : undefined}
+                  rx={isDoor ? 2 : isPillar ? 4 : 6}
+                />
+                {labelText && (
+                  <text x={elCx} y={elCy} textAnchor="middle" dominantBaseline="central" fontSize="10" fontWeight="bold" fill={textColor} style={{ userSelect: 'none' }}>
+                    {labelText}
+                  </text>
+                )}
+              </g>
             );
           }
           return null;

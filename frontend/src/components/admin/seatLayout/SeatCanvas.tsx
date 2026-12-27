@@ -56,9 +56,9 @@ export default function SeatCanvas({
 }: SeatCanvasProps) {
   return (
     <div className="lg:col-span-8 bg-white rounded-3xl border border-sg-line p-3 shadow-xs overflow-hidden flex flex-col items-center">
-      <div className="w-full flex justify-between items-center px-2 pb-2 text-[11px] text-sg-muted border-b border-sg-line">
+      <div className="w-full flex justify-between items-center gap-2 px-2 pb-2 text-[11px] text-sg-muted border-b border-sg-line">
         <span>點選桌子以旋轉或調整尺寸 · 拖曳座位可移出桌邊</span>
-        <span>{canvasW} × {canvasH} cm</span>
+        <span className="shrink-0 whitespace-nowrap">{canvasW} × {canvasH} cm</span>
       </div>
 
       <div className="w-full overflow-auto flex justify-center py-2" style={{ maxHeight: '72vh' }}>

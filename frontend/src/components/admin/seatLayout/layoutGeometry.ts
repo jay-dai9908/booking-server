@@ -78,17 +78,56 @@ export interface KioskElementConfig {
 
 export interface LayoutElement {
   id: string;
-  type: string;
+  type: 'wall' | 'window' | 'door' | 'counter' | 'pillar' | 'fixture' | string;
   kind?: string;
   points?: number[][];
   thickness?: number;
   x?: number;
   y?: number;
+  cx?: number;
+  cy?: number;
   w?: number;
   h?: number;
   rotation?: number;
   label?: string;
   kiosk?: KioskElementConfig;
+}
+
+export type RectElementType = 'door' | 'counter' | 'pillar' | 'fixture';
+
+export interface ResolvedRectElementBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+}
+
+export function isRectElement(type: string | null | undefined): type is RectElementType {
+  return type === 'door' || type === 'counter' || type === 'pillar' || type === 'fixture';
+}
+
+export function resolveRectElementBox(
+  el: Pick<LayoutElement, 'x' | 'y' | 'cx' | 'cy' | 'w' | 'h'>
+): ResolvedRectElementBox {
+  const w = Number(el.w || 0);
+  const h = Number(el.h || 0);
+  const x =
+    el.x !== undefined && el.x !== null
+      ? Number(el.x)
+      : el.cx !== undefined && el.cx !== null
+        ? Number(el.cx) - w / 2
+        : 0;
+  const y =
+    el.y !== undefined && el.y !== null
+      ? Number(el.y)
+      : el.cy !== undefined && el.cy !== null
+        ? Number(el.cy) - h / 2
+        : 0;
+  const cx = el.cx !== undefined && el.cx !== null ? Number(el.cx) : x + w / 2;
+  const cy = el.cy !== undefined && el.cy !== null ? Number(el.cy) : y + h / 2;
+  return { x, y, w, h, cx, cy };
 }
 
 export interface LayoutBackgroundRect {

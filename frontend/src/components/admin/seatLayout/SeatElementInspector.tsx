@@ -30,7 +30,7 @@ export default function SeatElementInspector({
         <div className="space-y-4 pt-2 border-t border-sg-line" data-testid="element-properties-panel">
           <div className="flex items-center justify-between pb-2 border-b border-sg-line">
             <h3 className="text-[15px] font-bold text-sg-ink">
-              {selectedElement.type === 'counter'
+              {selectedElement.type === 'counter' || selectedElement.type === 'fixture'
                 ? `設施設定 (${selectedElement.label || '設施'})`
                 : selectedElement.type === 'door'
                 ? `門設定 (${selectedElement.label || '門'})`
@@ -50,9 +50,9 @@ export default function SeatElementInspector({
           <div className="space-y-3 text-[13px]">
             <div>
               <label className="block text-sg-muted mb-1 font-medium">
-                名稱 {selectedElement.type === 'counter' && '（可按 Enter 換行）'}
+                名稱 {(selectedElement.type === 'counter' || selectedElement.type === 'fixture') && '（可按 Enter 換行）'}
               </label>
-              {selectedElement.type === 'counter' ? (
+              {selectedElement.type === 'counter' || selectedElement.type === 'fixture' ? (
                 <textarea
                   data-testid="element-label-textarea"
                   rows={2}

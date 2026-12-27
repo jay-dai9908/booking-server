@@ -157,13 +157,13 @@ export function buildEnvElement(
 ): LayoutElement | null {
   const id = `${type}_${nowMs}`;
   if (type === 'door') {
-    return { id, type: 'door', x: 50, y: 150, w: 14, h: 60, rotation: 0, label: '大門' };
+    return { id, type: 'door', x: 50, y: 150, cx: 57, cy: 180, w: 14, h: 60, rotation: 0, label: '大門' };
   }
   if (type === 'counter') {
-    return { id, type: 'counter', x: 120, y: 60, w: 140, h: 55, rotation: 0, label: '服務櫃檯' };
+    return { id, type: 'counter', x: 120, y: 60, cx: 190, cy: 87.5, w: 140, h: 55, rotation: 0, label: '服務櫃檯' };
   }
   if (type === 'pillar') {
-    return { id, type: 'pillar', x: 280, y: 180, w: 40, h: 40, rotation: 0, label: '柱子' };
+    return { id, type: 'pillar', x: 280, y: 180, cx: 300, cy: 200, w: 40, h: 40, rotation: 0, label: '柱子' };
   }
   return null;
 }

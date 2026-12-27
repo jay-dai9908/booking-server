@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { isRectElement, resolveRectElementBox } from '../seatLayout/layoutGeometry';
 
 /**
  * 全店縮圖（地圖色點）
@@ -276,8 +277,9 @@ export default function MiniMap({
               if ((el.type === 'wall' || el.type === 'window') && el.points?.length > 1) {
                 return <polyline key={el.id || i} points={el.points.map(p => p.join(',')).join(' ')} fill="none" stroke="#C9BFB4" strokeWidth={px(1.5)} strokeDasharray={el.type === 'window' ? `${px(4)} ${px(3)}` : undefined} />;
               }
-              if (['door', 'counter', 'pillar'].includes(el.type)) {
-                return <rect key={el.id || i} x={el.x} y={el.y} width={el.w} height={el.h} rx={px(3)} fill="#EEE9E3" transform={el.rotation ? `rotate(${el.rotation} ${el.x + el.w / 2} ${el.y + el.h / 2})` : undefined} />;
+              if (isRectElement(el.type)) {
+                const { x: elX, y: elY, w: elW, h: elH, cx: elCx, cy: elCy } = resolveRectElementBox(el);
+                return <rect key={el.id || i} x={elX} y={elY} width={elW} height={elH} rx={px(3)} fill="#EEE9E3" transform={el.rotation ? `rotate(${el.rotation} ${elCx} ${elCy})` : undefined} />;
               }
               return null;
             })}

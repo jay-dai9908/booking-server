@@ -4,6 +4,8 @@ export type {
   LayoutElement,
   LayoutRules,
   LayoutWeights,
+  RectElementType,
+  ResolvedRectElementBox,
   SeatLayoutData,
   SeatLayoutSeat,
   SeatLayoutTable,

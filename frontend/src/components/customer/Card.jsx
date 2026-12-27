@@ -22,7 +22,7 @@ export function Card({
 
   return (
     <Component
-      className={`grid ${gapClass} rounded-[18px] border border-sg-line bg-sg-paper p-[14px] ${mutedClass} ${className}`}
+      className={`grid grid-cols-1 min-w-0 w-full ${gapClass} rounded-[18px] border border-sg-line bg-sg-paper p-[14px] ${mutedClass} ${className}`}
       {...props}
     >
       {children}
@@ -45,10 +45,10 @@ export function KV({
 
   return (
     <div
-      className={`flex justify-between items-start gap-[10px] text-[13px] leading-[1.5] ${className}`}
+      className={`flex justify-between items-start gap-[10px] min-w-0 text-[13px] leading-[1.5] ${className}`}
     >
       <span className={`shrink-0 ${lColor} ${leftClassName}`}>{label}</span>
-      <div className={`text-right ${rColor} ${rightClassName}`}>
+      <div className={`min-w-0 flex-1 break-words text-right ${rColor} ${rightClassName}`}>
         {value ?? children}
       </div>
     </div>
