@@ -19,7 +19,7 @@
   "backend/src/services/line/autoReplyEngine.js": 1409,
   "backend/src/services/line/templates.js": 503,
   "backend/src/services/seating/allocator.js": 592,
-  "backend/src/services/seating/layoutService.js": 685,
+  "backend/src/services/seating/layoutService.js": 557,
   "backend/src/services/selfService/prepayService.js": 1285,
   "frontend/src/components/admin/AdminLoginGuardCard.jsx": 608,
   "frontend/src/components/admin/floor/CheckInPanel.jsx": 651,

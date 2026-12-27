@@ -24,7 +24,7 @@ import { resolveEquipmentWindow } from '../../utils/equipmentWindow.js';
 import { evaluatePromoCode } from '../../controllers/checkoutController.js';
 import { releasePoolAccount } from './poolAccountService.js';
 import { formatBankLabel } from '../shop/orderPaymentInfo.js';
-import { sendSelfServiceExpiredNotification } from '../../utils/lineMessaging.js';
+import { sendSelfServiceExpiredNotification } from '../line/messaging/selfServicePrepayNotifications.js';
 import { bookableSessionWhere, assertDateBookable } from '../calendar/sessionFilters.js';
 import { getDayInfo } from '../calendar/dayType.js';
 

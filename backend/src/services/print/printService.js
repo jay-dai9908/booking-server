@@ -10,7 +10,8 @@ import {
   buildTestPage,
   formatBookingRef
 } from '../../../../shared/receipts.js';
-import { getNextDailySeq, nextSerialNo, getBookingBill } from '../billing/billService.js';
+import { getNextDailySeq, nextSerialNo } from '../billing/billHelpers.js';
+import { getBookingBill } from '../billing/billDraftService.js';
 import { log as auditLog } from '../audit/auditService.js';
 
 const printEvents = new EventEmitter();

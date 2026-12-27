@@ -7,7 +7,7 @@ import {
   extractPayloadSnapshotFromMessages,
   summarizeMessagesForLog
 } from './payloadSnapshotService.js';
-import { toJsonObj } from '../lineControllerHelpers.js';
+import { toJsonObj } from '../lineErrors.js';
 
 /**
  * Look up a user by LINE userId (best-effort).

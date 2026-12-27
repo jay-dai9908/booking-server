@@ -2,7 +2,7 @@
 import axios from 'axios';
 import crypto from 'node:crypto';
 import prisma from '../../../prismaClient.js';
-import { createHttpError, getErrMessage } from '../lineControllerHelpers.js';
+import { createHttpError, getErrMessage } from '../lineErrors.js';
 import {
   lookupUserByLineId,
   recordLineOutboundLog,

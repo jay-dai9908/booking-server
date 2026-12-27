@@ -3,7 +3,7 @@
 
 import { allocate } from '../../../../shared/allocator/score.js';
 import { resolveLayoutGeometry } from '../../../../shared/allocator/geometry.js';
-import { loadAllocatorContext, loadActiveSeatHolds, seatHoldsToPinnedReservations } from './layoutService.js';
+import { loadAllocatorContext, loadActiveSeatHolds, seatHoldsToPinnedReservations } from './layoutContextService.js';
 
 export const MOVABLE_RESERVATION_FILTER = {
   is_seat_locked: false,

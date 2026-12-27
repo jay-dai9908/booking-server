@@ -7,9 +7,9 @@ import {
   resolveSelfServiceRuleTexts
 } from '../../../../shared/selfService.js';
 import { getDayInfo } from '../calendar/dayType.js';
-import { ensureKioskSetting } from '../selfService/prepayService.js';
+import { ensureKioskSetting } from '../pricing/globalSettingHelpers.js';
 import { signSelfWorkToken } from '../selfService/workToken.js';
-import { buildBrandFlexMessage } from '../../utils/lineMessaging.js';
+import { buildBrandFlexMessage } from './messaging/brandFlexBuilder.js';
 import { validateCardThemePatch } from './cardTheme.js';
 
 export const VALID_TRIGGER_TYPES = new Set(['keyword', 'follow', 'postback']);

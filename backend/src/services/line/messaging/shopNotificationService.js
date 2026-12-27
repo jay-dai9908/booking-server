@@ -5,7 +5,7 @@ import {
   SAMPLE_TEMPLATE_VARS,
   resolveLineTemplate
 } from '../templates.js';
-import { createHttpError } from '../lineControllerHelpers.js';
+import { createHttpError } from '../lineErrors.js';
 import { assembleTemplateMessages } from './outboundLogService.js';
 import { sendLinePushMessage } from './lineApiClient.js';
 

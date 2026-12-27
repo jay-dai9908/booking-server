@@ -1,7 +1,7 @@
 import prisma from '../../prismaClient.js';
 import { dateOnly, toTaipeiDateString } from '../../../../shared/time.js';
 import { computeDayInfo, enumerateDateStrs } from '../../../../shared/dayType.js';
-import { bookableSessionWhere } from './sessionFilters.js';
+import { bookableSessionWhere } from './sessionWhere.js';
 
 /**
  * 查詢單一日期的完整日期類型與計價基準（全系統唯一入口）

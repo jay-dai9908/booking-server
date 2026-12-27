@@ -4,7 +4,7 @@ import { getActiveLayoutForDate, loadActiveSeatHolds } from '../seating/layoutSe
 import { isReservationPinned } from '../seating/allocator.js';
 import { computeBill, billingStatus } from '../../../../shared/billing.js';
 import { toTaipeiDateString, dateOnly } from '../../../../shared/time.js';
-import { getEffectiveDailyRates } from '../../controllers/reservationController.js';
+import { getEffectiveDailyRates } from '../booking/pricingService.js';
 import { isBookingCompleted, walkInBillingEndAt } from '../../../../shared/floorSelectors.js';
 import { formatBookingRef } from '../../../../shared/receipts.js';
 import { resolveCoveredSessions, formatCoveredSessions } from '../../utils/equipmentWindow.js';

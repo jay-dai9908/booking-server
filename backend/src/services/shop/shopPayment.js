@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import prisma from '../../prismaClient.js';
-import { assertEnabledPaymentMethod, nextSerialNo, resolveBillingDate } from '../billing/billService.js';
+import { assertEnabledPaymentMethod, nextSerialNo, resolveBillingDate } from '../billing/billHelpers.js';
 import { markPoolAccountUsed } from '../selfService/poolAccountService.js';
 import { log as auditLog } from '../audit/auditService.js';
 

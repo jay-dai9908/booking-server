@@ -2,7 +2,7 @@
 import prisma from '../../../prismaClient.js';
 import { signSelfWorkToken } from '../../selfService/workToken.js';
 import { resolveLineTemplate } from '../templates.js';
-import { getErrMessage } from '../lineControllerHelpers.js';
+import { getErrMessage } from '../lineErrors.js';
 import { assembleTemplateMessages } from './outboundLogService.js';
 import { sendLinePushMessage } from './lineApiClient.js';
 
