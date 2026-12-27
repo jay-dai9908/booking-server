@@ -21,7 +21,6 @@
   "backend/src/services/seating/allocator.js": 592,
   "backend/src/services/seating/layoutService.js": 685,
   "backend/src/services/selfService/prepayService.js": 1285,
-  "backend/src/utils/lineMessaging.js": 2173,
   "frontend/src/components/admin/AdminLoginGuardCard.jsx": 608,
   "frontend/src/components/admin/floor/CheckInPanel.jsx": 651,
   "frontend/src/components/admin/floor/FloorPlan.jsx": 540,
