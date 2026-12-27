@@ -12,21 +12,26 @@ import { toTaipeiDateString } from '../../../../shared/time.js';
 /** @typedef {import('express').Request & { user?: { id?: number | null; name?: string | null } }} LineAdminRequest */
 /** @typedef {Error & { status?: number; field?: string; code?: string }} HttpTaggedError */
 /** @typedef {import('@prisma/client').Prisma.InputJsonValue} JsonVal */
+/** @typedef {import('@prisma/client').Prisma.InputJsonValue | null} JsonValOrNull */
 /** @typedef {import('@prisma/client').Prisma.InputJsonObject} JsonObj */
 
 export const REPLY_TOKEN_SAFE_WINDOW_MS = 50 * 1000;
 
 /**
  * Narrow unknown JSON-like object to a Prisma-compatible InputJsonObject.
- * Recursively strips undefined values and normalizes to pure JSON value types.
+ * Preserves explicit null property values while stripping undefined properties.
  * @param {unknown} val
  * @returns {JsonObj}
  */
 export function toJsonObj(val) {
-  /** @type {Record<string, JsonVal>} */
+  /** @type {Record<string, JsonValOrNull>} */
   const out = {};
   if (!val || typeof val !== 'object' || Array.isArray(val)) return out;
   for (const [k, v] of Object.entries(val)) {
+    if (v === null) {
+      out[k] = null;
+      continue;
+    }
     const normalized = toJsonVal(v);
     if (normalized !== undefined) out[k] = normalized;
   }
@@ -39,16 +44,20 @@ export function toJsonObj(val) {
  * @returns {JsonVal | undefined}
  */
 export function toJsonVal(val) {
-  if (val === null) return undefined;
+  if (val === null || val === undefined) return undefined;
   if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') return val;
   if (Array.isArray(val)) {
-    /** @type {JsonVal[]} */
+    /** @type {JsonValOrNull[]} */
     const arr = [];
     for (const item of val) {
-      const normalized = toJsonVal(item);
-      if (normalized !== undefined) arr.push(normalized);
+      if (item === null) {
+        arr.push(null);
+      } else {
+        const normalized = toJsonVal(item);
+        if (normalized !== undefined) arr.push(normalized);
+      }
     }
-    return arr;
+    return /** @type {JsonVal} */ (arr);
   }
   if (typeof val === 'object') {
     return toJsonObj(val);
