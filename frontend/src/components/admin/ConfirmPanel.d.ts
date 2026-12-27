@@ -9,6 +9,7 @@ export interface ConfirmPanelProps {
   confirmText?: string;
   cancelText?: string;
   danger?: boolean;
+  variant?: string;
   loading?: boolean;
   disabled?: boolean;
   children?: ReactNode;
