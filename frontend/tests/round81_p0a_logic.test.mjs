@@ -23,7 +23,10 @@ test('P0 A-1/A-2/A-5 static prop-contract guards', () => {
   const sharedPanelSrc = fs.readFileSync(path.join(ROOT, 'frontend/src/components/admin/checkout/SharedItemsSplitPanel.jsx'), 'utf8');
   assert.doesNotMatch(sharedPanelSrc, /added_after_payment:\s*true/, 'SharedItemsSplitPanel must preserve Boolean(a.added_after_payment)');
 
-  const settingsSrc = fs.readFileSync(path.join(ROOT, 'frontend/src/pages/Admin/SettingsPage.jsx'), 'utf8');
+  const settingsSrc = fs.readFileSync(
+    path.join(ROOT, 'frontend/src/components/admin/settings/PrinterPairingSection.tsx'),
+    'utf8'
+  );
   assert.match(settingsSrc, /unpairingStation && \([\s\S]*?isOpen=\{Boolean\(unpairingStation\)\}[\s\S]*?danger=\{true\}[\s\S]*?onClose=\{\(\) => setUnpairingStation\(null\)\}/);
 
   const kioskSrc = fs.readFileSync(path.join(ROOT, 'frontend/src/pages/Admin/KioskPage.jsx'), 'utf8');

@@ -4,6 +4,7 @@ export interface PrintStationDto {
   id: number;
   name: string;
   accepting?: boolean;
+  is_default?: boolean;
   is_online?: boolean;
   last_heartbeat?: string | null;
   last_seen_at?: string | null;
